@@ -169,7 +169,15 @@ SETTLED_RATE_RAD_S, SETTLED_FOR_S = 0.05, 2.0   # settled: the encoder rate unde
 TAIL_AFTER_SETTLE_S = 3.0        # the record is read this long after the arm settles (before an end tap at 6 s)
 CAPPED_SWING_WINDOW_S = 50.0     # rig-log "60s" rows: read to this long after the release
 HOLD_STILL_MAX_RAD_S = 0.10      # rms rate over the last second of the hold, above which the release is flagged
-ZERO_WINDOW_S = (-0.5, 0.5)      # the app's zero pose must be this close to the release to be assessed
+# Where the app's zero pose may be, relative to the PHONE's release estimate (release_onset
+# on the phone's gyro), for the swing to be assessed. NOT symmetric. The app zeroes on the
+# last sample before the gyro reaches 1 rad/s, which on a delivered release is AFTER the
+# release (26 to 119 ms on 72 clean synthetic swings, never before). A zero BEFORE the
+# release was taken on something else (the phone alone moving in its clamp, 0.1 to 0.5 s
+# early, is enough): the arm has not fallen at all, so Z* reads a perfect 0.00 deg and the
+# comparisons are referred to a pose that is not the one the release left from.
+ZERO_BEFORE_RELEASE_MAX_S = 0.040   # one 60 Hz phone sample (17 ms) plus the 20 ms sync tolerance
+ZERO_AFTER_RELEASE_MAX_S = 0.5
 ZERO_SENSITIVITY_S = 0.020       # the zero instant is moved by +/- this to show what depends on it
 PAIRING_MIN_XCORR = 0.80         # a floor only: a wrong swing of the same shape scores above 0.9
 PAIRING_PEAK_RATE_RATIO = (0.80, 1.25)   # phone/encoder first-swing peak speed outside this: wrong pair, or gross
@@ -193,7 +201,8 @@ AXIS_TOP_PERCENTILE = 99.0       # "the fastest rotation" for finding the swing 
 #: refusal) rather than how it scores. They are choices like the limits are, and are listed
 #: with them (provisional_constants) as PROPOSED gating thresholds.
 GATING_THRESHOLD_NAMES = ("HOLD_STILL_MAX_RAD_S", "PAIRING_MIN_XCORR", "PAIRING_PEAK_RATE_RATIO",
-                          "PAIRING_RELEASE_ANGLE_TOL_DEG", "ZERO_WINDOW_S",
+                          "PAIRING_RELEASE_ANGLE_TOL_DEG", "ZERO_BEFORE_RELEASE_MAX_S",
+                          "ZERO_AFTER_RELEASE_MAX_S",
                           "RELEASE_CANDIDATE_FRAC", "RELEASE_STILL_S", "RELEASE_TRAVEL_S", "RELEASE_NEAR_TOL_S",
                           "SETTLED_RATE_RAD_S", "SETTLED_FOR_S", "TAIL_AFTER_SETTLE_S", "MIN_SWING_COVERED_S",
                           "LAG_SEARCH_S", "CAPPED_SWING_WINDOW_S",
@@ -205,13 +214,17 @@ GATING_THRESHOLD_NAMES = ("HOLD_STILL_MAX_RAD_S", "PAIRING_MIN_XCORR", "PAIRING_
 GATING_FLAGS = ("hold_not_still", "phone_gap", "pairing_suspect", "release_angle_mismatch",
                 "release_angle_not_checked", "release_not_where_xcorr_expects", "clock_alignments_disagree",
                 "not_settled", "phone_ends_before_settled", "zero_instant_approximate", "zero_not_at_release",
-                "lag_pegged", "no_peaks")
+                "lag_pegged", "no_peaks", "a1_a5_not_computable")
+#: (a1_a5_not_computable is raised by judge_trial, not by the analysis: no other gating flag,
+#: no part of A1 to A5 failed, and one of them has no number. Seen at a damping ratio of 0.2,
+#: where too few peaks are left to fit a decay. The swing is not assessed, and says why.)
 #: Gating flags behind which the phone or the app itself may be the reason, and the data
 #: cannot say. Such a swing is UNRESOLVED, and so is every session line it is missing from:
 #: the missing swing may be the failure. NO CAUSE IS ATTRIBUTED:
-#:   zero_not_at_release        the app took its zero pose more than ZERO_WINDOW_S from the
-#:                              release. The app, a phone moving in its clamp, a knock on the
-#:                              arm, or a wrong pairing: not determined.
+#:   zero_not_at_release        the app took its zero pose more than ZERO_BEFORE_RELEASE_MAX_S
+#:                              before, or ZERO_AFTER_RELEASE_MAX_S after, the phone's release.
+#:                              The app, a phone moving in its clamp, a knock on the arm, or a
+#:                              wrong pairing: not determined.
 #:   lag_pegged                 no lag within LAG_SEARCH_S fits: "not a lag". The app's
 #:                              processing, a wrong pair or misaligned clocks: not determined.
 #:   clock_alignments_disagree  the release and the cross-correlation put the clocks more than
@@ -788,12 +801,13 @@ def analyse_trial(phone_path, encoder_path, *, encoder_format="labview_bin", enc
         # No tick holds the zero quaternion exactly. Look for the nearest one NEAR THE
         # RELEASE only (the nearest anywhere can be seconds away, in the lift); whatever
         # is found is approximate and the swing is not assessed.
-        near = np.nonzero((app["tick_t"] >= rel_p + ZERO_WINDOW_S[0]) & (app["tick_t"] <= rel_p + ZERO_WINDOW_S[1])
+        near = np.nonzero((app["tick_t"] >= rel_p - ZERO_BEFORE_RELEASE_MAX_S)
+                          & (app["tick_t"] <= rel_p + ZERO_AFTER_RELEASE_MAX_S)
                           & np.isfinite(app["tick_dist"]))[0]
         t_zero = float(app["tick_t"][near[int(np.argmin(app["tick_dist"][near]))]]) if len(near) else rel_p
         flags.append("zero_instant_approximate")
     tz_enc = t_zero - offset
-    if not (ZERO_WINDOW_S[0] <= t_zero - rel_p <= ZERO_WINDOW_S[1]):
+    if not (-ZERO_BEFORE_RELEASE_MAX_S <= t_zero - rel_p <= ZERO_AFTER_RELEASE_MAX_S):
         # The app took its zero pose away from the release. WHY is not determined here: the
         # app, the phone moving in its clamp, a knock on the arm, a brisk lift, or a wrong
         # pairing all do it, and telling them apart needs real bench data (see "Deferred
@@ -923,7 +937,15 @@ def analyse_trial(phone_path, encoder_path, *, encoder_format="labview_bin", enc
         # the pair is corroborated by something the gyro's gain cannot touch: the phone is
         # wrong, and the swing is JUDGED (A3 says by how much). Otherwise a wrong pairing
         # and a faulty phone cannot be told apart.
-        flags.append("phone_rate_off" if tilt_ok else "pairing_suspect")
+        # ... unless the release itself was mis-found (the alignments disagree, no lag fits):
+        # the "peak speed" was then read at the wrong place, the swing is already UNRESOLVED,
+        # and nothing is said about the phone.
+        release_in_doubt = any(f in flags for f in ("clock_alignments_disagree", "lag_pegged",
+                                                    "release_not_where_xcorr_expects"))
+        if not tilt_ok:
+            flags.append("pairing_suspect")
+        elif not release_in_doubt:
+            flags.append("phone_rate_off")
     elif np.isfinite(tilt_diff) and not tilt_ok:
         flags.append("phone_tilt_differs_from_encoder")   # reported; the swing is judged on its numbers
     pk_idx, _ = signal.find_peaks(np.where(in_win, far, -np.inf), prominence=0.5, distance=dist)
@@ -1069,12 +1091,21 @@ def judge_trial(r: dict) -> dict:
         "pass_lag": ok(r.get("lag_minus_expected_ms"), lambda v: abs(v) <= PROVISIONAL_LAG_VS_FOOTING_MS),
         "pass_zero_fall": ok(r.get("zero_pose_fall_deg"), lambda v: v <= PROVISIONAL_ZERO_POSE_FALL_MAX_DEG),
     }
-    gating = [f for f in (r.get("flags") or "").split(";") if f in GATING_FLAGS]
+    a15 = ("pass_A1_rmse", "pass_A3_gain", "pass_A3_r", "pass_A4_excursion", "pass_A5_f", "pass_A5_tau", "pass_A5_n")
+    have = [f for f in (r.get("flags") or "").split(";") if f]
+    gating = [f for f in have if f in GATING_FLAGS]
+    v = [out[k] for k in a15]
+    if not gating and not any(x is False for x in v) and any(x is None for x in v):
+        # Nothing failed and something has no number: not a pass, not a FAIL. It is a
+        # gating flag like any other, so the swing is NOT ASSESSED with a stated reason and
+        # is not counted among the assessed (it used to read NOT ASSESSED while counting).
+        gating = ["a1_a5_not_computable"]
+        out["flags"] = ";".join(have + gating)
+        out["a1_a5_not_computed"] = ";".join(k[5:] for k in a15 if out[k] is None)
     out["not_assessed_because"] = ";".join(gating)
     if gating:                                 # nothing of a gated swing is passed, or failed
-        out = {k: (None if k.startswith("pass_") else v) for k, v in out.items()}
-    v = [out[k] for k in ("pass_A1_rmse", "pass_A3_gain", "pass_A3_r", "pass_A4_excursion", "pass_A5_f",
-                          "pass_A5_tau", "pass_A5_n")]
+        out = {k: (None if k.startswith("pass_") else v_) for k, v_ in out.items()}
+    v = [out[k] for k in a15]
     # one failed criterion fails the swing, whatever else could not be assessed
     out["pass_A1_A5"] = False if any(x is False for x in v) else None if any(x is None for x in v) else True
     out["judged_on"] = judging_variants()
@@ -1101,7 +1132,9 @@ def swing_state(r) -> str:
     gating = [f for f in (r.get("not_assessed_because") or "").split(";") if f]
     if any(f in PHONE_MAY_BE_AT_FAULT_FLAGS for f in gating):
         return "unresolved"
-    return "not assessed" if gating else "assessed"
+    # A row with no A1-A5 verdict is not "assessed", whatever its flags say (judge_trial
+    # gives such a row the flag a1_a5_not_computable; this is for a row built by hand).
+    return "not assessed" if gating or r.get("pass_A1_A5") is None else "assessed"
 
 
 def is_assessed(r) -> bool:
@@ -1130,7 +1163,7 @@ def swing_cell(r) -> str:
         return "not analysed"
     if state == "unresolved":
         text = "NOT ASSESSED - UNRESOLVED (cause not determined)"
-    elif state == "not assessed" or r.get("pass_A1_A5") is None:
+    elif state == "not assessed":
         text = "NOT ASSESSED"
     else:
         text = "pass" if r["pass_A1_A5"] else "FAIL"
@@ -1241,17 +1274,18 @@ def load_session(folder, allow_count_mismatch=False) -> dict:
         raw_rows = list(rd)
     except csv.Error as ex:
         raise ValidationError(f"{lp}: not a readable CSV ({ex})") from ex
-    for i, r in enumerate(raw_rows, start=2):
-        if None in r:
-            raise ValidationError(f"{lp}: line {i} has more fields than the header ({len(cols) + len(r[None])} "
-                                  f"against {len(cols)}): an unquoted comma, in the notes? Put the cell in double "
-                                  f"quotes or remove the comma.")
     lacking = [c for c in RIG_LOG_COLUMNS if c not in cols]
+    # (before the count of fields: with decimal commas, such a log has rows "longer than the header")
     for ch, name in ((";", "semicolons"), ("\t", "tabs")):
         if lacking and len(cols) == 1 and ch in cols[0]:
             raise ValidationError(f"{lp}: the rig log is delimited by {name}, not commas (Excel does this where the "
                                   f"decimal separator is a comma). Save it as \"CSV UTF-8 (Comma delimited)\" with "
                                   f"commas between the columns and run again.")
+    for i, r in enumerate(raw_rows, start=2):
+        if None in r:
+            raise ValidationError(f"{lp}: line {i} has more fields than the header ({len(cols) + len(r[None])} "
+                                  f"against {len(cols)}): an unquoted comma, in the notes? Put the cell in double "
+                                  f"quotes or remove the comma.")
     for i, r in enumerate(raw_rows, start=2):
         # A row that stops before a column the pairing needs (cut short in copying, or a
         # line break inside it): its app_result would read as blank, i.e. as a swing.
@@ -1693,16 +1727,17 @@ def verdicts(rows) -> list[dict]:
         a9 = bool(abs(P["clock_ppm_mean"]) + 2 * P["clock_ppm_se"] <= PROVISIONAL_A9_CLOCK_PPM
                   and P["sync_diff_max_abs_ms"] <= 1e3 * PROVISIONAL_SYNC_DISAGREE_S)
         val = (f"session clock rate {P['clock_ppm_mean']:+.0f} ppm, SE {P['clock_ppm_se']:.0f} "
-               f"(from {P['clock_ppm_n']} swings); release against cross-correlation max |{P['sync_diff_max_abs_ms']:.1f}| ms")
+               f"(from {P['clock_ppm_n']} swings); release against cross-correlation, largest difference "
+               f"{P['sync_diff_max_abs_ms']:.1f} ms")
     else:
         a9, val = None, "none"
     apart = flagged("clock_alignments_disagree")
     if apart:                                  # set aside, so not in the figures above: said here
         val += (f"; {len(apart)} swing(s) set aside because the two alignments disagree by more than the limit "
-                f"(up to |{max(abs(r['clock_offset_diff_ms']) for r in apart):.0f}| ms): clocks not aligned, not assessed")
+                f"(by up to {max(abs(r['clock_offset_diff_ms']) for r in apart):.0f} ms): clocks not aligned, not assessed")
     out.append(line("A9*", "synchronisation: clock-rate ratio; release against cross-correlation (stands in for the "
                     "end tap, which is not read)",
-                    f"|session mean| + 2 SE within {PROVISIONAL_A9_CLOCK_PPM:g} ppm; within {1e3 * PROVISIONAL_SYNC_DISAGREE_S:g} ms",
+                    f"size of the session mean + 2 SE within {PROVISIONAL_A9_CLOCK_PPM:g} ppm; within {1e3 * PROVISIONAL_SYNC_DISAGREE_S:g} ms",
                     val, a9, "gyro rate against encoder velocity"))
     out.append(line("L*", "app lag behind its own gyro, against the footing's EMA alone (not in the plan)",
                     f"within +/-{PROVISIONAL_LAG_VS_FOOTING_MS:g} ms of the EMA's lag at the swing's frequency",
@@ -1745,6 +1780,12 @@ def overall_verdict(lines) -> str:
 
 
 # ═══════════════════════════════ report ═══════════════════════════════
+def _cell(text) -> str:
+    """Text for one Markdown table cell: a literal pipe would end the cell and shift every
+    cell after it out of its column (the verdict was lost that way), a newline the row."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
 def _f(v, nd=2, plus=False):
     if v is None or (isinstance(v, float) and not np.isfinite(v)):
         return "n/a"
@@ -1922,11 +1963,12 @@ def summary_markdown(rows, sessions, title="Free-pendulum encoder validation") -
           "tau error (%) | zeta error (%) | Swings counted, phone / encoder | A1-A5 | Flags |",
           "|" + "---|" * 32]
     for r in rows:
-        head = (f"| {r.get('seq', '')} | `{r.get('trial_id', '')}` | {r.get('condition', '')} | "
-                f"{r.get('release_nominal_deg', '')} | {r.get('mode', '')} | {r.get('encoder_file', r.get('encoder_trial', ''))} | "
-                f"{r.get('app_result', '')} | {r.get('stopped_by', '')} | ")
+        c = lambda k, d="": _cell(r.get(k, d))               # noqa: E731  (typed by hand in the rig log)
+        head = (f"| {c('seq')} | `{c('trial_id')}` | {c('condition')} | "
+                f"{c('release_nominal_deg')} | {c('mode')} | {c('encoder_file', r.get('encoder_trial', ''))} | "
+                f"{c('app_result')} | {c('stopped_by')} | ")
         if "error" in r:
-            L.append(head + f"**not analysed: {r['error']}** |" + " |" * 21 + " not analysed | |")
+            L.append(head + f"**not analysed: {_cell(r['error'])}** |" + " |" * 21 + " not analysed | |")
             continue
         L.append(head + f"{_f(r.get('release_from_rest_deg'), 1)} | "
                  f"{_f(r['rmse_abs'])} | {_f(r['rmse_clock'])} | {_f(r['rmse_lagrm'])} | {_f(r['rmse_matched'])} | "
@@ -1964,7 +2006,8 @@ def summary_markdown(rows, sessions, title="Free-pendulum encoder validation") -
               "| # | Criterion | Judged on | Limit (PROVISIONAL) | Value | Verdict |", "|---|---|---|---|---|---|"]
         lines = verdicts(allp)
         for v in lines:
-            L.append(f"| {v['criterion']} | {v['what']} | {v['judged_on']} | {v['limit']} | {v['value']} | **{v['verdict']}** |")
+            L.append("| " + " | ".join(_cell(v[k]) for k in ("criterion", "what", "judged_on", "limit", "value"))
+                     + f" | **{_cell(v['verdict'])}** |")
         L += ["", f"**Overall, {plat or 'phone'}: {overall_verdict(lines)}**", "",
               "Overall is the worst line: FAIL if any line fails, else UNRESOLVED, else INCOMPLETE (a line "
               "incomplete or not assessable), else PASS. Where the pairing is unverified no line is passed or "

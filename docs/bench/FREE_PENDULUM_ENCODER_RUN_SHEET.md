@@ -394,7 +394,10 @@ is gitignored. Nothing in it is committed.
 - [ ] Run the analyser: `python encoder_pendulum_validation.py session <session folder> --plots`
       (`FREE_PENDULUM_ENCODER_ANALYSIS.md` has the checklist of what it needs). Read its
       Pairing line first: it must not report a count mismatch.
-- [ ] The report states pass or fail for criteria A1 to A9 of the plan. Those limits are
+- [ ] The report gives a verdict for criteria A1 to A5, A7 and A9 of the plan (A9 as `A9*`:
+      the two clock alignments stand in for the end tap). **A6 (PT score) and A8 (live
+      record against its replay) are NOT EVALUATED by this script** and the report says so;
+      an overall PASS does not cover them. Those limits are
       **PROPOSED - pending supervisor confirmation before session S1**. Once confirmed, do not
       change a limit or drop a swing because of what the report shows.
 
