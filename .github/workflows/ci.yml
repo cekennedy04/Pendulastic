@@ -141,8 +141,8 @@ jobs:
       # what a bench session is read from. Two reviews found it passing, or
       # blaming the app for, swings it should not have, while CI stayed green
       # because neither file was in this list. Both are synthetic (no study
-      # data, no hardware), need only numpy and scipy, and take about 80 s
-      # together on a laptop.
+      # data, no hardware), need only numpy and scipy, and take 3 to 5 minutes
+      # together (measured: 2.5 to 5 min on a laptop, about 5 min in this job).
       - run: |
           python -m pytest -q \
             tests/test_pt_score.py \
