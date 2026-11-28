@@ -537,13 +537,40 @@ def test_a_zero_pose_away_from_the_release_gates_the_swing_and_blames_nobody(bas
     assert row["swing_verdict"] == "NOT ASSESSED - UNRESOLVED (cause not determined)"
     assert not [k for k in row if "app_fault" in k or k.startswith(("encoder_peak_rate_at_zero", "phone_gyro_peak"))]
     assert np.isfinite(row["rmse_lagrm"]) and np.isfinite(row["zero_pose_fall_deg"])   # reported all the same
-    # the window is the constant, on both sides
-    for shift, flagged in ((-0.45, False), (-0.60, True), (0.40, False)):
+    # The window is NOT symmetric. On a delivered release the app zeroes after it (here about
+    # 50 ms); a zero before the release was taken on something else. Each bound is a constant.
+    late = base[3]["zero_after_release_ms"] / 1e3
+    assert 0.020 < late < 0.120
+    for at, flagged in ((-0.450, True), (-0.100, True), (-0.050, True), (-0.030, False), (0.0, False),
+                        (0.400, False), (0.490, False), (0.510, True)):
         monkeypatch.undo()
-        _altered_app(monkeypatch, lambda a, d=shift: a.update(t_zero=a["t_zero"] + d))
-        late = base[3]["zero_after_release_ms"] / 1e3
-        assert ("zero_not_at_release" in _again(base)["flags"]) is (flagged or not -0.5 <= late + shift <= 0.5)
-    assert V.ZERO_WINDOW_S == (-0.5, 0.5)
+        _altered_app(monkeypatch, lambda a, d=at - late: a.update(t_zero=a["t_zero"] + d))
+        row = _again(base)
+        assert abs(row["zero_after_release_ms"] - 1e3 * at) < 1.0
+        assert ("zero_not_at_release" in row["flags"]) is flagged, at
+    assert V.ZERO_BEFORE_RELEASE_MAX_S == 0.040 and V.ZERO_AFTER_RELEASE_MAX_S == 0.5
+    assert not hasattr(V, "ZERO_WINDOW_S")
+
+
+@pytest.mark.parametrize("release, before, n", [(40.0, 0.3, 1), (40.0, 0.4, 1), (60.0, 0.2, 2), (20.0, 0.1, 1)])
+def test_a_zero_taken_on_a_phone_only_blip_just_before_the_release_is_not_judged(tmp_path, release, before, n):
+    """B1. The phone alone moves at 1.5 rad/s for one or two samples 0.1 to 0.4 s before the
+    release (in its clamp). The app zeroes on it. Both clock alignments agree, so nothing
+    else gates; with a window of +/-0.5 s the swing was JUDGED on a zero pose taken before
+    the arm had fallen at all: Z* read a perfect 0.00 deg (a FAIL turned into a PASS), and a
+    two-sample blip gave a plain A1-A5 FAIL caused by the clamp."""
+    tr = S.synthesize(release, name="pre", seed=3, encoder=S.EncoderErrors(noise_deg=0.02, start_s=0.4),
+                      gyro_blip_rad_s=1.5, gyro_blip_before_s=before, gyro_blip_n=n)
+    phone = S.write(tr, str(tmp_path), str(tmp_path / "pre.bin"))
+    for align in ("release", "xcorr"):
+        row = V.analyse_trial(phone, str(tmp_path / "pre.bin"), radius_m=0.30, encoder_opts=ENC, align=align,
+                              nominal_release_deg=release)
+        assert abs(row["app_zero_phone_s"] - tr.truth["gyro_blip_t_phone_s"]) < 0.06      # the app did zero on it
+        assert row["zero_after_release_ms"] < -1e3 * V.ZERO_BEFORE_RELEASE_MAX_S
+        assert row["zero_pose_fall_deg"] < 0.05                           # what Z* would have passed
+        assert "zero_not_at_release" in row["not_assessed_because"], align
+        assert V.is_unresolved(row) and row["pass_zero_fall"] is None and row["pass_A1_A5"] is None
+        assert row["swing_verdict"] == "NOT ASSESSED - UNRESOLVED (cause not determined)"
 
 
 def test_a_zero_pose_taken_on_a_brisk_lift_reads_the_same_as_any_other_zero_away_from_the_release(tmp_path, monkeypatch):
@@ -983,7 +1010,8 @@ def test_one_failing_swing_fails_the_criterion_whatever_else_is_unassessable(ses
 def test_the_thresholds_that_decide_whether_a_swing_is_judged_are_listed_as_proposed(session):
     consts = dict(V.provisional_constants())
     for name in ("HOLD_STILL_MAX_RAD_S", "PAIRING_MIN_XCORR", "PAIRING_PEAK_RATE_RATIO",
-                 "PAIRING_RELEASE_ANGLE_TOL_DEG", "ZERO_WINDOW_S", "SETTLED_RATE_RAD_S", "SETTLED_FOR_S",
+                 "PAIRING_RELEASE_ANGLE_TOL_DEG", "ZERO_BEFORE_RELEASE_MAX_S", "ZERO_AFTER_RELEASE_MAX_S",
+                 "SETTLED_RATE_RAD_S", "SETTLED_FOR_S",
                  "LAG_SEARCH_S", "RELEASE_CANDIDATE_FRAC", "RELEASE_STILL_S", "RELEASE_TRAVEL_S",
                  "RELEASE_NEAR_TOL_S", "TAIL_AFTER_SETTLE_S", "MIN_SWING_COVERED_S",
                  "ENCODER_PERIOD_RATIO_OK", "ENCODER_ANGLE_RATIO_OK"):
@@ -1355,6 +1383,8 @@ def test_clock_alignments_that_disagree_gate_the_swing(tmp_path, release, peak, 
         assert "clock_alignments_disagree" in row["not_assessed_because"], align
         assert V.is_unresolved(row) and row["pass_A1_A5"] is None and row["pass_A3_gain"] is None
         assert row["swing_verdict"] == "NOT ASSESSED - UNRESOLVED (cause not determined)"
+        # F4: the "peak speed" was read at a release that was mis-found; nothing is said of the phone
+        assert "phone_rate_off" not in row["flags"], align
     assert abs(row["gain_matched"] - 0.987) < 0.01                         # the swing itself was fine (xcorr)
 
 
@@ -1364,12 +1394,20 @@ def test_the_clock_alignment_gate_is_the_sync_limit_and_reaches_the_A9_line(sess
     monkeypatch.setattr(V, "PROVISIONAL_SYNC_DISAGREE_S", 1e-7)            # the same swing, a limit it cannot meet
     assert "clock_alignments_disagree" in _again(base)["not_assessed_because"]
     monkeypatch.undo()
+    # the value itself: 12 ms apart is judged, 35 ms apart is gated (a gate at 50 ms passed every test)
+    real = V.xcorr_offset
+    for apart_s, gated in ((0.012, False), (-0.012, False), (0.035, True), (-0.035, True)):
+        monkeypatch.setattr(V, "xcorr_offset", lambda a, b, fs, d=apart_s: (real(a, b, fs)[0] + d,) + real(a, b, fs)[1:])
+        row = _again(base)
+        assert abs(abs(row["clock_offset_diff_ms"]) - 1e3 * abs(apart_s)) < 2.0
+        assert ("clock_alignments_disagree" in row["not_assessed_because"]) is gated, apart_s
+        monkeypatch.undo()
     rows = [dict(r) for r in session[2]]
     rows[4].update(flags="clock_alignments_disagree", clock_offset_diff_ms=-343.0)
     rows[4].update(V.judge_trial(rows[4]))
     a9 = {v["criterion"]: v for v in V.verdicts(rows)}["A9*"]
     assert a9["verdict"].startswith("UNRESOLVED") and "5/6 swings assessed" in a9["value"]
-    assert "1 swing(s) set aside because the two alignments disagree" in a9["value"] and "|343| ms" in a9["value"]
+    assert "1 swing(s) set aside because the two alignments disagree" in a9["value"] and "by up to 343 ms" in a9["value"]
     assert "set aside because" not in {v["criterion"]: v for v in V.verdicts(session[2])}["A9*"]["value"]
 
 
@@ -1471,6 +1509,23 @@ def test_the_encoder_description_check_needs_every_swing_to_agree(session):
     V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
                                       dict(rows[1], period_ratio_encoder_to_phone=float("nan"))], "x")
     V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0), dict(error="x")] , "x")
+    # a swing that cannot say VETOES the refusal; it is not skipped
+    V.refuse_if_encoder_misdescribed(two(period_ratio_encoder_to_phone=2.0)
+                                     + [dict(rows[2], period_ratio_encoder_to_phone=float("nan"))], "x")
+    # the bands themselves, at each edge
+    assert V.ENCODER_PERIOD_RATIO_OK == (0.80, 1.25) and V.ENCODER_ANGLE_RATIO_OK == (0.40, 2.50)
+    for ratio, refused in ((0.79, True), (0.81, False), (1.24, False), (1.26, True)):
+        try:
+            V.refuse_if_encoder_misdescribed(two(period_ratio_encoder_to_phone=ratio), "x")
+            assert not refused, ratio
+        except V.ValidationError as ex:
+            assert refused and "sample_rate_hz" in str(ex), ratio
+    for ratio, refused in ((0.39, True), (0.41, False), (2.49, False), (2.51, True)):
+        try:
+            V.refuse_if_encoder_misdescribed([dict(r, release_from_rest_deg=ratio * r["release_nominal_deg"]) for r in rows], "x")
+            assert not refused, ratio
+        except V.ValidationError as ex:
+            assert refused and "position_units" in str(ex), ratio
     with pytest.raises(V.ValidationError, match="position_units"):
         V.refuse_if_encoder_misdescribed([dict(r, release_from_rest_deg=0.045 * r["release_nominal_deg"]) for r in rows], "x")
     # a pairing shifted between 20 and 40 deg gives 0.5 and 2: both sides, and inside the band besides
@@ -1497,6 +1552,14 @@ def test_a_swing_the_app_took_no_zero_on_is_counted_on_its_own_line(small, tmp_p
     rows, _ = V.analyse_session(folder)
     assert rows[1]["no_zero_pose"] is True and rows[1]["error"].startswith("NoZeroPose")
     assert "no_zero_pose" not in rows[0] and V.no_zero_line(rows[:1]) is None
+    # only THAT error is "no zero pose": a file that would not read is not counted on this line
+    for exc, marked in ((V.ValidationError("the encoder file would not read"), False), (V.NoZeroPose("x"), True),
+                        (ValueError("x"), False)):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(V, "analyse_trial", lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e))
+            failed, _ = V.analyse_session(folder)
+        assert all("error" in r and (r.get("no_zero_pose") is True) is marked for r in failed)
+        assert (V.no_zero_line(failed) is not None) is marked
     assert not any(v["verdict"] == "PASS" for v in V.verdicts(rows))
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(here, "docs", "bench", "FREE_PENDULUM_ENCODER_ANALYSIS.md"), encoding="utf-8") as fh:
@@ -1517,6 +1580,10 @@ def test_a_rig_log_in_the_wrong_encoding_or_delimiter_or_cut_short_is_refused_by
                             ("u16le", text.encode("utf-16-le"), "UTF-16"),
                             ("semi", text.replace(",", ";").encode("utf-8"), "semicolons"),
                             ("tabs", text.replace(",", "\t").encode("utf-8"), "tabs"),
+                            # decimal commas: every such row has "more fields than the header"
+                            ("semi_dec", text.replace(",", ";").replace("SYNTHETIC", "40,5 deg; 1,2 kg").encode("utf-8"),
+                             "semicolons"),
+                            ("tabs_dec", text.replace(",", "\t").replace("SYNTHETIC", "40,5 deg").encode("utf-8"), "tabs"),
                             ("short", ("\n".join(lines) + "\n").encode("utf-8"), "line 3 stops before")):
         folder = _copy_session(small, tmp_path / name)
         with open(os.path.join(folder, "rig_log.csv"), "wb") as fh:
@@ -1524,7 +1591,7 @@ def test_a_rig_log_in_the_wrong_encoding_or_delimiter_or_cut_short_is_refused_by
         assert V.main(["session", folder]) == 2, name
         err = capsys.readouterr().err
         assert "REFUSED" in err and want in err and "Traceback" not in err, name
-        assert "cp1252" not in err and "column(s) missing" not in err, name
+        assert "cp1252" not in err and "column(s) missing" not in err and "more fields" not in err, name
     # a short row that only lacks trailing optional columns (notes) is still read
     lines = text.strip().splitlines()
     lines[2] = ",".join(lines[2].split(",")[:-1])
@@ -1707,3 +1774,70 @@ def test_the_swing_column_says_what_it_does_not_cover(session):
     md = V.summary_markdown([err], [session[3]])
     (bad,) = [ln for ln in md.splitlines() if "not analysed: ValidationError" in ln]
     assert bad.count("|") == 33
+
+
+# ───────────────────────── fifth review ─────────────────────────
+def test_a_swing_with_no_A1_A5_verdict_is_not_assessed_for_a_stated_reason_and_is_not_counted(session):
+    """F2. Nothing failed and one part of A1 to A5 has no number (the decay, at a damping
+    ratio of 0.2). The swing read NOT ASSESSED with no flag and no reason, and still counted
+    among the assessed. It gets a gating flag like any other, and one state."""
+    j = V.judge_trial(dict(_PASSING, tau_error_pct=float("nan"), flags="radius_placeholder"))
+    assert j["flags"] == "radius_placeholder;a1_a5_not_computable"
+    assert j["not_assessed_because"] == "a1_a5_not_computable" and j["a1_a5_not_computed"] == "A5_tau"
+    assert all(v is None for k, v in j.items() if k.startswith("pass_"))
+    assert V.swing_state(j) == "not assessed" and j["swing_verdict"] == "NOT ASSESSED"
+    assert "a1_a5_not_computable" in V.GATING_FLAGS and "a1_a5_not_computable" not in V.PHONE_MAY_BE_AT_FAULT_FLAGS
+    # judged again (as a session does), it stays what it was
+    again = V.judge_trial(dict(_PASSING, tau_error_pct=float("nan"), flags=j["flags"]))
+    assert again["not_assessed_because"] == "a1_a5_not_computable" and "flags" not in again
+    # a failed part still fails the swing, and a complete one is untouched
+    k = V.judge_trial(dict(_PASSING, tau_error_pct=float("nan"), rmse_lagrm=99.0, flags=""))
+    assert k["pass_A1_A5"] is False and "flags" not in k
+    assert V.swing_state(k) == "assessed" and k["not_assessed_because"] == ""
+    assert "flags" not in V.judge_trial(dict(_PASSING, flags="")) and "a1_a5_not_computed" not in k
+    # in a session: the count says 5 of 6, on every line, and the table gives the reason
+    rows = [dict(r) for r in session[2]]
+    rows[3]["tau_error_pct"] = float("nan")
+    rows[3].update(V.judge_trial(rows[3]))
+    lines = V.verdicts(rows)
+    assert all("5/6 swings assessed" in v["value"] for v in lines if not v["verdict"].startswith("NOT EVALUATED"))
+    assert not any(v["verdict"] == "PASS" for v in lines)
+    md = V.summary_markdown(rows, [session[3]])
+    (cell,) = [ln for ln in md.splitlines() if rows[3]["trial_id"] in ln and ln.count("|") > 30]
+    assert "| NOT ASSESSED | a1_a5_not_computable |" in cell
+    # a row built by hand with no verdict and no reason is not "assessed" either
+    bare = dict(session[2][0], pass_A1_A5=None)
+    assert V.swing_state(bare) == "not assessed" and not V.is_assessed(bare) and V.swing_cell(bare) == "NOT ASSESSED"
+    assert "5/6 swings assessed" in V.verdicts([bare] + [dict(r) for r in session[2][1:]])[0]["value"]
+
+
+def _tables(md):
+    """Every Markdown table of a report: lists of rows, each a list of cells (escaped pipes are not cell ends)."""
+    import re
+    tables, cur = [], []
+    for ln in md.splitlines() + [""]:
+        if ln.startswith("|"):
+            cur.append(re.split(r"(?<!\\)\|", ln.strip())[1:-1])
+        elif cur:
+            tables.append(cur)
+            cur = []
+    return tables
+
+
+def test_every_table_row_of_the_summary_has_its_headers_number_of_cells(session):
+    """F5. `max |0.5| ms` in the A9* value cell split it in three, and the renderer dropped
+    the cells that no longer fitted: the verdict. No literal pipe in a cell, anywhere."""
+    rows = [dict(r) for r in session[2]]
+    rows[4].update(flags="clock_alignments_disagree", clock_offset_diff_ms=-343.0, notes="a | b", app_result="x|y")
+    rows[4].update(V.judge_trial(rows[4]))
+    rows.append(dict(session[2][0], error="ValidationError: no file | at all", flags="error", trial_id="PF-S1-W0-A20-Q-99"))
+    for md in (V.summary_markdown(session[2], [session[3]]), V.summary_markdown(rows, [session[3]])):
+        tables = _tables(md)
+        assert len(tables) >= 8
+        for t in tables:
+            assert len({len(r) for r in t}) == 1, t[0][:3]
+        (crit,) = [t for t in tables if t[0][:2] == [" # ", " Criterion "]]
+        a9 = [r for r in crit if r[0].strip() == "A9*"][0]
+        assert len(a9) == 6 and a9[-1].strip().startswith("**") and "|" not in "".join(a9).replace("\\|", "")
+    assert V._cell("a|b\nc") == "a\\|b c"
+
