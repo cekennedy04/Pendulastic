@@ -172,8 +172,9 @@ PRE_RELEASE_S = 2.0              # of the hold reported
 LAG_SEARCH_S = 0.30
 PEAK_FLOOR_FRAC, PEAK_FLOOR_DEG = 0.05, 1.0
 RINGDOWN_MIN_PEAKS = 2           # counted far-side peaks a source needs for a period and a decay (A5 f, tau). A swing
-#                                  whose ENCODER counts no more than this is a short swing: an f, tau or lag it
-#                                  has no number for is "not measurable on a swing this short", not a missing verdict
+#                                  whose ENCODER counts FEWER than this is a short swing: the f, tau or lag the
+#                                  encoder has no number for is "not measurable on a swing this short", not a missing
+#                                  verdict. An encoder with this many has them; a phone that has not is not "short"
 SETTLED_RATE_RAD_S, SETTLED_FOR_S = 0.05, 2.0   # settled: the encoder rate under this, for this long
 TAIL_AFTER_SETTLE_S = 3.0        # the record is read this long after the arm settles (before an end tap at 6 s)
 CAPPED_SWING_WINDOW_S = 50.0     # rig-log "60s" rows: read to this long after the release
@@ -238,8 +239,10 @@ GATING_FLAGS = ("hold_not_still", "phone_gap", "pairing_suspect", "release_angle
                 "lag_pegged", "no_peaks", "a1_a5_not_computable")
 #: (a1_a5_not_computable is raised by judge_trial, not by the analysis: no other gating flag,
 #: no part of A1 to A5 failed, and one of them has no number. The swing is not assessed, and
-#: says why. NOT raised for the f and tau of a short swing (RINGDOWN_MIN_PEAKS): those are
-#: "not measurable on a swing this short", and the swing is judged on the rest.)
+#: says why. NOT raised for the f and tau of a swing the ENCODER finds too short to have them
+#: (fewer than RINGDOWN_MIN_PEAKS peaks): those are "not measurable on a swing this short",
+#: and the swing is judged on the rest. It IS raised where the encoder has them and the phone
+#: does not: the phone lost a peak, and that is never passed.)
 #: Gating flags behind which the phone or the app itself may be the reason, and the data
 #: cannot say. Such a swing is UNRESOLVED, and so is every session line it is missing from:
 #: the missing swing may be the failure. NO CAUSE IS ATTRIBUTED:
@@ -947,9 +950,28 @@ def analyse_trial(phone_path, encoder_path, *, encoder_format="labview_bin", enc
     # "only 1.8 s of swing is covered"). The fixed duration is asked only of a swing that
     # outlasts it, or whose end no record shows.
     lasts = t_settle - rel_e if encoder_saw_it_settle else float("inf")
+    said = f" (the swing lasts {lasts:.1f} s)" if np.isfinite(lasts) else ""
+    if lasts < MIN_SWING_COVERED_S:
+        # The shorter bound rests on the swing being OVER, and the encoder's word alone is not
+        # enough for that: an encoder that freezes mid-swing is quiet from there on (it was
+        # judged, pass, with no flag). The phone's own rate, less its level in the hold, must
+        # be quiet over the same SETTLED_FOR_S too: under SETTLED_RATE_RAD_S, with the slack
+        # the two instruments' rates are allowed anywhere else (PAIRING_PEAK_RATE_RATIO).
+        k_hold = (tpa > rel_p - 1.0) & (tpa < rel_p - 0.05)
+        k_rest = (tpa >= t_settle + offset) & (tpa <= t_settle + offset + SETTLED_FOR_S)
+        quiet = (k_rest.sum() >= 0.9 * n_q and k_hold.any()
+                 and float(np.max(np.abs(w_ax[k_rest] - float(np.mean(w_ax[k_hold])))))
+                 < SETTLED_RATE_RAD_S * PAIRING_PEAK_RATE_RATIO[1])
+        row["phone_quiet_where_encoder_settles"] = bool(quiet)
+        if not quiet and k_rest.sum() >= 0.9 * n_q:
+            # The phone covers the window and is still moving in it: the swing did not end where
+            # the encoder went quiet, so the fixed bound applies (and, the encoder being quiet
+            # inside it, cannot be met: the swing is not analysed, as before this bound existed).
+            # A phone record that stops short of the window is left to the bound as it was.
+            said = " (the encoder is quiet from there; the phone's gyro is not, so the swing is not seen to end there)"
+            lasts = float("inf")
     if t_sw_end - rel_e < min(MIN_SWING_COVERED_S, lasts):
-        raise ValidationError(f"only {t_sw_end - rel_e:.1f} s of swing is covered by both recordings"
-                              + (f" (the swing lasts {lasts:.1f} s)" if np.isfinite(lasts) else ""))
+        raise ValidationError(f"only {t_sw_end - rel_e:.1f} s of swing is covered by both recordings" + said)
     grid = np.arange(t_lo, t_hi, GRID_S)
     m_hold, m_sw, m_rest = grid < rel_e - 0.05, (grid >= rel_e) & (grid < t_sw_end), grid >= t_sw_end
     row.update(window_s=float(t_hi - t_lo), swing_window_s=float(t_sw_end - rel_e), settled=settled,
@@ -1163,6 +1185,9 @@ def analyse_trial(phone_path, encoder_path, *, encoder_format="labview_bin", enc
 _GAIN_KEY = {"matched": "gain_matched", "lagrm": "gain_lagrm", "gyro": "gain_gyro"}
 #: What a short swing (RINGDOWN_MIN_PEAKS) may have no number for, and what the report calls it.
 SHORT_SWING_MAY_LACK = {"pass_A5_f": "f", "pass_A5_tau": "tau", "pass_lag": "lag against the EMA's"}
+#: The ENCODER's own number behind each: where the row carries it and it is finite, the swing
+#: was long enough to have one, and its absence from the comparison is not the swing's shortness.
+SHORT_SWING_ENCODER_HAS = {"pass_A5_f": "f_encoder", "pass_A5_tau": "tau_encoder", "pass_lag": "ema_expected_lag_ms"}
 NOT_MEASURABLE_SHORT = "not measurable on a swing this short"
 
 
@@ -1209,12 +1234,21 @@ def judge_trial(r: dict) -> dict:
     a15 = ("pass_A1_rmse", "pass_A3_gain", "pass_A3_r", "pass_A4_excursion", "pass_A5_f", "pass_A5_tau", "pass_A5_n")
     have = [f for f in (r.get("flags") or "").split(";") if f]
     gating = [f for f in have if f in GATING_FLAGS]
-    # A swing of one or two oscillations has no period and no decay to compare (and, with no
-    # frequency at all, no expected lag). That is said in so many words and the swing is judged
-    # on everything it does have; it is not left without a verdict, and it is never a FAIL.
+    # A swing of ONE oscillation has no period and no decay to compare (and, with no frequency
+    # at all, no expected lag). That is said in so many words and the swing is judged on
+    # everything it does have; it is not left without a verdict, and it is never a FAIL.
+    # The ENCODER says whether the swing is that short: fewer than RINGDOWN_MIN_PEAKS peaks on
+    # it, and no number of its own for the part. Where the encoder has the number and the
+    # phone has not, the phone lost a peak the encoder counted; that is a missing verdict
+    # (a1_a5_not_computable below) and never a pass.
     n_enc = r.get("n_swings_encoder")
-    short = n_enc is not None and np.isfinite(n_enc) and n_enc <= RINGDOWN_MIN_PEAKS
-    too_short_for = [k for k in SHORT_SWING_MAY_LACK if short and out[k] is None]
+    short = n_enc is not None and np.isfinite(n_enc) and n_enc < RINGDOWN_MIN_PEAKS
+
+    def encoder_has(k):
+        x = r.get(SHORT_SWING_ENCODER_HAS[k])
+        return x is not None and bool(np.isfinite(x))
+
+    too_short_for = [k for k in SHORT_SWING_MAY_LACK if short and out[k] is None and not encoder_has(k)]
     out["not_measurable_short_swing"] = ";".join(k[5:] for k in too_short_for)
     a15_here = [k for k in a15 if k not in too_short_for]
     v = [out[k] for k in a15_here]
@@ -1654,10 +1688,13 @@ def refuse_if_encoder_misdescribed(rows, folder):
     a session of unresolved swings (and, before the split, as app faults):
       a wrong sample_rate_hz   the encoder's swing period is the phone's times a constant
       wrong units or counts    the encoder's release angle is the rig log's times a constant
-    If at least two swings were analysed and EVERY one is outside the plausible band on the
-    same side, the session is refused, naming the field. One swing alone, or swings on
-    both sides of the band (a pairing shifted between two release angles), are left to the
-    per-swing flags."""
+    If at least two analysed swings can say and EVERY one of those is outside the plausible
+    band on the same side, the session is refused, naming the field. One swing alone, or
+    swings on both sides of the band (a pairing shifted between two release angles), are left
+    to the per-swing flags. A swing that cannot say (a swing too heavily damped to have a
+    period, a row with no release angle) is SKIPPED: it neither refuses nor protects. It used
+    to veto, and one such swing switched the check off for the whole session. What is left:
+    a session in which fewer than two swings can say cannot be refused."""
     def consistent(key, band, of=None):
         v = []
         for r in rows:
@@ -1665,7 +1702,7 @@ def refuse_if_encoder_misdescribed(rows, folder):
                 continue
             x, d = r.get(key), (r.get(of) if of else 1.0)
             if x is None or d is None or not (np.isfinite(x) and np.isfinite(d)) or d <= 0:
-                return None                    # a swing that cannot say: do not refuse on the others
+                continue                       # a swing that cannot say is skipped: the others still have to agree
             v.append(x / d)
         if len(v) < 2 or not (all(x < band[0] for x in v) or all(x > band[1] for x in v)):
             return None
@@ -1674,7 +1711,7 @@ def refuse_if_encoder_misdescribed(rows, folder):
     k = consistent("period_ratio_encoder_to_phone", ENCODER_PERIOD_RATIO_OK)
     if k is not None:
         raise ValidationError(
-            f"{folder}: on every analysed swing the encoder's swing period is about {k:.2f} times the phone's. One "
+            f"{folder}: on every analysed swing that has a period the encoder's is about {k:.2f} times the phone's. One "
             f"pendulum has one period: session.json's `encoder.sample_rate_hz` is wrong by about that factor "
             f"(the true rate is near {k:.3g} times the one written). Nothing is reported; correct it and run again.")
     k = consistent("release_from_rest_deg", ENCODER_ANGLE_RATIO_OK, of="release_nominal_deg")
@@ -1797,7 +1834,7 @@ def verdicts(rows) -> list[dict]:
         lack = {k: sum(1 for r in good if k in short_swing_lacks(r)) for k in keys}
         said = [f"{SHORT_SWING_MAY_LACK[k]} on {c}" for k, c in lack.items() if c]
         any_ = sum(1 for r in good if any(k in short_swing_lacks(r) for k in keys))
-        return any_, (f"; {NOT_MEASURABLE_SHORT} ({RINGDOWN_MIN_PEAKS} counted swings or fewer on the encoder): "
+        return any_, (f"; {NOT_MEASURABLE_SHORT} (fewer than {RINGDOWN_MIN_PEAKS} counted swings on the encoder): "
                       + ", ".join(said) + f" of {n} assessed swing(s)" if said else "")
 
     def line(cid, what, limit, value, ok, on, partial=False):
@@ -1980,11 +2017,15 @@ def heavy_damping_note(rows) -> str | None:
     counted swings or fewer (a leg phantom; not the weighted pendulum).
 
     What is behind it, on synthetic sessions with a perfect sensor at damping ratios 0.03
-    to 0.5 (docs/bench/FREE_PENDULUM_ENCODER_ANALYSIS.md, "Heavily damped swings"): the
-    reference replay itself reads a slow, small swing low and early, and the limits were
-    proposed for a swing that rings. The estimators are not the cause: the TRUE angle from
-    the app's zero pose, through the footing's EMA, reads a gain of 1.00, f within 0.4% and
-    tau within 0.3% through the same code at every damping tried."""
+    to 0.5 (docs/bench/FREE_PENDULUM_ENCODER_ANALYSIS.md, "Heavily damped swings"). The
+    limits were proposed for a swing that rings. The gain shortfall (A3) is the size of a
+    zero-instant offset of roughly 10 ms: moving the instant at which this script reads the
+    app's zero pose 6 to 11 ms later removes it at every damping tried, 0.03 included. That
+    is inside the +/-20 ms zero-instant sensitivity each row reports
+    (gain_matched_zero_pm20ms_span), which on a short swing is wider than the A3 band. The
+    same shift leaves the f error (A5) where it was. NEITHER CAUSE IS DETERMINED: the note
+    says what the limits do and names nothing as responsible (not the app, not its
+    smoothing, not this script's reading of the zero instant)."""
     damped = [r for r in rows if is_assessed(r) and r.get("n_swings_encoder") is not None
               and np.isfinite(r["n_swings_encoder"]) and r["n_swings_encoder"] <= HEAVY_DAMPING_NOTE_MAX_SWINGS]
     if not damped:
@@ -1995,14 +2036,14 @@ def heavy_damping_note(rows) -> str | None:
             f"sensor, with nothing wrong: A3 (the gain against the EMA-matched encoder reads 0.92 to 0.97 at a 20 deg "
             f"release from a damping ratio of 0.15 up), A5 (f reads 2 to 6% high from a damping ratio of 0.1 to 0.3 "
             f"up, depending on the release angle), A7 (it requires A1 to A5 in every cell) and Z* (the arm falls 3.5 to "
-            f"6 deg before the app's zero pose at 20 deg). That is the reference replay's own response to a slow, "
-            f"small swing, not the estimators (the true angle through the footing's EMA reads a gain of 1.00 and f "
-            f"within 0.4% through the same code), and it is inherent to the limits as PROPOSED. A FAIL on those lines "
-            f"here is therefore not, by itself, evidence about the phone. A5 f and tau, the lag (L*) and the clock "
-            f"rate (A9*) are \"{NOT_MEASURABLE_SHORT}\" where they are (never a FAIL), and a release that never "
-            f"reaches the app's 1 rad/s takes no zero pose and is not analysed. No limit was changed; whether the "
-            f"limits or the estimators move for a damped swing is an open supervisor decision. Noted only: it changes "
-            f"no verdict")
+            f"6 deg before the app's zero pose at 20 deg). The cause is not determined. The gain shortfall is the size "
+            f"of a zero instant read about 10 ms early (0.5 deg of a small swing), inside the +/-20 ms zero-instant "
+            f"sensitivity each swing reports; the f error is not removed by that and is unexplained. Both are inherent "
+            f"to the limits as PROPOSED. A FAIL on those lines here is therefore not, by itself, evidence about the "
+            f"phone. A5 f and tau, the lag (L*) and the clock rate (A9*) are \"{NOT_MEASURABLE_SHORT}\" where the "
+            f"encoder has too few peaks or crossings for them (never a FAIL), and a release that never reaches the "
+            f"app's 1 rad/s takes no zero pose and is not analysed. No limit was changed; whether the limits or the "
+            f"estimators move for a damped swing is an open supervisor decision. Noted only: it changes no verdict")
 
 
 CSV_SKIP = ("peaks", "traces")
@@ -2231,8 +2272,9 @@ def summary_markdown(rows, sessions, title="Free-pendulum encoder validation") -
           "**On a heavily damped swing (a leg phantom) they fail it on A3 as well, and further on A5 and Z*.** From a "
           "damping ratio of about 0.15 the gain against the EMA-matched encoder is under 0.97 at a 20 deg release, and "
           "f reads over 2% high from 0.1 to 0.3 up; where that applies to this session a note under its criteria "
-          f"says so. A5 f and tau need {RINGDOWN_MIN_PEAKS} counted swings on each source and are otherwise "
-          f"\"{NOT_MEASURABLE_SHORT}\": such a swing is judged on what it has, and its lines are never a PASS.", "",
+          f"says so. A5 f and tau need {RINGDOWN_MIN_PEAKS} counted swings on each source. Where the ENCODER has "
+          f"fewer they are \"{NOT_MEASURABLE_SHORT}\": such a swing is judged on what it has, and its lines are "
+          f"never a PASS. Where the encoder has them and the phone has not, the swing is not assessed.", "",
           "| Constant | Value | Kind |", "|---|---|---|"]
     L += [f"| `{k}` | `{v}` | {constant_kind(k)} |" for k, v in provisional_constants()]
     L += ["",
