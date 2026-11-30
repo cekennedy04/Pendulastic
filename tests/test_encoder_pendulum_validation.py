@@ -541,18 +541,21 @@ def test_a_zero_pose_away_from_the_release_gates_the_swing_and_blames_nobody(bas
     # 50 ms); a zero before the release was taken on something else. Each bound is a constant.
     late = base[3]["zero_after_release_ms"] / 1e3
     assert 0.020 < late < 0.120
-    for at, flagged in ((-0.450, True), (-0.100, True), (-0.050, True), (-0.030, False), (0.0, False),
-                        (0.400, False), (0.490, False), (0.510, True)):
+    # (sixth review: 40 ms of tolerance before the release still judged a zero taken on a
+    # blip 20 to 30 ms early. There is none now: 5 ms before is gated, at or after is judged.)
+    for at, flagged in ((-0.450, True), (-0.100, True), (-0.050, True), (-0.030, True), (-0.005, True),
+                        (0.002, False), (0.005, False), (0.400, False), (0.490, False), (0.510, True)):
         monkeypatch.undo()
         _altered_app(monkeypatch, lambda a, d=at - late: a.update(t_zero=a["t_zero"] + d))
         row = _again(base)
         assert abs(row["zero_after_release_ms"] - 1e3 * at) < 1.0
         assert ("zero_not_at_release" in row["flags"]) is flagged, at
-    assert V.ZERO_BEFORE_RELEASE_MAX_S == 0.040 and V.ZERO_AFTER_RELEASE_MAX_S == 0.5
+    assert V.ZERO_BEFORE_RELEASE_MAX_S == 0.0 and V.ZERO_AFTER_RELEASE_MAX_S == 0.5
     assert not hasattr(V, "ZERO_WINDOW_S")
 
 
-@pytest.mark.parametrize("release, before, n", [(40.0, 0.3, 1), (40.0, 0.4, 1), (60.0, 0.2, 2), (20.0, 0.1, 1)])
+@pytest.mark.parametrize("release, before, n", [(40.0, 0.3, 1), (40.0, 0.4, 1), (60.0, 0.2, 2), (20.0, 0.1, 1),
+                                                (40.0, 0.02, 1), (40.0, 0.03, 1), (60.0, 0.03, 1)])
 def test_a_zero_taken_on_a_phone_only_blip_just_before_the_release_is_not_judged(tmp_path, release, before, n):
     """B1. The phone alone moves at 1.5 rad/s for one or two samples 0.1 to 0.4 s before the
     release (in its clamp). The app zeroes on it. Both clock alignments agree, so nothing
@@ -566,11 +569,13 @@ def test_a_zero_taken_on_a_phone_only_blip_just_before_the_release_is_not_judged
         row = V.analyse_trial(phone, str(tmp_path / "pre.bin"), radius_m=0.30, encoder_opts=ENC, align=align,
                               nominal_release_deg=release)
         assert abs(row["app_zero_phone_s"] - tr.truth["gyro_blip_t_phone_s"]) < 0.06      # the app did zero on it
-        assert row["zero_after_release_ms"] < -1e3 * V.ZERO_BEFORE_RELEASE_MAX_S
+        assert row["zero_after_release_ms"] < 0.0                         # before the phone's own release estimate
         assert row["zero_pose_fall_deg"] < 0.05                           # what Z* would have passed
         assert "zero_not_at_release" in row["not_assessed_because"], align
         assert V.is_unresolved(row) and row["pass_zero_fall"] is None and row["pass_A1_A5"] is None
         assert row["swing_verdict"] == "NOT ASSESSED - UNRESOLVED (cause not determined)"
+        z = {v["criterion"]: v for v in V.verdicts([row])}["Z*"]           # and the session line is not a PASS
+        assert "PASS" not in z["verdict"] and "UNRESOLVED" in z["verdict"]
 
 
 def test_a_zero_pose_taken_on_a_brisk_lift_reads_the_same_as_any_other_zero_away_from_the_release(tmp_path, monkeypatch):
@@ -1394,9 +1399,10 @@ def test_the_clock_alignment_gate_is_the_sync_limit_and_reaches_the_A9_line(sess
     monkeypatch.setattr(V, "PROVISIONAL_SYNC_DISAGREE_S", 1e-7)            # the same swing, a limit it cannot meet
     assert "clock_alignments_disagree" in _again(base)["not_assessed_because"]
     monkeypatch.undo()
-    # the value itself: 12 ms apart is judged, 35 ms apart is gated (a gate at 50 ms passed every test)
+    # the value itself: 17 ms apart is judged, 24 ms apart is gated (a gate at 50 ms passed every
+    # test once, and one at 30 ms passed the pins at 12 and 35 ms)
     real = V.xcorr_offset
-    for apart_s, gated in ((0.012, False), (-0.012, False), (0.035, True), (-0.035, True)):
+    for apart_s, gated in ((0.017, False), (-0.017, False), (0.024, True), (-0.024, True)):
         monkeypatch.setattr(V, "xcorr_offset", lambda a, b, fs, d=apart_s: (real(a, b, fs)[0] + d,) + real(a, b, fs)[1:])
         row = _again(base)
         assert abs(abs(row["clock_offset_diff_ms"]) - 1e3 * abs(apart_s)) < 2.0
