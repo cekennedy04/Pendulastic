@@ -29,6 +29,7 @@ import { renderFigure, figureName } from './trend-charts.js';
 import { isPending, makeMasRecord } from './mas-store.js';
 import { ALL_PT_KEYS, CANONICAL_KEYS, defaultSelection, selectionToCsv,
   toggleKey, selectionNotice, selectionRows } from './param-select.js';
+import { captureConventionNote, storedConventionNote } from './score-convention.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -343,6 +344,13 @@ const ZONE_UNCALIBRATED_LABEL = 'not classified';
 // Shown beside the chip (and as its tooltip): a bare "NOT CLASSIFIED" reads as
 // a failure in a demo, when it is a deliberate gate.
 export const ZONE_UNCALIBRATED_NOTE = 'zones not yet calibrated';
+
+// What the score header is called. A captured trial's header is the live
+// pass's score; a reopened trial's is recomputed from the stored record, which
+// is a different convention (score-convention.js), so it is not called a
+// real-time estimate.
+export const LIVE_SCORE_LABEL = 'Real-time estimate';
+export const STORED_SCORE_LABEL = 'Stored record';
 
 // Plain-English names for the scored parameters, for the unmeasured notice.
 // The raw keys are what the breakdown table shows; this is what a clinician
@@ -1185,6 +1193,14 @@ if (typeof document !== 'undefined') {
     node.hidden = text === null;
     node.textContent = text || '';
   }
+  // Which drift convention the numbers on screen are in: one line, set by
+  // onResult (live) and by a reopened trial (its stored record). null hides it.
+  function renderConvention(text) {
+    const node = el('convention-note');
+    if (!node) return;
+    node.hidden = !text;
+    node.textContent = text || '';
+  }
   // The raw-parameter table lives inside a <details> that is closed by
   // default; both are shown and hidden together, and every new trial starts
   // with the disclosure closed again.
@@ -1195,6 +1211,8 @@ if (typeof document !== 'undefined') {
     if (!visible) {
       renderLateral(undefined);
       renderAxisFit(undefined);
+      // Likewise the convention line: it names the numbers being hidden.
+      renderConvention(null);
     }
     el('result').hidden = !visible;
     const details = el('result-details');
@@ -1994,12 +2012,24 @@ if (typeof document !== 'undefined') {
     // Re-uses the capture view's own renderers rather than a second copy --
     // a divergent second waveform/score renderer is exactly the kind of
     // duplicate this codebase has been bitten by before.
-    showTrial: (t) => {
+    showTrial: async (t) => {
+      // The stored trial's own score, recomputed from its stored params (the
+      // composite is never persisted). The wasm is loaded for it here: a
+      // reopened trial used to leave the score header untouched, so it kept
+      // whatever the last capture had put there -- another trial's score, in
+      // another convention -- above this trial's parameters.
+      if (!wasmApi) await ensureWasm();
+      const stored = ptScoreForStoredTrial(t);
       lastTrajectory = t.trajectory;
       renderResult(t.params);
+      // Hides the whole panel when there is no score to show (an unscored
+      // recording, or the wasm did not load): no header beats a stale one.
+      renderPtScore(stored);
+      el('pt-score-label').textContent = STORED_SCORE_LABEL;
+      renderConvention(storedConventionNote(t));
       renderLateral(t.lateral_motion);
       renderAxisFit(t.axis_fit);
-      renderMetricList(t.params, ptScoreForStoredTrial(t));
+      renderMetricList(t.params, stored);
       // Without this the panel kept rendering whichever trial was last
       // captured, beside this trial's metric list and waveform.
       showParamSelectFor(t.params);
@@ -2255,8 +2285,16 @@ if (typeof document !== 'undefined') {
     el('guide').textContent = 'scored';
     drawWaveform(action.trajectory);
     renderPtScore(action.ptScore);
+    // Everything on this screen is the LIVE pass. The record persisted below
+    // holds the analysis pass when there is one, so the line says both.
+    el('pt-score-label').textContent = LIVE_SCORE_LABEL;
     showParamSelectFor(p);
     renderResult(p);
+    renderConvention(captureConventionNote({
+      analysisStored: action.paramsDetrended != null,
+      refusal: action.detrendedRefusal,
+      scoringQuality: action.scoringQualityDetrended,
+    }));
     renderLateral(action.lateralMotion);
     renderAxisFit(action.axisFit);
     renderMetricList(p, action.ptScore);
