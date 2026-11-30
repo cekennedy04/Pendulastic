@@ -360,7 +360,7 @@ what happens to the swing. It does **not** say whose fault an UNRESOLVED swing i
 | `phone_gap` | The export lost samples; the comparison cannot be trusted across the gap | Not assessed; **UNRESOLVED** |
 | `not_settled` | The arm did not settle inside the window (or a `60s` row) | Not assessed |
 | `phone_ends_before_settled` | The phone record stops while the arm is still swinging: stopped early by the operator, or an auto-stop mid-swing | Not assessed; **UNRESOLVED** |
-| `zero_not_at_release` | The app took its zero pose more than 40 ms **before** (`ZERO_BEFORE_RELEASE_MAX_S`) or more than 0.5 s **after** (`ZERO_AFTER_RELEASE_MAX_S`) the release. The release meant here is the **phone's own release estimate** (the release found on the phone's gyro, `release_phone_s`), not the encoder's: both instants are then on the phone's clock and the clock offset does not enter. **The cause is not determined**: the app, the phone moving in its clamp, a knock on the arm or a bounce off the peg, a brisk lift, or a wrong pairing all do it | Not assessed; **UNRESOLVED** |
+| `zero_not_at_release` | The app took its zero pose **before** (`ZERO_BEFORE_RELEASE_MAX_S`, 0: no tolerance) or more than 0.5 s **after** (`ZERO_AFTER_RELEASE_MAX_S`) the release. The release meant here is the **phone's own release estimate** (the release found on the phone's gyro, `release_phone_s`), not the encoder's: both instants are then on the phone's clock and the clock offset does not enter. **The cause is not determined**: the app, the phone moving in its clamp, a knock on the arm or a bounce off the peg, a brisk lift, or a wrong pairing all do it | Not assessed; **UNRESOLVED** |
 | `zero_instant_approximate` | The zero instant could not be read exactly from the replay | Not assessed |
 | `lag_pegged` | No lag within the 300 ms search fits: "not a lag". The app's processing, a wrong pair, or clocks that are not aligned: not determined | Not assessed; **UNRESOLVED**. The `L*` line counts such swings |
 | `no_peaks` | No far-side peak above the floor on the encoder | Not assessed |
@@ -403,7 +403,7 @@ The report prints them in the same table, marked `PROPOSED gating threshold`
 | `PAIRING_MIN_XCORR` | 0.80 | cross-correlation of the two rates below this: `pairing_suspect` |
 | `PAIRING_PEAK_RATE_RATIO` | 0.80 to 1.25 | phone/encoder first-swing peak speed outside this: `phone_rate_off` (judged) or `pairing_suspect` |
 | `PAIRING_RELEASE_ANGLE_TOL_DEG` | 8 deg | encoder release angle against the log's (`release_angle_mismatch`), and against the phone's static tilt (which of the two above) |
-| `ZERO_BEFORE_RELEASE_MAX_S` | 0.040 s | the app's zero pose earlier than this before the phone's release estimate: `zero_not_at_release` (not assessed, UNRESOLVED, no cause given). One 60 Hz phone sample (17 ms) plus the 20 ms sync tolerance. See "The zero window is not symmetric" |
+| `ZERO_BEFORE_RELEASE_MAX_S` | 0 s | the app's zero pose earlier than this before the phone's release estimate, that is, before it at all: `zero_not_at_release` (not assessed, UNRESOLVED, no cause given). No tolerance: both instants are on the phone's clock. See "The zero window is not symmetric" |
 | `ZERO_AFTER_RELEASE_MAX_S` | 0.5 s | the same, later than this after it |
 | `PROVISIONAL_SYNC_DISAGREE_S` (above) | 0.020 s | also a gate: release and cross-correlation alignments further apart than this, `clock_alignments_disagree` (not assessed, UNRESOLVED) |
 | `RELEASE_CANDIDATE_FRAC`, `RELEASE_STILL_S`, `RELEASE_TRAVEL_S` | 0.25, 0.5 s, 2 s | what counts as a release: a rise through a quarter of the top speed out of half a second of stillness, the last one with at least half the busiest candidate's travel in the next 2 s. Decides where the release, and so everything, is |
@@ -465,8 +465,8 @@ two limits loosened for that test only, `RELAXED_FOR_THE_PASS_PATH_TEST_ONLY`.)
   as error; `_abs` does, and `Z*` judges the fall itself. The instant is read exactly from
   the replay's own quaternions (with a second replay on 1 ms ticks when no 10 ms tick falls
   in the gap, used only if it takes the identical zero quaternion). If it still cannot be
-  read exactly it is looked for from 40 ms before to 0.5 s after the release only, flagged
-  `zero_instant_approximate`, and the swing is not assessed. A zero pose more than 40 ms
+  read exactly it is looked for from the release to 0.5 s after it only, flagged
+  `zero_instant_approximate`, and the swing is not assessed. A zero pose
   before, or more than 0.5 s after, the phone's release estimate is flagged
   `zero_not_at_release`: the swing is not assessed and is UNRESOLVED. The cause is not
   determined (the app, the phone moving in its clamp, a knock, a brisk lift, or a wrong
@@ -475,17 +475,26 @@ two limits loosened for that test only, `RELAXED_FOR_THE_PASS_PATH_TEST_ONLY`.)
   at 1 rad/s or more for one sample, 0.1 to 0.5 s before the release, makes the app zero
   there. Both clock alignments agree, so nothing else gated, and the swing was judged on a
   zero pose taken before the arm had fallen at all: `Z*` read 0.00 to 0.01 deg and passed
-  (on clean swings it reads 0.6 to 3.1 deg and fails), and a two-sample blip gave a plain
-  A1-A5 FAIL caused by the clamp. On 72 clean synthetic swings (60 and 100 Hz phones, both
-  alignments) the zero is 26 to 119 ms **after** the phone's release estimate and never
-  before it, so the early bound is one 60 Hz sample plus the sync tolerance: 40 ms. On the
-  fifth review's grid of 324 phone-only blips (0.6 to 3 rad/s, 1 to 3 samples, 0.1 to 0.6 s
-  before the release, 20 to 60 deg) no swing is judged any more: 125 read
-  `zero_not_at_release` (zero 93 to 617 ms early), 82 `clock_alignments_disagree`, 117 took
-  no zero pose; and none of the 72 clean swings is gated. Both bounds are PROPOSED gating
-  thresholds. A real phone's release estimate has not been compared with a real encoder's;
-  if the app's zero is found to sit earlier on hardware, clean swings will read UNRESOLVED
-  and this bound is the first thing to look at.
+  (on clean swings it reads 0.5 to 3.1 deg and fails), and a two-sample blip gave a plain
+  A1-A5 FAIL caused by the clamp. A first fix allowed 40 ms before the release; a blip 20
+  to 30 ms early was then still judged (zero 10 to 37 ms early, `Z*` PASS). **There is no
+  tolerance now: a zero before the phone's release estimate is gated.** None is needed. Both
+  instants are on the phone's own clock, so the sync tolerance does not enter, and on 208
+  clean synthetic swings the zero is never earlier than 15 ms **after** the phone's release
+  estimate at 50, 60 and 100 Hz. **A phone logging below about 50 Hz may have clean swings
+  gated by this**: at 30 Hz the zero was seen up to 4.2 ms before the release estimate, and
+  2 of the 208 clean swings (both at 30 Hz) are gated. What was tried, and no more than
+  this: on the fifth review's grid of 324 phone-only blips (0.6 to 3 rad/s, 1 to 3 samples,
+  0.1 to 0.6 s before the release, 20 to 60 deg, 60 Hz phone) no swing is judged (125 read
+  `zero_not_at_release`, 82 `clock_alignments_disagree`, 117 took no zero pose); and
+  sessions with a 1.5 rad/s one-sample blip 0.02 or 0.03 s before every release read
+  UNRESOLVED. **One case remains**: a blip in the same phone sample as the release. The
+  zero is then about 6.5 ms before the true release (at 60 deg), the phone's release
+  estimate is itself pulled about 19 ms early, which is just under the clock gate, and the
+  swing is judged. Both bounds are PROPOSED gating thresholds. A real phone's release
+  estimate has not been compared with a real encoder's; if the app's zero is found to sit
+  before it on hardware, clean swings will read UNRESOLVED and this bound is the first
+  thing to look at.
 - **What depends on the zero instant.** The gain does not (under 0.01 for +/-20 ms at 40
   and 60 deg, 0.02 at 20 deg). The app-zero **bias** does: about 1 deg per 20 ms, because
   the arm is moving at 1 rad/s there. The instant is known to one phone sample, so the
@@ -560,7 +569,7 @@ Why, from the fourth review's probes:
 - A wrong `sample_rate_hz` or `position_units` in `session.json` read as a session of
   suspected app faults (now refused).
 
-What is kept: a zero pose more than 40 ms before or 0.5 s after the phone's release is **one** flag,
+What is kept: a zero pose before, or more than 0.5 s after, the phone's release is **one** flag,
 `zero_not_at_release`; a lag that is not a lag is `lag_pegged`. Both gate the swing (NOT
 ASSESSED) and make it UNRESOLVED, and the report says the cause is not determined. To bring
 attribution back needs recordings of the real thing: a knock on the arm, a phone slipping
@@ -614,6 +623,17 @@ written down so that nobody finds them at the bench.
   the record's maximum rate. A tap above about 12 rad/s for 3 samples on a 20 deg swing
   leaves the true release under that fraction and the swing is not analysed ("only 1.7 s
   of swing is covered by both recordings"). Tap lightly, or after the arm has hung still.
+- **A phone-only blip just after the release starts is an unflagged FAIL.** A blip 70 to
+  100 ms after the start of the release (the phone moving in its clamp as the arm goes) is
+  after the zero pose and inside the swing: nothing gates it, and the swing reads a plain
+  FAIL that the clamp caused.
+- **`a1_a5_not_computable` is NOT ASSESSED, not UNRESOLVED.** Such a swing makes its lines
+  and the overall verdict INCOMPLETE. It is not in the list of flags behind which the
+  phone may be at fault, although a phone fault could be why the number is missing.
+- **A correct session at a damping ratio of 0.2 fails A3.** The gain against the
+  EMA-matched encoder is about 0.954 there, under the PROPOSED limit, with nothing wrong.
+  Like the sample-rate refusal above, this concerns leg-phantom damping, not the weight
+  sessions.
 - **One swing removed everywhere is undetectable.** If the same swing is missing from the
   rig log, the manifest and the encoder folder, every count agrees and every remaining
   pair is right. Nothing in the data shows that a swing was dropped; only the run sheet's
@@ -621,8 +641,8 @@ written down so that nobody finds them at the bench.
 
 ## Not verified
 
-- The early bound of the zero window (40 ms) rests on 72 clean synthetic swings; no real
-  release has been measured against it.
+- The early bound of the zero window (0: no zero before the phone's release estimate) rests
+  on 208 clean synthetic swings; no real release has been measured against it.
 - No real pendulum data. All recovery figures are from synthetic trials: the repo's
   (`encoder_pendulum_synth.py`, the phone model of `neuromech/phone_trial.py`) and an
   independent one in `tests/test_encoder_pendulum_independent.py` (adaptive ODE solver,
