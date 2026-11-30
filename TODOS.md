@@ -143,3 +143,13 @@ Ordered roughly by how much they matter.
 
 **Unverified premise, unchanged:** the 7-day eviction exemption for Home-Screen PWAs has still
 never been tested. `webapp/docs/eviction-soak-test.md` is the protocol; its results table is empty.
+
+## Webapp drift convention (from PR #133, 2026-11-30)
+
+- **Option A: show the analysis convention on every screen.**
+  - **What:** the capture screen shows the live convention (no drift correction); the stored record, Trials, a reopened trial, trends and the export hold the analysis convention (drift-corrected). PR #133 labels both (option B, interim). The end state is one convention everywhere.
+  - **Needs:** a detrended-trajectory export from `mobile-imu-core` (the stored trajectory's peak marks and neutral line are the live pass's), then `onResult` rendering and the waveform markers moved to the analysis pass. The capture screen's numbers change. Remove the labels' "Shown here / Saved record" split when done.
+  - **Depends on:** a Rust core change; not started.
+
+- **A reopened trial keeps the last capture's "Export raw log" controls.**
+  - **What:** `showTrial` in `webapp/src/app.js` does not hide `#export-actions`, so after a capture, a trial reopened from Trials still offers the last capture's raw-log export. Seen while fixing the stale score header in PR #133; not changed there.
