@@ -263,3 +263,80 @@ def test_an_unusable_phone_trial_is_reported_by_class_without_a_path(monkeypatch
     row = cpd.evaluate({"phone": {"imu": "SECRET_PATH"}})
     assert row["phone_screen_status"] == "error: replay, OSError"
     assert row["shank_status"] == row["loader_status"] == "absent"
+
+
+def test_write_report_refuses_a_report_with_one_marker_and_leaves_it_alone(tmp_path):
+    block = f"{cpd.BEGIN}\nnew\n{cpd.END}"
+    for broken in (f"# Title\n\nold tables\n{cpd.END}\n\n## After\n",
+                   f"# Title\n\n{cpd.BEGIN}\nold tables\n\n## After\n",
+                   f"# Title\n\n{cpd.END}\nold tables\n{cpd.BEGIN}\n"):
+        path = tmp_path / "r.md"
+        path.write_text(broken, encoding="utf-8")
+        with pytest.raises(ValueError, match="nothing written"):
+            cpd.write_report(str(path), block)
+        assert path.read_text(encoding="utf-8") == broken
+
+
+def test_writing_the_report_twice_leaves_one_copy_of_the_tables(tmp_path):
+    path = tmp_path / "r.md"
+    path.write_text(f"# Title\n\n{cpd.BEGIN}\nold\n{cpd.END}\n\n## After\n", encoding="utf-8")
+    block = f"{cpd.BEGIN}\nnew\n{cpd.END}"
+    cpd.write_report(str(path), block)
+    once = path.read_text(encoding="utf-8")
+    cpd.write_report(str(path), block)
+    assert path.read_text(encoding="utf-8") == once
+    assert once.count("new") == 1 and once.count(cpd.BEGIN) == once.count(cpd.END) == 1
+
+
+def test_the_committed_report_has_both_markers_so_the_reproduce_step_replaces_its_tables():
+    here = os.path.dirname(os.path.abspath(__file__))
+    report = os.path.join(here, "..", "docs", "reports", "2026-11-25-control-pt-score-distribution.md")
+    with open(report, encoding="utf-8") as fh:
+        text = fh.read()
+    assert text.count(cpd.BEGIN) == text.count(cpd.END) == 1
+    assert text.index(cpd.BEGIN) < text.index(cpd.END)
+    assert text.count("### G1. What was scored") == 1
+
+
+def test_fill_gaps_with_a_limit_fills_only_gaps_up_to_that_length():
+    t = np.arange(10.0) * 0.1
+    y = np.array([np.nan, 1.0, np.nan, 3.0, np.nan, np.nan, np.nan, 7.0, 8.0, np.nan])
+    assert cpd.gap_lengths(t, y) == pytest.approx([0.2, 0.4])       # ends are not gaps
+    short = cpd.fill_gaps(t, y, 0.2)
+    assert short[2] == pytest.approx(2.0)
+    assert np.isnan(short[[0, 4, 5, 6, 9]]).all()
+    assert cpd.fill_gaps(t, y, 0.4)[1:9] == pytest.approx([1, 2, 3, 4, 5, 6, 7, 8])
+    assert np.isnan(cpd.fill_gaps(t, y, 0.4)[[0, 9]]).all()
+    assert np.array_equal(cpd.fill_gaps(t, y, 0.0), y, equal_nan=True)
+
+
+def test_matched_reference_is_the_derivation_set_median_on_the_same_curve():
+    curve = cpd.gap_curve(0.5)
+    rows = [_row("1", "left", 1, **{curve: 0.1}), _row("2", "left", 1, **{curve: 0.1}),
+            _row("3", "left", 1, **{curve: 0.1}), _row("5", "left", 1, group="MS", **{curve: 0.1})]
+    for r, area in zip(rows, (0.02, 0.04, 0.90, 0.5)):
+        r[f"{curve}_params"] = {"R2n": 1.0, "N": 6.5, "phi_max_ratio": 0.6, "f": 0.95, "area_ratio": area}
+        r["in_healthy_ref"] = r["pid"] in ("1", "2")
+    refs = cpd.mark_matched_reference(rows, pts.HEALTHY_REF, [curve, "shank"])
+    assert set(refs) == {curve}                                      # nothing scored on "shank"
+    assert refs[curve]["area_ratio"] == pytest.approx(0.03)
+    assert refs[curve]["phi_max_ratio"] == pytest.approx(0.6)
+    assert refs[curve]["N"] == pts.HEALTHY_REF["N"]                  # literature anchors stay
+    assert rows[2][f"{curve}_pt_matched"] == pytest.approx(
+        pts.compute_pt_score(rows[2][f"{curve}_params"], refs[curve]))
+    assert f"{curve}_pt_matched" not in rows[3]                      # controls only
+
+
+def test_tables_count_controls_under_the_line_by_longest_gap_filled():
+    half = cpd.gap_curve(0.5)
+    rows = [_row("1", "left", 1, shank=0.30, shank_filled=0.10, **{half: 0.10}),
+            _row("1", "left", 2, shank=0.25, shank_filled=0.15, **{half: 0.30}),
+            _row("3", "left", 1, excluded=True, shank=0.05, shank_filled=0.05)]
+    rows[0][f"{half}_pt_matched"], rows[1][f"{half}_pt_matched"] = 0.25, 0.35
+    rows[0]["optical_longest_gap_s"] = 0.5
+    g9 = cpd.build_tables(rows, {}, (0.1709, 0.3528), _meta()).split("### G9")[1]
+    assert "Longest gap in any control take: 0.50 s." in g9
+    assert "| none (as recorded) | 2 | 0/2 (0%) | 0/1 (0%) | n/a | n/a |" in g9
+    assert "| 0.1 s | 0 | n/a | n/a | n/a | n/a |" in g9
+    assert "| 0.5 s | 2 | 1/2 (50%) | 0/1 (0%) | 0/2 (0%) | 0/1 (0%) |" in g9
+    assert "| no limit | 2 | 2/2 (100%) | 1/1 (100%) | n/a | n/a |" in g9
