@@ -455,8 +455,9 @@ scores move. "Not verified" is stated, never implied.
   `522923b0ba75`; merging to `main` is not a deploy.
 - **Gap to the reference:** closed by the reference-footing PR (workstream 3): from core
   0.4.0 the app scores on the reference footing and agrees with Python on every corpus
-  trial. Records carry `score_formula_id` and `scoring_footing`; the trends view breaks a
-  series where the footing changes. Before it merged, the app read a median 0.057 higher
+  trial. Records were meant to carry `score_formula_id` and `scoring_footing`, but live
+  trials stored before PR #133 have both null (see the live-result bullet below); records
+  stored from #133 on carry them. The trends view breaks a series where the footing changes. Before it merged, the app read a median 0.057 higher
   than the reference and disagreed on 56 of 179 on-screen verdicts. Live at 0.4.0 since
   2026-11-17.
 - **Offline (#104):** the primary
@@ -474,7 +475,7 @@ scores move. "Not verified" is stated, never implied.
   `npm run deploy` (clean origin/main only, tests, `--project pendulastic-app`, verifies the live
   BUILD_ID). Local `.vercel/` link to the wrong project deleted (owner, 2026-11-17). After a
   deploy, iPhones must close and reopen the app (cache-first service worker).
-- **Live trials dropped most of the result (found 2026-11-24; PR #133, in review; not deployed):** the
+- **Live trials dropped most of the result (found 2026-11-24; fixed by PR #133):** the
   page-side router forwarded only `params`, `trajectory` and `ptScore` from the worker's
   result, so on a live capture nothing else reached the screen or the stored record. Stored
   live trials therefore fell back to the live drift convention (`drift_correction: "live"`,
@@ -493,14 +494,17 @@ scores move. "Not verified" is stated, never implied.
   and neutral line are the live pass's. It is a tracked follow-up (`TODOS.md`). **Option B is
   in as the interim (webapp only, no scorer, core or stored-number change):** every screen
   names the convention it shows. Capture: "live (no drift correction)", with what the saved
-  record holds. Trials rows, a reopened trial and the trend charts: "analysis
-  (drift-corrected)", or "live (no drift correction)" with the reason when the analysis pass
-  was refused and the record holds live numbers. Trends now key a series on leg, footing and
-  `drift_correction`, so live and analysis numbers are never one point or one line. A
-  reopened trial shows its own score header (it kept the last capture's). A test takes a real
+  record holds. Trials rows and a reopened trial: "analysis (drift-corrected)", or "live (no
+  drift correction)" when the record holds live numbers; a Trials row then adds "analysis
+  refused" and a reopened trial gives the reason. The trend charts name each series'
+  convention and footing only, not a refusal reason. Trends now key a series on leg, footing
+  and `drift_correction`, so live and analysis numbers are never one point or one line. A
+  reopened trial shows its own score header, recomputed from its stored parameters (it kept
+  the last capture's), keeps its capture-quality notes when it has no score, and no longer
+  offers the last capture's raw-log export. A test takes a real
   worker result through `onResult` to the stored record. **Trials already stored are not
   migrated:** they hold live numbers with a null footing, and the trend charts now label them
-  "footing not recorded" in their own series instead of reading null as the old app footing.
+  "footing not recorded", unjoined, instead of reading null as the old app footing.
   Each carries its raw log, so they can be re-scored. Checked in a local browser with
   synthetic motion events (two captures, Trials, both reopened, trends). **Not verified:** on
   a real phone; that the deployed build has the fault (inferred from the same code on `main`,
