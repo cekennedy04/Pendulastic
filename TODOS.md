@@ -150,6 +150,3 @@ never been tested. `webapp/docs/eviction-soak-test.md` is the protocol; its resu
   - **What:** the capture screen shows the live convention (no drift correction); the stored record, Trials, a reopened trial, trends and the export hold the analysis convention (drift-corrected). PR #133 labels both (option B, interim). The end state is one convention everywhere.
   - **Needs:** a detrended-trajectory export from `mobile-imu-core` (the stored trajectory's peak marks and neutral line are the live pass's), then `onResult` rendering and the waveform markers moved to the analysis pass. The capture screen's numbers change. Remove the labels' "Shown here / Saved record" split when done.
   - **Depends on:** a Rust core change; not started.
-
-- **A reopened trial keeps the last capture's "Export raw log" controls.**
-  - **What:** `showTrial` in `webapp/src/app.js` does not hide `#export-actions`, so after a capture, a trial reopened from Trials still offers the last capture's raw-log export. Seen while fixing the stale score header in PR #133; not changed there.
