@@ -302,7 +302,6 @@ test('a session whose only trials are excluded yields no point at all', () => {
 // footing, so trials from either side of the upgrade never share a median and
 // the line is never drawn across the change.
 test('a session mixing footings gives one point per footing, never a pooled median', async () => {
-  const { LEGACY_FOOTING } = await import('../src/views/trends.js');
   const s = sessionSeries(
     [{ id: 's1', timestamp: 1 }],
     { s1: [
@@ -313,7 +312,7 @@ test('a session mixing footings gives one point per footing, never a pooled medi
   );
   assert.equal(s.length, 2);
   assert.deepEqual(s.map((p) => [p.footing, p.a0]).sort(),
-    [[LEGACY_FOOTING, 40], ['ref-100hz-ema0.5-flex', 50]].sort());
+    [[null, 40], ['ref-100hz-ema0.5-flex', 50]].sort());
 });
 
 test('trend series points carry their footing so the chart can break the line', async () => {

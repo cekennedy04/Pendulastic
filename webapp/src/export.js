@@ -66,8 +66,9 @@ export function buildExportFiles({ session, patient, trials, masRecords = [] }) 
     // v6 adds `research` to each trial: true for a deliberate raw research
     // recording from the gated bench recorder, false (or absent) otherwise.
     // v7 adds `score_formula_id` and `scoring_footing` to each trial (crate
-    // 0.4.0 moved the app onto the reference footing). null = a trial scored
-    // before the fields existed, on the old app footing.
+    // 0.4.0 moved the app onto the reference footing). null = not recorded:
+    // a trial scored before the fields existed, or a live trial stored before
+    // PR #133, when the page dropped them whatever footing scored it.
     // v8 adds `axis_fit` to each trial: how the scored replay's flexion-axis
     // fit ended, with its flag codes. null = not reported (an older record or
     // wasm, or a fit that took no sample); the export does not tell those
