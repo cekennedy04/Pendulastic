@@ -1,51 +1,83 @@
-# Lateral motion of the pendulum swing, by group (2026-11-30)
+# Out-of-plane tilt of the pendulum swing, by group (2026-11-30)
 
 Dated note. Analysis only: the scorer, the loaders, the Rust core and the app are not
 changed. Group-level numbers only; the per-trial table and the figure are local and not in
-the repository. Nothing here is a clinical claim, and nothing is compared with a MAS grade.
+the repository. No statistic is shown for fewer than three participants. Nothing here is a
+clinical claim, and nothing is compared with a MAS grade.
 
 Code: `lateral_motion_by_group.py` (tests in `tests/test_lateral_motion_by_group.py`, which
 need no recordings). The tables between the two markers below are written by the script;
 the prose around them is not. Run on `main` at `5c16301`.
 
+Revised the same day after an independent review. The first version said controls show
+less lateral motion than both patient groups and that this was settled for MS. That
+headline was not supported: it did not look at when the groups were recorded, it used an
+axis definition that inflates the number, and it left out trials for reasons that have
+nothing to do with this question. What changed is listed at the end.
+
+## What is measured
+
+"Lateral motion" here means one specific thing: **how far the rotation of the shank plate
+(or the phone) tilts away from its own swing axis during the swing.** The rotation is
+taken from the pose at release. One fixed axis is fitted to it over the swing window. Tilt
+is how far the rotation carries that axis away from itself; a pure hinge reads zero.
+
+It is not a direct measure of the leg moving sideways. It includes any static offset
+between the release pose and the rest pose that is not about the swing axis, and any
+movement of the plate or phone on the leg. Thigh movement is not removed.
+
 ## Answer
 
-**Yes, on OptiTrack. Controls show less lateral motion than both patient groups, and MS
-shows the most.** Participant medians of tilt RMS: controls 3.2 deg (IQR 2.7 to 4.4, 8
-participants), stroke 4.9 deg (4.3 to 5.3, 4 participants), MS 6.0 deg (5.8 to 7.5, 9
-participants). Kruskal-Wallis p = 0.009.
+**On OptiTrack, controls read lower than MS on every variant tried. Whether that is a
+difference between the groups cannot be told from this data, because the groups were
+recorded at different times and the recording period explains the difference at least as
+well.**
 
-- **Control against MS is the only pair the data can settle**: 2.8 deg apart, Cliff's delta
-  -0.78, p = 0.006. It stays at or under p = 0.012 whichever single participant is removed.
-- **Control against stroke points the same way but is not settled**: 1.7 deg apart, delta
-  -0.62, p = 0.11. Four stroke participants cannot show anything but a very large effect.
-- **It survives normalising for swing size, because swing size is not what differs.** The
-  groups swing about equally far (flexion RMS 66, 63 and 66 deg), and tilt does not follow
-  excursion across participants (Spearman 0.07). Tilt per degree of swing: 0.051, 0.080,
-  0.097 (Kruskal-Wallis p = 0.009). At equal excursion MS is 2.7 deg above controls (95 %
-  interval 1.0 to 4.3) and stroke 1.1 deg above (-1.1 to 3.2).
-- **The phone cannot answer the control question yet.** Only one control participant has
-  phone recordings, and on OptiTrack that participant has the highest lateral motion of
-  the eight controls. On the phone, stroke is below MS (4.1 against 5.2 deg, p = 0.07), the
-  same direction as on OptiTrack.
+- **Direction.** Tilt RMS, participant medians: control 2.6 deg (IQR 2.3 to 3.2, 9
+  participants), stroke 4.3 deg (3.8 to 4.6, 4), MS 5.1 deg (4.4 to 5.2, 9). Control
+  against MS: shift -1.9 deg (95 % interval -2.8 to -0.1), Cliff's delta -0.63, p = 0.027.
+  Three-group Kruskal-Wallis p = 0.036.
+- **Size and significance depend on the definition.** With the hinge residual instead of
+  tilt the three-group p is 0.051; with baseline conditions only 0.088; with flagged
+  trials removed 0.10. The earlier axis definition and exclusion set gave p = 0.009. The
+  direction does not change in any of them (delta -0.53 to -0.86 for control against MS).
+- **Recording period is confounded with group.** Seven of nine controls were recorded
+  only before August. All four stroke participants and five of nine MS participants were
+  recorded only after. Across participants, tilt follows the recording date more closely
+  than anything else measured (Spearman 0.71). Adjusting for the date, the MS offset from
+  control falls from +1.5 deg to +0.2 deg (95 % interval -0.8 to +1.2) and the stroke
+  offset from +1.0 to -0.9 (-2.2 to +0.4). No clear group offset is left.
+- **Within the one period that has both groups** (before August: 7 controls, 4 MS), MS is
+  still higher: 3.8 against 2.6 deg, delta -0.64, p = 0.11. Same direction, too few
+  participants to say more.
+- **Stroke cannot be tested.** Four participants, all recorded late, with no control
+  recorded in enough numbers in the same period.
+- **Swing size.** Flexion RMS barely varies between participants (CV 0.11), so dividing
+  by it changes almost no ranks and is not a real control for swing size. Stroke does
+  swing less far and for a shorter time than controls (peak flexion 88 against 104 deg,
+  p = 0.03; window 4.0 against 7.0 s, p = 0.02). Dividing by peak flexion, or fitting on
+  it, leaves the picture the same (MS offset +1.5 deg, 0.4 to 2.7). Swing size does not
+  explain the difference; the recording date can.
+- **Phone.** Fewer than three controls have phone recordings, so the phone says nothing
+  about controls. Stroke reads below MS on the phone (4.2 against 5.0 deg, delta -0.62,
+  p = 0.11), the same direction as on OptiTrack.
+
+**What would resolve it:** controls and patients recorded in the same sessions, with the
+same marker placement, operator and release, in enough numbers per group. Until then the
+difference between early and late recordings and the difference between groups are the
+same observation.
 
 **There is no group labelled SCI in the metadata.** The diagnoses recorded are "Unaffected
 Control" (9 participants), "Stroke" (4) and "MS" (10). If the third group should read SCI,
 the label needs correcting at the source; nothing was renamed here.
 
-Read the result with two cautions. The groups were recorded in different studies and
-sessions, so a difference in setup (marker placement, how the leg was held and released)
-cannot be told apart from a difference between the people. And when the trials listed in
-`excluded_trials.json` are put back, a ninth control enters and the three-group test
-weakens to p = 0.07.
-
 ## Tables
 
 <!-- BEGIN GENERATED TABLES -->
 
-*Generated by `lateral_motion_by_group.py`. Aggregates only.*
+*Generated by `lateral_motion_by_group.py`. Aggregates only. No statistic is shown for fewer than 3 participants.*
 
-### Groups in the metadata
+### G1. Groups in the metadata
 
 | Group | Participants with metadata |
 |---|---|
@@ -58,32 +90,39 @@ Participant folders with no metadata file: 1.
 A diagnosis naming spinal cord injury (SCI): none recorded.
 A metadata field for the affected side: none recorded.
 
-### Trial accounting
+### G2. Trial accounting
 
-**OptiTrack shank plate**
+`excluded_trials.json`: 45 entries, read from beside this code. By reason: a label or calibration reason only 13; the movement or the take itself 11; no usable optical take 21.
+The copy beside the recordings has 38 entries and does NOT list the same trials; it was not used.
+
+**OptiTrack shank plate** (trials)
 
 | Outcome | control | stroke | MS | all |
 |---|---|---|---|---|
 | recordings found | 77 | 34 | 181 | 292 |
 | used | 56 | 30 | 170 | 256 |
-| dropped: could not be loaded (GeometryError) | 0 | 0 | 1 | 1 |
-| in excluded_trials.json | 21 | 4 | 10 | 35 |
+| used, listed for a label or calibration reason only | 8 | 0 | 5 | 13 |
+| measured, kept out, listed: no usable optical take | 0 | 4 | 0 | 4 |
+| measured, kept out, listed: the movement or the take itself | 6 | 0 | 5 | 11 |
+| not measurable: could not be loaded (GeometryError) | 7 | 0 | 1 | 8 |
 
-Used trials with a swing under 3 deg flexion RMS, left out of the normalised measure only: 0.
+Of the recordings that could not be measured, 7 are also listed in the registry.
 
-**phone**
+**phone** (trials)
 
 | Outcome | control | stroke | MS | all |
 |---|---|---|---|---|
 | recordings found | 16 | 34 | 160 | 210 |
 | used | 8 | 28 | 128 | 164 |
-| dropped: phone never zeroed (no release found) | 0 | 2 | 8 | 10 |
-| dropped: unreadable phone file | 0 | 0 | 4 | 4 |
-| in excluded_trials.json | 8 | 4 | 20 | 32 |
+| used, listed for a label or calibration reason only | 8 | 0 | 5 | 13 |
+| used, listed: no usable optical take | 0 | 4 | 10 | 14 |
+| measured, kept out, listed: the movement or the take itself | 0 | 0 | 3 | 3 |
+| not measurable: phone never zeroed (no release found) | 0 | 2 | 10 | 12 |
+| not measurable: unreadable phone file | 0 | 0 | 4 | 4 |
 
-Used trials with a swing under 3 deg flexion RMS, left out of the normalised measure only: 0.
+Of the recordings that could not be measured, 2 are also listed in the registry.
 
-### By group (participant values)
+### G3. By group (participant values, set A)
 
 Each participant counts once: the median over their leg-sessions of the leg-session medians.
 
@@ -91,134 +130,219 @@ Each participant counts once: the median over their leg-sessions of the leg-sess
 
 | Measure | Group | Participants | Legs | Leg-sessions | Trials | Median | IQR | Range |
 |---|---|---|---|---|---|---|---|---|
-| tilt RMS (deg) | control | 8 | 14 | 15 | 56 | 3.2 | 2.7 to 4.4 | 1.9 to 7.1 |
-| tilt RMS (deg) | stroke | 4 | 7 | 7 | 30 | 4.9 | 4.3 to 5.3 | 3.6 to 5.4 |
-| tilt RMS (deg) | MS | 9 | 18 | 42 | 170 | 6.0 | 5.8 to 7.5 | 3.5 to 9.3 |
-| tilt peak (deg) | control | 8 | 14 | 15 | 56 | 8.3 | 7.1 to 10.4 | 4.7 to 21.7 |
-| tilt peak (deg) | stroke | 4 | 7 | 7 | 30 | 14.0 | 11.7 to 15.4 | 8.2 to 16.4 |
-| tilt peak (deg) | MS | 9 | 18 | 42 | 170 | 15.6 | 14.3 to 16.8 | 7.7 to 27.3 |
-| swing excursion (flexion RMS) (deg) | control | 8 | 14 | 15 | 56 | 66.2 | 62.8 to 67.8 | 58.9 to 69.1 |
-| swing excursion (flexion RMS) (deg) | stroke | 4 | 7 | 7 | 30 | 62.8 | 56.7 to 65.1 | 39.7 to 71.1 |
-| swing excursion (flexion RMS) (deg) | MS | 9 | 18 | 42 | 170 | 65.9 | 61.6 to 67.5 | 50.2 to 74.4 |
-| tilt RMS / flexion RMS | control | 8 | 14 | 15 | 56 | 0.051 | 0.044 to 0.074 | 0.028 to 0.102 |
-| tilt RMS / flexion RMS | stroke | 4 | 7 | 7 | 30 | 0.080 | 0.075 to 0.085 | 0.073 to 0.086 |
-| tilt RMS / flexion RMS | MS | 9 | 18 | 42 | 170 | 0.097 | 0.078 to 0.122 | 0.054 to 0.154 |
+| tilt RMS, window axis (deg) [primary] | control | 9 | 16 | 17 | 64 | 2.64 | 2.34 to 3.24 | 1.51 to 6.10 |
+| tilt RMS, window axis (deg) [primary] | stroke | 4 | 7 | 7 | 30 | 4.26 | 3.78 to 4.55 | 2.69 to 5.03 |
+| tilt RMS, window axis (deg) [primary] | MS | 9 | 18 | 44 | 175 | 5.08 | 4.44 to 5.21 | 2.46 to 5.42 |
+| tilt 99th percentile, window axis (deg) | control | 9 | 16 | 17 | 64 | 8.4 | 6.6 to 10.2 | 4.1 to 19.2 |
+| tilt 99th percentile, window axis (deg) | stroke | 4 | 7 | 7 | 30 | 12.5 | 10.4 to 13.8 | 6.8 to 15.0 |
+| tilt 99th percentile, window axis (deg) | MS | 9 | 18 | 44 | 175 | 14.1 | 12.6 to 14.4 | 8.3 to 24.4 |
+| hinge residual RMS (deg) | control | 9 | 16 | 17 | 64 | 2.84 | 2.50 to 3.38 | 1.60 to 6.44 |
+| hinge residual RMS (deg) | stroke | 4 | 7 | 7 | 30 | 4.49 | 4.00 to 4.77 | 2.72 to 5.41 |
+| hinge residual RMS (deg) | MS | 9 | 18 | 44 | 175 | 5.26 | 4.67 to 5.55 | 2.56 to 5.82 |
+| tilt RMS, whole-take axis (deg) [earlier measure] | control | 9 | 16 | 17 | 64 | 3.21 | 2.79 to 4.40 | 1.91 to 9.88 |
+| tilt RMS, whole-take axis (deg) [earlier measure] | stroke | 4 | 7 | 7 | 30 | 4.88 | 4.29 to 5.27 | 3.61 to 5.36 |
+| tilt RMS, whole-take axis (deg) [earlier measure] | MS | 9 | 18 | 44 | 175 | 5.94 | 5.33 to 6.29 | 3.51 to 9.32 |
+| tilt RMS / flexion RMS | control | 9 | 16 | 17 | 64 | 0.042 | 0.039 to 0.051 | 0.022 to 0.087 |
+| tilt RMS / flexion RMS | stroke | 4 | 7 | 7 | 30 | 0.070 | 0.068 to 0.071 | 0.065 to 0.072 |
+| tilt RMS / flexion RMS | MS | 9 | 18 | 44 | 175 | 0.069 | 0.065 to 0.080 | 0.039 to 0.088 |
+| tilt RMS / peak flexion | control | 9 | 16 | 17 | 64 | 0.026 | 0.023 to 0.036 | 0.015 to 0.055 |
+| tilt RMS / peak flexion | stroke | 4 | 7 | 7 | 30 | 0.051 | 0.050 to 0.052 | 0.047 to 0.054 |
+| tilt RMS / peak flexion | MS | 9 | 18 | 44 | 175 | 0.047 | 0.043 to 0.049 | 0.026 to 0.069 |
 
 **phone**
 
 | Measure | Group | Participants | Legs | Leg-sessions | Trials | Median | IQR | Range |
 |---|---|---|---|---|---|---|---|---|
-| tilt RMS (deg) | control | 1 | 2 | 2 | 8 | 6.7 | 6.7 to 6.7 | 6.7 to 6.7 |
-| tilt RMS (deg) | stroke | 4 | 7 | 7 | 28 | 4.1 | 3.6 to 4.7 | 3.1 to 5.1 |
-| tilt RMS (deg) | MS | 8 | 15 | 31 | 128 | 5.2 | 4.9 to 5.8 | 4.5 to 6.6 |
-| tilt peak (deg) | control | 1 | 2 | 2 | 8 | 17.8 | 17.8 to 17.8 | 17.8 to 17.8 |
-| tilt peak (deg) | stroke | 4 | 7 | 7 | 28 | 10.8 | 9.3 to 12.2 | 7.5 to 13.9 |
-| tilt peak (deg) | MS | 8 | 15 | 31 | 128 | 13.1 | 12.5 to 14.7 | 12.0 to 19.2 |
-| swing excursion (flexion RMS) (deg) | control | 1 | 2 | 2 | 8 | 77.0 | 77.0 to 77.0 | 77.0 to 77.0 |
-| swing excursion (flexion RMS) (deg) | stroke | 4 | 7 | 7 | 28 | 63.3 | 58.5 to 65.2 | 44.6 to 70.5 |
-| swing excursion (flexion RMS) (deg) | MS | 8 | 15 | 31 | 128 | 67.6 | 62.0 to 75.9 | 53.9 to 81.7 |
-| tilt RMS / flexion RMS | control | 1 | 2 | 2 | 8 | 0.088 | 0.088 to 0.088 | 0.088 to 0.088 |
-| tilt RMS / flexion RMS | stroke | 4 | 7 | 7 | 28 | 0.071 | 0.067 to 0.072 | 0.059 to 0.074 |
-| tilt RMS / flexion RMS | MS | 8 | 15 | 31 | 128 | 0.077 | 0.070 to 0.087 | 0.068 to 0.093 |
+| tilt RMS, window axis (deg) [primary] | control | <3 | | | | not shown (fewer than 3 participants) | | |
+| tilt RMS, window axis (deg) [primary] | stroke | 4 | 8 | 8 | 32 | 4.24 | 3.70 to 4.71 | 3.06 to 5.15 |
+| tilt RMS, window axis (deg) [primary] | MS | 8 | 15 | 35 | 143 | 5.00 | 4.81 to 5.70 | 4.48 to 6.62 |
+| tilt 99th percentile, window axis (deg) | control | <3 | | | | not shown (fewer than 3 participants) | | |
+| tilt 99th percentile, window axis (deg) | stroke | 4 | 8 | 8 | 32 | 10.8 | 9.4 to 12.2 | 7.5 to 13.9 |
+| tilt 99th percentile, window axis (deg) | MS | 8 | 15 | 35 | 143 | 13.1 | 12.5 to 14.5 | 12.0 to 19.2 |
+| hinge residual RMS (deg) | control | <3 | | | | not shown (fewer than 3 participants) | | |
+| hinge residual RMS (deg) | stroke | 4 | 8 | 8 | 32 | 4.43 | 3.84 to 4.98 | 3.10 to 5.58 |
+| hinge residual RMS (deg) | MS | 8 | 15 | 35 | 143 | 5.23 | 5.10 to 6.25 | 4.79 to 7.14 |
+| tilt RMS / flexion RMS | control | <3 | | | | not shown (fewer than 3 participants) | | |
+| tilt RMS / flexion RMS | stroke | 4 | 8 | 8 | 32 | 0.071 | 0.068 to 0.072 | 0.065 to 0.074 |
+| tilt RMS / flexion RMS | MS | 8 | 15 | 35 | 143 | 0.076 | 0.070 to 0.087 | 0.068 to 0.093 |
+| tilt RMS / peak flexion | control | <3 | | | | not shown (fewer than 3 participants) | | |
+| tilt RMS / peak flexion | stroke | 4 | 8 | 8 | 32 | 0.054 | 0.051 to 0.056 | 0.048 to 0.056 |
+| tilt RMS / peak flexion | MS | 8 | 15 | 35 | 143 | 0.053 | 0.046 to 0.057 | 0.043 to 0.063 |
 
-### Tests (participant values)
+### G4. Tests (participant values, set A)
 
-Kruskal-Wallis across control, stroke and MS; then two-sided Mann-Whitney for each pair. Delta is Cliff's delta for the first group against the second (+1: every participant of the first is above every participant of the second; 0: no tendency). "Smallest p" is the lowest p these two group sizes can give. "Detectable" is the shift, in within-group SDs, a test of this size finds 80 % of the time.
+Kruskal-Wallis across the groups with enough participants; then two-sided Mann-Whitney for each pair. Shift is the Hodges-Lehmann shift of the first group against the second with an approximate 95 % interval. Delta is Cliff's delta (+1: every participant of the first is above every participant of the second; 0: no tendency). "Smallest p" is the lowest p these two group sizes can give. "Detectable" is the shift, in within-group SDs, a test of this size finds 80 % of the time.
 
 **OptiTrack shank plate**
 
-| Measure | Comparison | n | Difference of medians | Delta | p | Smallest p | Detectable (SD) |
+| Measure | Comparison | n | Shift (95 % interval) | Delta | p | Smallest p | Detectable (SD) |
 |---|---|---|---|---|---|---|---|
-| tilt RMS | Kruskal-Wallis | 8 / 4 / 9 | | | 0.009 (H=9.33, 3 groups) | | |
-| tilt RMS | control vs stroke | 8 vs 4 | -1.7 | -0.62 | 0.109 | 0.004 | 1.76 |
-| tilt RMS | control vs MS | 8 vs 9 | -2.8 | -0.78 | 0.006 | <0.001 | 1.39 |
-| tilt RMS | stroke vs MS | 4 vs 9 | -1.2 | -0.67 | 0.076 | 0.003 | 1.72 |
-| tilt peak | Kruskal-Wallis | 8 / 4 / 9 | | | 0.045 (H=6.19, 3 groups) | | |
-| tilt peak | control vs stroke | 8 vs 4 | -5.7 | -0.56 | 0.154 | 0.004 | 1.76 |
-| tilt peak | control vs MS | 8 vs 9 | -7.3 | -0.67 | 0.021 | <0.001 | 1.39 |
-| tilt peak | stroke vs MS | 4 vs 9 | -1.6 | -0.33 | 0.414 | 0.003 | 1.72 |
-| tilt RMS / flexion RMS | Kruskal-Wallis | 8 / 4 / 9 | | | 0.009 (H=9.33, 3 groups) | | |
-| tilt RMS / flexion RMS | control vs stroke | 8 vs 4 | -0.030 | -0.62 | 0.109 | 0.004 | 1.76 |
-| tilt RMS / flexion RMS | control vs MS | 8 vs 9 | -0.047 | -0.81 | 0.004 | <0.001 | 1.39 |
-| tilt RMS / flexion RMS | stroke vs MS | 4 vs 9 | -0.017 | -0.56 | 0.148 | 0.003 | 1.72 |
+| tilt RMS, window axis (deg) | Kruskal-Wallis | 9 / 4 / 9 | | | 0.036 (H=6.67, 3 groups) | | |
+| tilt RMS, window axis (deg) | control vs stroke | 9 vs 4 | -1.20 (-2.63 to 1.07) | -0.61 | 0.106 | 0.003 | 1.72 |
+| tilt RMS, window axis (deg) | control vs MS | 9 vs 9 | -1.91 (-2.79 to -0.11) | -0.63 | 0.027 | <0.001 | 1.35 |
+| tilt RMS, window axis (deg) | stroke vs MS | 4 vs 9 | -0.57 (-2.39 to 1.14) | -0.50 | 0.199 | 0.003 | 1.72 |
+| tilt 99th percentile, window axis (deg) | Kruskal-Wallis | 9 / 4 / 9 | | | 0.034 (H=6.76, 3 groups) | | |
+| tilt 99th percentile, window axis (deg) | control vs stroke | 9 vs 4 | -3.7 (-8.0 to 4.1) | -0.50 | 0.199 | 0.003 | 1.72 |
+| tilt 99th percentile, window axis (deg) | control vs MS | 9 vs 9 | -5.2 (-9.0 to -1.9) | -0.70 | 0.013 | <0.001 | 1.35 |
+| tilt 99th percentile, window axis (deg) | stroke vs MS | 4 vs 9 | -1.5 (-9.4 to 2.4) | -0.28 | 0.503 | 0.003 | 1.72 |
+| hinge residual RMS (deg) | Kruskal-Wallis | 9 / 4 / 9 | | | 0.051 (H=5.94, 3 groups) | | |
+| hinge residual RMS (deg) | control vs stroke | 9 vs 4 | -1.27 (-2.83 to 1.02) | -0.50 | 0.199 | 0.003 | 1.72 |
+| hinge residual RMS (deg) | control vs MS | 9 vs 9 | -2.02 (-2.90 to -0.21) | -0.63 | 0.027 | <0.001 | 1.35 |
+| hinge residual RMS (deg) | stroke vs MS | 4 vs 9 | -0.66 (-2.54 to 1.10) | -0.39 | 0.330 | 0.003 | 1.72 |
+| tilt RMS, whole-take axis (deg) | Kruskal-Wallis | 9 / 4 / 9 | | | 0.065 (H=5.46, 3 groups) | | |
+| tilt RMS, whole-take axis (deg) | control vs stroke | 9 vs 4 | -0.97 (-2.61 to 3.50) | -0.44 | 0.260 | 0.003 | 1.72 |
+| tilt RMS, whole-take axis (deg) | control vs MS | 9 vs 9 | -2.17 (-3.52 to 0.55) | -0.56 | 0.052 | <0.001 | 1.35 |
+| tilt RMS, whole-take axis (deg) | stroke vs MS | 4 vs 9 | -1.17 (-3.90 to 0.32) | -0.61 | 0.106 | 0.003 | 1.72 |
+| tilt RMS / flexion RMS | Kruskal-Wallis | 9 / 4 / 9 | | | 0.031 (H=6.96, 3 groups) | | |
+| tilt RMS / flexion RMS | control vs stroke | 9 vs 4 | -0.025 (-0.039 to -0.006) | -0.78 | 0.034 | 0.003 | 1.72 |
+| tilt RMS / flexion RMS | control vs MS | 9 vs 9 | -0.025 (-0.039 to -0.002) | -0.63 | 0.027 | <0.001 | 1.35 |
+| tilt RMS / flexion RMS | stroke vs MS | 4 vs 9 | -0.000 (-0.016 to 0.021) | -0.06 | 0.940 | 0.003 | 1.72 |
+| tilt RMS / peak flexion | Kruskal-Wallis | 9 / 4 / 9 | | | 0.016 (H=8.26, 3 groups) | | |
+| tilt RMS / peak flexion | control vs stroke | 9 vs 4 | -0.023 (-0.032 to -0.010) | -0.78 | 0.034 | 0.003 | 1.72 |
+| tilt RMS / peak flexion | control vs MS | 9 vs 9 | -0.018 (-0.029 to -0.004) | -0.68 | 0.017 | <0.001 | 1.35 |
+| tilt RMS / peak flexion | stroke vs MS | 4 vs 9 | 0.004 (-0.015 to 0.022) | 0.39 | 0.330 | 0.003 | 1.72 |
 
 **phone**
 
-| Measure | Comparison | n | Difference of medians | Delta | p | Smallest p | Detectable (SD) |
+| Measure | Comparison | n | Shift (95 % interval) | Delta | p | Smallest p | Detectable (SD) |
 |---|---|---|---|---|---|---|---|
-| tilt RMS | Kruskal-Wallis | 1 / 4 / 8 | | | 0.062 (H=3.49, 2 groups) | | |
-| tilt RMS | control vs stroke | 1 vs 4 | 2.6 | 1.00 | not testable | n/a | 3.21 |
-| tilt RMS | control vs MS | 1 vs 8 | 1.5 | 1.00 | not testable | n/a | 3.04 |
-| tilt RMS | stroke vs MS | 4 vs 8 | -1.1 | -0.69 | 0.073 | 0.004 | 1.76 |
-| tilt peak | Kruskal-Wallis | 1 / 4 / 8 | | | 0.062 (H=3.49, 2 groups) | | |
-| tilt peak | control vs stroke | 1 vs 4 | 7.0 | 1.00 | not testable | n/a | 3.21 |
-| tilt peak | control vs MS | 1 vs 8 | 4.7 | 0.75 | not testable | n/a | 3.04 |
-| tilt peak | stroke vs MS | 4 vs 8 | -2.3 | -0.69 | 0.073 | 0.004 | 1.76 |
-| tilt RMS / flexion RMS | Kruskal-Wallis | 1 / 4 / 8 | | | 0.174 (H=1.85, 2 groups) | | |
-| tilt RMS / flexion RMS | control vs stroke | 1 vs 4 | 0.017 | 1.00 | not testable | n/a | 3.21 |
-| tilt RMS / flexion RMS | control vs MS | 1 vs 8 | 0.010 | 0.50 | not testable | n/a | 3.04 |
-| tilt RMS / flexion RMS | stroke vs MS | 4 vs 8 | -0.007 | -0.50 | 0.214 | 0.004 | 1.76 |
+| tilt RMS, window axis (deg) | Kruskal-Wallis | <3 / 4 / 8 | | | 0.089 (H=2.88, 2 groups) | | |
+| tilt RMS, window axis (deg) | control vs stroke | <3 vs 4 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS, window axis (deg) | control vs MS | <3 vs 8 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS, window axis (deg) | stroke vs MS | 4 vs 8 | -1.06 (-2.55 to 0.15) | -0.62 | 0.109 | 0.004 | 1.76 |
+| tilt 99th percentile, window axis (deg) | Kruskal-Wallis | <3 / 4 / 8 | | | 0.062 (H=3.49, 2 groups) | | |
+| tilt 99th percentile, window axis (deg) | control vs stroke | <3 vs 4 | not tested (a group has fewer than 3) | | | | |
+| tilt 99th percentile, window axis (deg) | control vs MS | <3 vs 8 | not tested (a group has fewer than 3) | | | | |
+| tilt 99th percentile, window axis (deg) | stroke vs MS | 4 vs 8 | -2.6 (-7.5 to 1.2) | -0.69 | 0.073 | 0.004 | 1.76 |
+| hinge residual RMS (deg) | Kruskal-Wallis | <3 / 4 / 8 | | | 0.062 (H=3.49, 2 groups) | | |
+| hinge residual RMS (deg) | control vs stroke | <3 vs 4 | not tested (a group has fewer than 3) | | | | |
+| hinge residual RMS (deg) | control vs MS | <3 vs 8 | not tested (a group has fewer than 3) | | | | |
+| hinge residual RMS (deg) | stroke vs MS | 4 vs 8 | -1.14 (-3.05 to 0.38) | -0.69 | 0.073 | 0.004 | 1.76 |
+| tilt RMS / flexion RMS | Kruskal-Wallis | <3 / 4 / 8 | | | 0.174 (H=1.85, 2 groups) | | |
+| tilt RMS / flexion RMS | control vs stroke | <3 vs 4 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS / flexion RMS | control vs MS | <3 vs 8 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS / flexion RMS | stroke vs MS | 4 vs 8 | -0.006 (-0.021 to 0.003) | -0.50 | 0.214 | 0.004 | 1.76 |
+| tilt RMS / peak flexion | Kruskal-Wallis | <3 / 4 / 8 | | | 0.865 (H=0.03, 2 groups) | | |
+| tilt RMS / peak flexion | control vs stroke | <3 vs 4 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS / peak flexion | control vs MS | <3 vs 8 | not tested (a group has fewer than 3) | | | | |
+| tilt RMS / peak flexion | stroke vs MS | 4 vs 8 | 0.000 (-0.009 to 0.010) | 0.06 | 0.933 | 0.004 | 1.76 |
 
-Tests run in these two tables: 18. No correction for multiple comparisons is applied; read each p with that count in mind.
+### G5. Swing size and other differences between the groups (OptiTrack, set A)
 
-### Tilt against swing size, with group as a factor
-
-Least squares on participant values: tilt RMS = intercept + slope x flexion RMS + an offset per group. The offset is the group's tilt RMS minus the controls' at the same swing size.
-
-| Instrument | n (control / stroke / MS) | Spearman, tilt vs excursion | Slope (deg per deg) | Group | Offset from control (deg) | 95 % interval | p | Group factor p |
+| Quantity | control | stroke | MS | CV across participants | Kruskal-Wallis p | control vs stroke p | control vs MS p | Spearman with tilt RMS |
 |---|---|---|---|---|---|---|---|---|
-| OptiTrack shank plate | 8 / 4 / 9 | 0.07 (p 0.771) | 0.012 (-0.089 to 0.114) | stroke | 1.07 | -1.09 to 3.23 | 0.310 | 0.011 (F=5.96, 17 residual df) |
-| OptiTrack shank plate | 8 / 4 / 9 | 0.07 (p 0.771) | 0.012 (-0.089 to 0.114) | MS | 2.67 | 1.03 to 4.31 | 0.003 | 0.011 (F=5.96, 17 residual df) |
-| phone | too few participants per group to fit | | | | | | | |
+| flexion RMS (deg) | 66.5 (9) | 62.9 (4) | 67.0 (9) | 0.11 | 0.630 | 0.604 | 0.930 | 0.34 (p 0.120) |
+| peak flexion from release (deg) | 104.1 (9) | 87.6 (4) | 99.1 (9) | 0.16 | 0.115 | 0.034 | 0.791 | 0.10 (p 0.662) |
+| length of the swing window (s) | 7.0 (9) | 4.0 (4) | 6.6 (9) | 0.32 | 0.050 | 0.020 | 0.596 | 0.00 (p 0.998) |
+| share of frames with the plate tracked | 0.89 (9) | 0.75 (4) | 0.71 (9) | 0.17 | 0.452 | 0.710 | 0.185 | -0.16 (p 0.477) |
 
-### Other differences between the groups (OptiTrack)
+Cells are median (participants).
 
-Each row swaps flexion RMS for another per-trial quantity in the fit above.
+### G6. When the recordings were made (OptiTrack, set A)
 
-| Quantity | control | stroke | MS | Spearman with tilt RMS | Stroke offset (deg) | MS offset (deg) | Group factor p |
+EXPLORATORY. "Early" is before 2026-08-01, "late" on or after it. The boundary was chosen after looking at the data. The date is the take's own Capture Start Time.
+
+| Group | Trials early | Trials late | Participants early | Participants late | Recorded early only | Recorded late only |
+|---|---|---|---|---|---|---|
+| control | 48 | not shown | 7 | <3 | 7 | <3 |
+| stroke | 0 | 30 | 0 | 4 | 0 | 4 |
+| MS | 57 | 118 | 4 | 8 | <3 | 5 |
+
+Trials with no date: 0.
+
+**Within one period** (participant values from that period's trials only)
+
+| Period | Measure | control | stroke | MS | control vs MS: shift (95 % interval) | Delta | p | Smallest p |
+|---|---|---|---|---|---|---|---|---|
+| early | tilt RMS, window axis (deg) | 2.63 (7) | none | 3.80 (4) | -1.15 (-2.92 to 0.33) | -0.64 | 0.109 | 0.006 |
+| early | hinge residual RMS (deg) | 2.82 (7) | none | 4.05 (4) | -1.34 (-3.06 to 0.39) | -0.64 | 0.109 | 0.006 |
+| early | tilt RMS, whole-take axis (deg) | 3.16 (7) | none | 4.80 (4) | -1.73 (-3.52 to -0.14) | -0.86 | 0.024 | 0.006 |
+| late | tilt RMS, window axis (deg) | n<3 | 4.26 (4) | 5.02 (8) | not tested | | | |
+| late | hinge residual RMS (deg) | n<3 | 4.49 (4) | 5.23 (8) | not tested | | | |
+| late | tilt RMS, whole-take axis (deg) | n<3 | 4.88 (4) | 5.92 (8) | not tested | | | |
+
+Within MS alone, tilt RMS early against late (participant-period values, 4 against 8; 3 participants are in both, so the two sets are not fully independent): medians 3.80 against 5.02 deg, shift -1.06 (-2.78 to 0.59), delta -0.50, p 0.214.
+
+**Group offsets from control, before and after adjusting** (least squares on participant values: measure = intercept + slope x covariate + an offset per group)
+
+| Measure and covariate | n (control / stroke / MS) | Spearman, covariate vs measure | Group | Unadjusted offset | Adjusted offset (95 % interval) | p | Group factor p |
 |---|---|---|---|---|---|---|---|
-| flexion range, 1st to 99th percentile (deg) | 99.1 | 85.6 | 94.4 | -0.00 (p 0.991) | 1.40 (-0.90 to 3.71) | 2.73 (1.11 to 4.35) | 0.009 |
-| length of the swing window (s) | 6.9 | 4.0 | 6.6 | 0.06 (p 0.806) | 1.72 (-0.55 to 3.99) | 2.74 (1.18 to 4.31) | 0.007 |
-| share of frames with the plate tracked | 0.89 | 0.75 | 0.71 | -0.29 (p 0.199) | 0.96 (-1.20 to 3.12) | 2.62 (0.81 to 4.43) | 0.022 |
+| tilt RMS ~ share of the participant's trials recorded late | 9 / 4 / 9 | 0.67 (p <0.001) | stroke | 0.97 | -0.79 (-2.06 to 0.49) | 0.211 | 0.098 |
+| tilt RMS ~ share of the participant's trials recorded late | 9 / 4 / 9 | 0.67 (p <0.001) | MS | 1.47 | 0.34 (-0.59 to 1.28) | 0.453 | 0.098 |
+| tilt RMS ~ median recording date (days) | 9 / 4 / 9 | 0.71 (p <0.001) | stroke | 0.97 | -0.93 (-2.22 to 0.36) | 0.147 | 0.098 |
+| tilt RMS ~ median recording date (days) | 9 / 4 / 9 | 0.71 (p <0.001) | MS | 1.47 | 0.19 (-0.76 to 1.15) | 0.674 | 0.098 |
+| tilt RMS ~ flexion RMS | 9 / 4 / 9 | 0.34 (p 0.120) | stroke | 0.97 | 1.41 (-0.06 to 2.88) | 0.059 | 0.030 |
+| tilt RMS ~ flexion RMS | 9 / 4 / 9 | 0.34 (p 0.120) | MS | 1.47 | 1.39 (0.30 to 2.48) | 0.015 | 0.030 |
+| tilt RMS ~ peak flexion | 9 / 4 / 9 | 0.10 (p 0.662) | stroke | 0.97 | 1.46 (-0.20 to 3.12) | 0.081 | 0.029 |
+| tilt RMS ~ peak flexion | 9 / 4 / 9 | 0.10 (p 0.662) | MS | 1.47 | 1.53 (0.39 to 2.66) | 0.011 | 0.029 |
+| tilt RMS ~ swing window length | 9 / 4 / 9 | 0.00 (p 0.998) | stroke | 0.97 | 1.33 (-0.39 to 3.05) | 0.122 | 0.038 |
+| tilt RMS ~ swing window length | 9 / 4 / 9 | 0.00 (p 0.998) | MS | 1.47 | 1.52 (0.36 to 2.69) | 0.013 | 0.038 |
+| tilt RMS ~ plate tracking coverage | 9 / 4 / 9 | -0.16 (p 0.477) | stroke | 0.97 | 0.97 (-0.56 to 2.50) | 0.198 | 0.067 |
+| tilt RMS ~ plate tracking coverage | 9 / 4 / 9 | -0.16 (p 0.477) | MS | 1.47 | 1.47 (0.23 to 2.71) | 0.023 | 0.067 |
+| hinge residual ~ share of the participant's trials recorded late | 9 / 4 / 9 | 0.65 (p 0.001) | stroke | 1.02 | -0.84 (-2.22 to 0.55) | 0.220 | 0.105 |
+| hinge residual ~ share of the participant's trials recorded late | 9 / 4 / 9 | 0.65 (p 0.001) | MS | 1.56 | 0.37 (-0.65 to 1.38) | 0.457 | 0.105 |
+| hinge residual ~ median recording date (days) | 9 / 4 / 9 | 0.72 (p <0.001) | stroke | 1.02 | -1.02 (-2.39 to 0.34) | 0.133 | 0.092 |
+| hinge residual ~ median recording date (days) | 9 / 4 / 9 | 0.72 (p <0.001) | MS | 1.56 | 0.19 (-0.82 to 1.20) | 0.702 | 0.092 |
+| hinge residual ~ flexion RMS | 9 / 4 / 9 | 0.42 (p 0.053) | stroke | 1.02 | 1.53 (-0.02 to 3.07) | 0.052 | 0.028 |
+| hinge residual ~ flexion RMS | 9 / 4 / 9 | 0.42 (p 0.053) | MS | 1.56 | 1.46 (0.32 to 2.60) | 0.015 | 0.028 |
+| hinge residual ~ peak flexion | 9 / 4 / 9 | 0.15 (p 0.506) | stroke | 1.02 | 1.60 (-0.15 to 3.35) | 0.071 | 0.027 |
+| hinge residual ~ peak flexion | 9 / 4 / 9 | 0.15 (p 0.506) | MS | 1.56 | 1.62 (0.43 to 2.82) | 0.011 | 0.027 |
+| hinge residual ~ swing window length | 9 / 4 / 9 | 0.02 (p 0.919) | stroke | 1.02 | 1.42 (-0.41 to 3.25) | 0.121 | 0.038 |
+| hinge residual ~ swing window length | 9 / 4 / 9 | 0.02 (p 0.919) | MS | 1.56 | 1.61 (0.38 to 2.85) | 0.014 | 0.038 |
+| hinge residual ~ plate tracking coverage | 9 / 4 / 9 | -0.10 (p 0.658) | stroke | 1.02 | 1.03 (-0.60 to 2.66) | 0.200 | 0.066 |
+| hinge residual ~ plate tracking coverage | 9 / 4 / 9 | -0.10 (p 0.658) | MS | 1.56 | 1.57 (0.25 to 2.89) | 0.022 | 0.066 |
 
-- Leaving out any one participant, OptiTrack tilt RMS, control vs stroke: p from 0.024 to 0.194 (12 removals).
-- Leaving out any one participant, OptiTrack tilt RMS, control vs MS: p from <0.001 to 0.012 (17 removals).
-- Leaving out any one participant, OptiTrack tilt RMS, stroke vs MS: p from 0.016 to 0.145 (13 removals).
-- Controls with phone data, ranked among all controls on OptiTrack tilt RMS (1 = lowest): 8 of 8.
+- Leaving out any one participant, OptiTrack tilt RMS, control vs stroke: p from 0.028 to 0.209 (13 removals).
+- Leaving out any one participant, OptiTrack tilt RMS, control vs MS: p from 0.002 to 0.046 (18 removals).
+- Leaving out any one participant, OptiTrack tilt RMS, stroke vs MS: p from 0.073 to 0.373 (13 removals).
 
-### Sensitivity
+### G7. Other sets of trials
 
-The same participant-level comparison on other sets of trials. Cells are median (participants). The quality flags are the optical loader's (`low_marker_coverage`, `knee_curve_disagrees_with_plate`); a phone trial with no OptiTrack take has no flag and stays in.
+The same participant-level comparison on other sets of trials. Cells are median (participants). The quality flags are the optical loader's (`low_marker_coverage`, `knee_curve_disagrees_with_plate`); a phone trial with no OptiTrack take has no flag and stays in. Under the repository's rule a baseline condition is `pre*` or `default`.
 
 **OptiTrack shank plate**
 
-| Trials | Measure | Trials used | control | stroke | MS | Kruskal-Wallis p | Delta control vs stroke | Delta control vs MS | Delta stroke vs MS |
-|---|---|---|---|---|---|---|---|---|---|
-| all usable trials (main analysis) | tilt RMS | 256 | 3.2 (8) | 4.9 (4) | 6.0 (9) | 0.009 | -0.62 | -0.78 | -0.67 |
-| all usable trials (main analysis) | tilt RMS / flexion RMS | 256 | 0.051 (8) | 0.080 (4) | 0.097 (9) | 0.009 | -0.62 | -0.81 | -0.56 |
-| baseline conditions only | tilt RMS | 140 | 3.2 (8) | 4.9 (4) | 6.7 (7) | 0.028 | -0.62 | -0.71 | -0.57 |
-| baseline conditions only | tilt RMS / flexion RMS | 140 | 0.051 (8) | 0.080 (4) | 0.102 (7) | 0.028 | -0.62 | -0.71 | -0.57 |
-| no loader quality flag | tilt RMS | 229 | 3.2 (8) | 5.2 (3) | 6.0 (9) | 0.013 | -0.58 | -0.78 | -0.63 |
-| no loader quality flag | tilt RMS / flexion RMS | 229 | 0.051 (8) | 0.083 (3) | 0.087 (9) | 0.012 | -0.75 | -0.81 | -0.26 |
-| baseline and no quality flag | tilt RMS | 131 | 3.2 (8) | 5.2 (3) | 6.7 (7) | 0.043 | -0.58 | -0.71 | -0.43 |
-| baseline and no quality flag | tilt RMS / flexion RMS | 131 | 0.051 (8) | 0.083 (3) | 0.102 (7) | 0.033 | -0.75 | -0.71 | -0.33 |
-| registry-excluded trials added back | tilt RMS | 284 | 3.3 (9) | 4.8 (4) | 5.9 (9) | 0.073 | -0.33 | -0.56 | -0.61 |
-| registry-excluded trials added back | tilt RMS / flexion RMS | 284 | 0.059 (9) | 0.086 (4) | 0.087 (9) | 0.091 | -0.67 | -0.51 | 0.06 |
+| Trials | Measure | Trials used | control | stroke | MS | Kruskal-Wallis p | control vs MS: shift (95 % interval) | Delta | p | Delta control vs stroke | Delta stroke vs MS |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A. question-specific exclusions (primary) | tilt RMS, window axis (deg) | 269 | 2.64 (9) | 4.26 (4) | 5.08 (9) | 0.036 | -1.91 (-2.79 to -0.11) | -0.63 | 0.027 | -0.61 | -0.50 |
+| A. question-specific exclusions (primary) | hinge residual RMS (deg) | 269 | 2.84 (9) | 4.49 (4) | 5.26 (9) | 0.051 | -2.02 (-2.90 to -0.21) | -0.63 | 0.027 | -0.50 | -0.39 |
+| A. question-specific exclusions (primary) | tilt RMS, whole-take axis (deg) | 269 | 3.21 (9) | 4.88 (4) | 5.94 (9) | 0.065 | -2.17 (-3.52 to 0.55) | -0.56 | 0.052 | -0.44 | -0.61 |
+| B. every registry-listed trial kept out | tilt RMS, window axis (deg) | 256 | 2.63 (8) | 4.26 (4) | 5.15 (9) | 0.035 | -2.16 (-2.94 to -0.11) | -0.64 | 0.027 | -0.62 | -0.56 |
+| B. every registry-listed trial kept out | hinge residual RMS (deg) | 256 | 2.83 (8) | 4.49 (4) | 5.40 (9) | 0.053 | -2.33 (-3.07 to -0.21) | -0.64 | 0.027 | -0.50 | -0.44 |
+| B. every registry-listed trial kept out | tilt RMS, whole-take axis (deg) | 256 | 3.19 (8) | 4.88 (4) | 6.03 (9) | 0.009 | -2.93 (-4.37 to -1.00) | -0.78 | 0.006 | -0.62 | -0.67 |
+| A, baseline conditions only | tilt RMS, window axis (deg) | 145 | 2.63 (8) | 4.26 (4) | 4.76 (8) | 0.088 | -1.83 (-2.87 to 0.15) | -0.56 | 0.065 | -0.62 | -0.31 |
+| A, baseline conditions only | hinge residual RMS (deg) | 145 | 2.83 (8) | 4.49 (4) | 4.96 (8) | 0.105 | -1.87 (-2.94 to 0.14) | -0.59 | 0.050 | -0.50 | -0.19 |
+| A, baseline conditions only | tilt RMS, whole-take axis (deg) | 145 | 3.19 (8) | 4.88 (4) | 6.34 (8) | 0.043 | -2.44 (-4.37 to -0.40) | -0.66 | 0.028 | -0.62 | -0.44 |
+| A, no loader quality flag | tilt RMS, window axis (deg) | 238 | 2.64 (9) | 4.39 (3) | 5.04 (9) | 0.102 | -1.99 (-2.84 to 0.23) | -0.53 | 0.064 | -0.41 | -0.56 |
+| A, no loader quality flag | hinge residual RMS (deg) | 238 | 2.84 (9) | 4.55 (3) | 5.20 (9) | 0.104 | -2.07 (-2.98 to 0.21) | -0.56 | 0.052 | -0.41 | -0.41 |
+| A, no loader quality flag | tilt RMS, whole-take axis (deg) | 238 | 3.21 (9) | 5.24 (3) | 5.65 (9) | 0.087 | -2.17 (-3.44 to 0.29) | -0.56 | 0.052 | -0.41 | -0.56 |
+| A, recorded before the period boundary | tilt RMS, window axis (deg) | 105 | 2.63 (7) | none | 3.80 (4) | 0.089 | -1.15 (-2.92 to 0.33) | -0.64 | 0.109 | n/a | n/a |
+| A, recorded before the period boundary | hinge residual RMS (deg) | 105 | 2.82 (7) | none | 4.05 (4) | 0.089 | -1.34 (-3.06 to 0.39) | -0.64 | 0.109 | n/a | n/a |
+| A, recorded before the period boundary | tilt RMS, whole-take axis (deg) | 105 | 3.16 (7) | none | 4.80 (4) | 0.023 | -1.73 (-3.52 to -0.14) | -0.86 | 0.024 | n/a | n/a |
+| nothing kept out | tilt RMS, window axis (deg) | 284 | 2.64 (9) | 3.75 (4) | 5.08 (9) | 0.043 | -1.91 (-2.79 to -0.11) | -0.63 | 0.027 | -0.44 | -0.56 |
+| nothing kept out | hinge residual RMS (deg) | 284 | 2.84 (9) | 3.90 (4) | 5.26 (9) | 0.057 | -2.02 (-2.90 to -0.21) | -0.63 | 0.027 | -0.39 | -0.44 |
+| nothing kept out | tilt RMS, whole-take axis (deg) | 284 | 3.32 (9) | 4.81 (4) | 5.94 (9) | 0.073 | -2.13 (-3.52 to 0.55) | -0.56 | 0.052 | -0.33 | -0.61 |
 
 **phone**
 
-| Trials | Measure | Trials used | control | stroke | MS | Kruskal-Wallis p | Delta control vs stroke | Delta control vs MS | Delta stroke vs MS |
-|---|---|---|---|---|---|---|---|---|---|
-| all usable trials (main analysis) | tilt RMS | 164 | 6.7 (1) | 4.1 (4) | 5.2 (8) | 0.062 | 1.00 | 1.00 | -0.69 |
-| all usable trials (main analysis) | tilt RMS / flexion RMS | 164 | 0.088 (1) | 0.071 (4) | 0.077 (8) | 0.174 | 1.00 | 0.50 | -0.50 |
-| baseline conditions only | tilt RMS | 62 | 6.7 (1) | 4.1 (4) | 5.3 (4) | 0.083 | 1.00 | 1.00 | -0.75 |
-| baseline conditions only | tilt RMS / flexion RMS | 62 | 0.088 (1) | 0.071 (4) | 0.083 (4) | 0.149 | 1.00 | 0.50 | -0.62 |
-| no loader quality flag | tilt RMS | 138 | 6.7 (1) | 4.6 (3) | 5.2 (8) | 0.153 | 1.00 | 1.00 | -0.58 |
-| no loader quality flag | tilt RMS / flexion RMS | 138 | 0.088 (1) | 0.072 (3) | 0.075 (8) | 0.221 | 1.00 | 0.25 | -0.50 |
-| baseline and no quality flag | tilt RMS | 54 | 6.7 (1) | 4.6 (3) | 5.3 (4) | 0.157 | 1.00 | 1.00 | -0.67 |
-| baseline and no quality flag | tilt RMS / flexion RMS | 54 | 0.088 (1) | 0.072 (3) | 0.081 (4) | 0.157 | 1.00 | 0.50 | -0.67 |
-| registry-excluded trials added back | tilt RMS | 194 | 4.8 (2) | 4.2 (4) | 5.0 (8) | 0.420 | 0.00 | 0.00 | -0.56 |
-| registry-excluded trials added back | tilt RMS / flexion RMS | 194 | 0.065 (2) | 0.071 (4) | 0.076 (8) | 0.418 | 0.00 | -0.25 | -0.50 |
+| Trials | Measure | Trials used | control | stroke | MS | Kruskal-Wallis p | control vs MS: shift (95 % interval) | Delta | p | Delta control vs stroke | Delta stroke vs MS |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A. question-specific exclusions (primary) | tilt RMS, window axis (deg) | 191 | n<3 | 4.24 (4) | 5.00 (8) | 0.089 | n/a | n/a | n/a | n/a | -0.62 |
+| A. question-specific exclusions (primary) | hinge residual RMS (deg) | 191 | n<3 | 4.43 (4) | 5.23 (8) | 0.062 | n/a | n/a | n/a | n/a | -0.69 |
+| B. every registry-listed trial kept out | tilt RMS, window axis (deg) | 164 | n<3 | 4.14 (4) | 5.21 (8) | 0.062 | n/a | n/a | n/a | n/a | -0.69 |
+| B. every registry-listed trial kept out | hinge residual RMS (deg) | 164 | n<3 | 4.38 (4) | 5.54 (8) | 0.042 | n/a | n/a | n/a | n/a | -0.75 |
+| A, baseline conditions only | tilt RMS, window axis (deg) | 81 | n<3 | 4.24 (4) | 5.10 (6) | 0.088 | n/a | n/a | n/a | n/a | -0.67 |
+| A, baseline conditions only | hinge residual RMS (deg) | 81 | n<3 | 4.43 (4) | 5.44 (6) | 0.088 | n/a | n/a | n/a | n/a | -0.67 |
+| A, no loader quality flag | tilt RMS, window axis (deg) | 157 | n<3 | 4.56 (3) | 5.00 (8) | 0.221 | n/a | n/a | n/a | n/a | -0.50 |
+| A, no loader quality flag | hinge residual RMS (deg) | 157 | n<3 | 4.78 (3) | 5.21 (8) | 0.307 | n/a | n/a | n/a | n/a | -0.42 |
+| A, recorded before the period boundary | tilt RMS, window axis (deg) | 9 | none | none | n<3 | not testable | n/a | n/a | n/a | n/a | n/a |
+| A, recorded before the period boundary | hinge residual RMS (deg) | 9 | none | none | n<3 | not testable | n/a | n/a | n/a | n/a | n/a |
+| nothing kept out | tilt RMS, window axis (deg) | 194 | n<3 | 4.24 (4) | 5.00 (8) | 0.126 | n/a | n/a | n/a | n/a | -0.56 |
+| nothing kept out | hinge residual RMS (deg) | 194 | n<3 | 4.43 (4) | 5.23 (8) | 0.089 | n/a | n/a | n/a | n/a | -0.62 |
+
+Whole-take axis against window axis (OptiTrack, set A): the two axes are 1.9 deg apart at the median trial. Whole-take tilt RMS minus window-axis tilt RMS, participant medians by group: control 0.54 (9); stroke 0.54 (4); MS 0.63 (9).
+
+Tests run in G4 to G6: 50, and the same again for each row of G7. No correction for multiple comparisons is applied; read each p with that in mind.
 
 Affected against unaffected leg: not run. The metadata does not record which leg is affected.
 
@@ -226,63 +350,96 @@ Affected against unaffected leg: not run. The metadata does not record which leg
 
 ## Method
 
-**Lateral motion** is the definition already used in
-`docs/reports/2026-11-18-imu-vs-optitrack-validation.md`, through the same functions
-(`optical_lateral`, `imu_lateral`), unchanged. It is how far the swing axis itself is
-tilted by the segment's rotation, measured from the pose at release, over the swing
-(release to the end of active oscillation). A pure hinge reads zero however far it swings.
-Tilt RMS is the root mean square over the swing; tilt peak is the 99th percentile.
-
 **Instruments.** OptiTrack: the shank plate, for every take, whether or not a phone was
 recording. Phone: the orientation replayed from the raw samples on the reference footing,
-for every phone trial that loads, whether or not an OptiTrack take exists.
+for every phone trial that loads, whether or not an OptiTrack take exists. The swing
+window (release to the end of active oscillation) is the one `optical_lateral` and
+`imu_lateral` in `imu_optitrack_validation.py` use; that module is not changed.
 
-**Swing size and the normalised measure.** The excursion of a swing is taken the same way
-as its tilt: the rotation about the swing axis from the pose at release, over the same
-samples, as an RMS ("flexion RMS"). The normalised measure is tilt RMS divided by flexion
-RMS: degrees out of the plane per degree in it. Flexion RMS was chosen over first-swing
-amplitude because it uses the same reference pose, window, samples and statistic as the
-tilt, and needs no peak detection. A ratio assumes tilt grows in proportion to excursion.
-The fit of tilt on excursion with group as a factor does not assume that, and it gives the
-same answer.
+**Measures.**
+
+- *Tilt RMS, window axis (primary).* The swing axis is the one fixed axis that explains
+  most of the rotation from the release pose over the swing window. Tilt is the angle by
+  which the rotation carries that axis away from itself. RMS over the window.
+- *Tilt 99th percentile.* The same series, its 99th percentile. Not a true peak.
+- *Hinge residual RMS.* The part of the rotation vector that no fixed axis explains.
+- *Tilt RMS, whole-take axis (the earlier measure).* `optical_lateral` as it stands: the
+  axis is fitted on the whole take from the first tracked frame, and tilt is then measured
+  from the release pose. If the first tracked pose differs from the release pose about
+  another axis, a pure hinge reads as tilted. It is half a degree higher than the primary
+  measure at the median participant in every group, and it is kept as a secondary row.
+  The phone side already fitted its axis on the swing window, so it has no such row.
+- *Swing size.* Flexion is the rotation about the swing axis from the release pose, over
+  the same samples. Flexion RMS and peak flexion (the largest excursion from release,
+  which is the first swing of a decaying pendulum) are both reported, and tilt RMS is
+  divided by each.
 
 **Unit of analysis.** Trial, then the median per leg-session (one leg in one condition),
 then the median per participant, then the group. Every test is on participant values,
 because trials of one person are not independent. "Legs" counts distinct legs;
 "leg-sessions" counts a leg once per condition it was recorded in.
 
-**Tests.** Kruskal-Wallis across the three groups and a two-sided Mann-Whitney test for
-each pair, with Cliff's delta (equal to the rank-biserial correlation) as the effect size.
-No correction for multiple comparisons; the number of tests is stated under the tables.
+**Tests.** Kruskal-Wallis across the groups and a two-sided Mann-Whitney test for each
+pair, with Cliff's delta (equal to the rank-biserial correlation) and the Hodges-Lehmann
+shift with an approximate 95 % interval. No correction for multiple comparisons; the
+number of tests is stated under the tables.
+
+**Recording date.** The take's own Capture Start Time. Two versions are shown. The split
+at 2026-08-01 is exploratory: the boundary was chosen after looking at the data (by the
+reviewer of the first version). The fit on the continuous date (each participant's median
+recording day) needs no boundary and gives the same answer.
 
 **Groups** come from each participant's `metadata.json` through `participant_paths`.
 
-**Trials left out.** Trials in `excluded_trials.json` are measured but kept out of the main
-tables; a sensitivity row puts them back. That registry includes one leg whose takes are
-copies of the other leg's. Trials that could not be measured are counted, with the reason,
-under "Trial accounting". `trial_quality_tags.json` has ten entries; all ten are also in
-`excluded_trials.json`.
+**Which trials are left out.** `excluded_trials.json` was built for scoring and
+calibration. It is read from beside the code (45 entries; the copy beside the recordings
+has 38 and was not used). For this question its reasons fall in three classes:
+
+- *The movement or the take itself* (11 entries: the participant stopped the leg, no
+  oscillation, takes that are copies of the other leg's). Kept out.
+- *No usable optical take* (21 entries: no take saved, take cannot be loaded, plate out of
+  view during the hold). Kept out of OptiTrack; the phone recording of the same trial is
+  used.
+- *A label or calibration reason only* (13 entries: an inconsistent clinical record, a
+  session "too thin to anchor a calibration group"). Used. These reasons say nothing
+  about the swing, and leaving the trials out removed a whole control participant.
+
+This is set A, the primary set. Set B keeps every listed trial out, as the first version
+did. Both are in G7. Recordings that could not be measured are counted separately from
+registry-listed ones in G2.
 
 ## Limits
 
-- **Sample size.** 8, 4 and 9 participants. A comparison of 4 against 8 or 9 finds only a
-  shift of about 1.7 within-group SDs; 8 against 9 about 1.4. Smaller real differences
-  would be missed, and "not significant" for stroke does not mean "no difference".
-- **Group and setup are confounded.** Controls, stroke and MS were recorded under
-  different studies. Marker coverage differs between them (the plate is tracked in 89 % of
-  control frames, 75 % of stroke, 71 % of MS). Adjusting for coverage, window length or
-  flexion range does not remove the MS offset, but an unmeasured setup difference could
-  still produce it.
-- **Conditions differ.** Every control and stroke trial is a baseline condition. Two
-  thirds of the MS trials are post-intervention sessions. The baseline-only row keeps the
-  result (p = 0.028) with 7 MS participants.
-- **The exclusion registry was built for scoring, not for this question.** Putting its
-  trials back weakens the three-group test to p = 0.07. Control against MS keeps its
-  direction (delta -0.56).
-- **Phone.** One control participant, and not a typical one. The phone rows describe
-  stroke against MS only.
+- **Group and recording period cannot be separated.** This is the main limit and it is in
+  the answer above. The late-recorded controls are too few to show as a group.
+- **Sample size.** 9, 4 and 9 participants. A comparison of 4 against 9 finds only a shift
+  of about 1.7 within-group SDs; 9 against 9 about 1.35. "Not significant" for stroke does
+  not mean "no difference".
+- **Conditions differ.** Control and stroke trials are baseline sessions, apart from one
+  control session filed under a condition name the baseline rule does not match. Most MS
+  trials are post-intervention sessions. With baseline conditions only, control against
+  MS is -1.8 deg (-2.9 to +0.2), delta -0.56, p = 0.065.
+- **Marker coverage differs between groups** (plate tracked in 89 % of control frames, 75 %
+  of stroke, 71 % of MS). Adjusting for it changes nothing, but it is one more sign that
+  the setups were not the same.
+- **Many comparisons.** About fifty tests in the main tables, uncorrected. The control
+  against MS result at p = 0.027 would not survive a correction.
+- **Phone.** Too few controls. The phone rows describe stroke against MS only.
 - **Affected against unaffected leg** was not analysed. The metadata does not record which
   leg is affected, and it was not guessed.
-- **Lateral motion is not a score.** The 2026-11-18 report found no relation between it
-  and the PT score. Nothing here changes that, and nothing here says what lateral motion
-  means clinically.
+- **Not a score.** The 2026-11-18 report found no relation between this quantity and the
+  PT score. Nothing here changes that, and nothing here says what it means clinically.
+
+## What changed from the first version
+
+1. Recording date added: trials and participants by period, a within-period comparison,
+   and group offsets adjusted for date (G6).
+2. Primary measure changed to the axis fitted on the swing window from the release pose.
+   The hinge residual was added. The earlier whole-take-axis measure is a secondary row.
+3. Exclusions made specific to the question (set A), with the full-registry set (B) beside
+   it. Unmeasurable recordings counted apart from registry-listed ones.
+4. Tilt also normalised by peak flexion; the swing-size paragraph rewritten.
+5. Cells of fewer than three participants are not shown. The phone control row and a line
+   ranking one participant within their group were removed.
+6. Effect sizes and intervals added to every sensitivity row.
+7. The headline rewritten. "Both patient groups" and "settle" were wrong.
