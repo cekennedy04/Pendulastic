@@ -101,6 +101,17 @@ def test_the_period_of_a_damped_swing_is_read_while_it_is_alive_and_not_off_the_
     assert V.PERIOD_MIN_HALF_CYCLES <= n <= 6
 
 
+def test_the_period_stops_at_the_first_dead_half_cycle_whatever_follows():
+    """The half-cycles counted are the ones BEFORE the swing first dies. Something fast after
+    that (the arm caught, a tap, a knock at four cycles a second) is alive by its speed and
+    is not the swing: its crossings must not join the median."""
+    t, rate, true_half = _damped_rate(0.3)
+    burst = (t > 9.5) & (t < 10.5)                                               # 3.5 s after the release, inside the six
+    rate = rate + np.where(burst, 0.6 * np.sin(2 * np.pi * 4.0 * (t - 9.5)), 0.0)
+    half, n = V._half_period(t, rate, 6.0)
+    assert abs(half / true_half - 1) < 0.03 and n <= 5, (half, true_half, n)
+
+
 def test_a_swing_too_short_to_have_a_period_has_none():
     """At a damping ratio of 0.6 the second half-cycle is under PERIOD_ALIVE_FRAC of the first
     swing's speed: one live half-cycle, fewer than PERIOD_MIN_HALF_CYCLES. NaN, not a number
@@ -154,15 +165,45 @@ def test_a_wrong_sample_rate_on_a_heavily_damped_session_is_still_refused(z03, t
 
 
 def test_a_period_that_is_not_measurable_never_feeds_the_sample_rate_refusal(z04):
-    """"Not measurable" is NaN, and a NaN vetoes the refusal (a swing that cannot say). It is
-    never compared with the band, on either side."""
+    """"Not measurable" is NaN. It is never compared with the band, on either side, and it is
+    SKIPPED: it neither makes a refusal nor prevents one. (It used to veto: one heavily damped
+    swing among lightly damped ones switched the refusal off for the session. PR #138 review, B3.)
+    The swings that can say must still be at least two, and all on one side."""
     rows = [dict(r) for r in z04[1]]
-    lost = [dict(r, period_ratio_encoder_to_phone=float("nan"), period_half_cycles=1) for r in rows]
-    V.refuse_if_encoder_misdescribed(lost, "x")
-    V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
-                                      dict(rows[1], period_ratio_encoder_to_phone=2.0), lost[2]], "x")
-    with pytest.raises(V.ValidationError, match="sample_rate_hz"):               # and with it measurable, it is refused
+    nan = float("nan")
+    lost = [dict(r, period_ratio_encoder_to_phone=nan, period_half_cycles=1) for r in rows]
+    V.refuse_if_encoder_misdescribed(lost, "x")                                  # nothing can say: nothing to refuse on
+    with pytest.raises(V.ValidationError, match="sample_rate_hz"):               # two agree, the third cannot say
+        V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
+                                          dict(rows[1], period_ratio_encoder_to_phone=2.0), lost[2]], "x")
+    with pytest.raises(V.ValidationError, match="sample_rate_hz"):
         V.refuse_if_encoder_misdescribed([dict(r, period_ratio_encoder_to_phone=2.0) for r in rows], "x")
+    # ONE swing that can say is one swing alone, however many cannot
+    V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0), lost[1], lost[2]], "x")
+    # and the two that can say must agree
+    V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
+                                      dict(rows[1], period_ratio_encoder_to_phone=0.5), lost[2]], "x")
+    V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
+                                      dict(rows[1], period_ratio_encoder_to_phone=1.0), lost[2]], "x")
+
+
+def test_a_wrong_sample_rate_is_refused_with_one_heavily_damped_swing_in_the_session(tmp_path, capsys, monkeypatch):
+    """B3, end to end. Two lightly damped swings (W0, W2) and one at a damping ratio of 0.6
+    (no measurable period), with sample_rate_hz written as 1300 for a 1 kHz file. main refused
+    the session naming the field; with the NaN veto it came out as exit 1 and UNRESOLVED
+    swings, pointing at the swings instead of at session.json."""
+    monkeypatch.setattr(S, "WEIGHT_MODEL", dict(S.WEIGHT_MODEL, W4=(0.38, 0.6)))
+    folder = str(tmp_path / "2026-11-26_S1_iphone")
+    S.write_session(folder, conditions=("W0", "W2", "W4"), angles=(40,))
+    sj = os.path.join(folder, "session.json")
+    with open(sj, encoding="utf-8") as fh:
+        info = json.load(fh)
+    info["encoder"]["sample_rate_hz"] = 1300.0
+    with open(sj, "w", encoding="utf-8") as fh:
+        json.dump(info, fh)
+    assert V.main(["session", folder, "--out", str(tmp_path / "rep")]) == 2
+    err = capsys.readouterr().err
+    assert "REFUSED" in err and "`encoder.sample_rate_hz`" in err
 
 
 # ───────────────────────── 1b. coverage goes by how long the swing lasts ─────────────────────────
@@ -194,6 +235,42 @@ def test_a_short_swing_the_phone_did_not_see_the_end_of_is_still_not_covered(tmp
             out.writelines(json.dumps(r) + "\n" for r in recs if r["t"] - t0 <= tr.truth["release_t_phone_s"] + 1.2)
         with pytest.raises(V.ValidationError, match=r"only 0\.\d s of swing is covered by both recordings \(" + lasts):
             _run(cut, enc, 40.0)
+        # the bound itself: 1.3 s covered (the phone stopped 1.6 s after the release) is over HALF of either
+        # bound and under both, and is refused all the same
+        with open(cut, "w", encoding="utf-8") as out:
+            out.writelines(json.dumps(r) + "\n" for r in recs if r["t"] - t0 <= tr.truth["release_t_phone_s"] + 1.6)
+        with pytest.raises(V.ValidationError, match=r"only 1\.[23] s of swing is covered by both recordings \(" + lasts):
+            _run(cut, enc, 40.0)
+
+
+def _encoder_stops(after_s, cut=False):
+    """The encoder log freezes (or ends) this long after the release, mid-swing."""
+    def change(tr):
+        n = int(round((tr.truth["release_t_phone_s"] - 0.4) * 1000)) + int(after_s * 1000)
+        tr.enc_deg = tr.enc_deg[:n].copy() if cut else np.concatenate([tr.enc_deg[:n], np.full(len(tr.enc_deg) - n, tr.enc_deg[n])])
+    return change
+
+
+@pytest.mark.parametrize("zeta, after_s", [(0.3, 1.2), (0.3, 1.6), (0.5, 1.2)])
+def test_an_encoder_that_goes_quiet_while_the_phone_still_swings_is_not_a_settled_swing(tmp_path, zeta, after_s):
+    """B2. "The swing lasts 1.2 s" was the encoder's word alone: an encoder that freezes 1.2 or
+    1.6 s after the release (a cable, a full buffer) is quiet from then on, and the swing was
+    judged, `pass`, with no flag, on the part before. The shorter bound is for a swing BOTH
+    records show at rest: the phone's own rate must be quiet over the settle window too.
+    Otherwise it is what it was on main: not covered."""
+    tr, phone, enc = _make(tmp_path, "frozen", 40.0, zeta, change=_encoder_stops(after_s))
+    with pytest.raises(V.ValidationError, match=rf"only {after_s:.1f} s of swing is covered by both recordings \(the encoder "
+                                                r"is quiet from there; the phone's gyro is not"):
+        _run(phone, enc, 40.0)
+
+
+def test_how_long_the_swing_lasts_is_asked_only_of_an_encoder_that_saw_it_settle(tmp_path):
+    """An encoder log that simply ENDS 1.2 s after the release saw nothing settle: there is no
+    "the swing lasts", and the fixed MIN_SWING_COVERED_S applies."""
+    for zeta in (0.03, 0.4):
+        tr, phone, enc = _make(tmp_path, f"cut{zeta}", 40.0, zeta, change=_encoder_stops(1.2, cut=True))
+        with pytest.raises(V.ValidationError, match=r"only 1\.[12] s of swing is covered by both recordings$"):
+            _run(phone, enc, 40.0)
 
 
 # ───────────────────────── 3. a swing of one to three oscillations ─────────────────────────
@@ -254,6 +331,55 @@ def test_what_a_short_swing_cannot_have_is_said_in_words_and_is_neither_a_fail_n
     assert gated["pass_A1_A5"] is None and gated["swing_verdict"] == "NOT ASSESSED"
 
 
+def test_what_the_phone_lost_is_never_called_too_short():
+    """B1. "Not measurable on a swing this short" is a statement about the SWING, and the
+    encoder is the witness of the swing. An encoder with two peaks has a period and a decay.
+    If the phone has neither, the phone lost a peak the encoder counted: that is not a short
+    swing, and it must never read `pass`. It is gated as on main (a1_a5_not_computable)."""
+    nan = float("nan")
+    for n_enc, n_phone, lacks in ((1.0, 1.0, "A5_f;A5_tau"), (2.0, 1.0, ""), (3.0, 2.0, ""), (3.0, 1.0, "")):
+        r = dict(_SHORT, n_swings_encoder=n_enc, n_swings_phone=n_phone, n_swings_error=n_phone - n_enc)
+        j = V.judge_trial(r)
+        assert j["not_measurable_short_swing"] == lacks, (n_enc, n_phone)
+        if lacks:
+            assert j["swing_verdict"].startswith("pass (") and V.is_assessed({**r, **j})
+        else:
+            assert j["not_assessed_because"] == "a1_a5_not_computable" and j["a1_a5_not_computed"] == "A5_f;A5_tau"
+            assert j["pass_A1_A5"] is None and j["swing_verdict"] == "NOT ASSESSED" and not V.is_assessed({**r, **j})
+    # where the row carries the encoder's own numbers, they decide: an encoder WITH a period and a decay ...
+    has = V.judge_trial(dict(_SHORT, f_encoder=0.9, tau_encoder=1.1))
+    assert has["not_measurable_short_swing"] == "" and has["not_assessed_because"] == "a1_a5_not_computable"
+    # ... is not short, whatever the count says; and one with neither is
+    none = V.judge_trial(dict(_SHORT, f_encoder=nan, tau_encoder=nan))
+    assert none["not_measurable_short_swing"] == "A5_f;A5_tau" and none["swing_verdict"].startswith("pass (")
+    # the lag: an encoder with two peaks has a frequency, so a missing lag there is not the swing's shortness
+    lag = V.judge_trial(dict(_SHORT, n_swings_encoder=2.0, n_swings_phone=2.0, f_error_pct=0.5, tau_error_pct=1.0,
+                             lag_minus_expected_ms=nan))
+    assert lag["not_measurable_short_swing"] == "" and lag["pass_lag"] is None
+    # a session of such swings passes nothing on A5, and does not call them short
+    rows = []
+    for i in range(4):
+        r = dict(_SHORT, trial_id=f"t{i}", added_mass_kg=float(i), bias_lagrm=-0.5, n_swings_encoder=2.0, n_swings_phone=1.0,
+                 n_swings_error=-1.0, clock_rate_ppm=nan, clock_rate_ppm_se=nan)
+        rows.append({**r, **V.judge_trial(r)})
+    by = {v["criterion"]: v for v in V.verdicts(rows)}
+    assert "PASS" not in by["A5"]["verdict"] and "not measurable" not in by["A5"]["value"]
+    assert "PASS" not in by["A1"]["verdict"] and "0/4" in by["A1"]["value"]
+
+
+def test_a_phone_that_loses_a_peak_the_encoder_counted_is_not_passed(tmp_path):
+    """B1, end to end. 40 deg at a damping ratio of 0.34: the encoder counts two peaks and has
+    f and tau, the phone's second peak is under its floor. This read `pass (A5 f, tau not
+    measurable on a swing this short)`; at 0.30 and 0.32, where the phone still has both, the
+    same swing FAILs on f at +5.6 to 5.9%."""
+    tr, phone, enc = _make(tmp_path, "lost", 40.0, 0.34)
+    r = _run(phone, enc, 40.0)
+    assert r["n_swings_encoder"] == 2 and r["n_swings_phone"] == 1                # the case
+    assert np.isfinite(r["f_encoder"]) and np.isfinite(r["tau_encoder"]) and math.isnan(r["f_error_pct"])
+    assert r["not_measurable_short_swing"] == "" and "a1_a5_not_computable" in r["flags"]
+    assert r["swing_verdict"] == "NOT ASSESSED" and r["pass_A1_A5"] is None and not V.is_assessed(r)
+
+
 def test_a_line_resting_on_short_swings_says_so_and_is_never_a_pass():
     """The session lines: A5, A7 and L* judge what can be judged, say how many swings were too
     short for which part, and read INCOMPLETE (or NOT ASSESSABLE with nothing to judge), never
@@ -279,6 +405,10 @@ def test_a_line_resting_on_short_swings_says_so_and_is_never_a_pass():
     # a failing f on the one swing that has one fails the line
     rows[4] = row(4, n_swings_encoder=2.0, n_swings_phone=2.0, f_error_pct=4.0, tau_error_pct=3.0)
     assert {v["criterion"]: v for v in V.verdicts(rows)}["A5"]["verdict"] == "FAIL"
+    # no lag to compare on SOME swings: L* judges the rest, says so, and is not a PASS
+    some = [row(i, lag_minus_expected_ms=float("nan")) for i in range(3)] + [row(3), row(4)]
+    lsome = {v["criterion"]: v for v in V.verdicts(some)}["L*"]
+    assert lsome["verdict"] == "INCOMPLETE" and "lag against the EMA's on 3 of 5" in lsome["value"]
     # no lag to compare on any swing: L* has nothing to judge, and says why
     nolag = [row(i, lag_minus_expected_ms=float("nan")) for i in range(4)]
     lstar = {v["criterion"]: v for v in V.verdicts(nolag)}["L*"]
@@ -333,6 +463,24 @@ def test_a_hard_end_tap_does_not_own_the_release_search():
     # what it always was (a lower one lets a phone-only blip before the release become the candidate)
     assert V._top_speed(np.abs(clean), 1 / V.ALIGN_FS_HZ) == float(np.abs(clean).max())
     assert V.RELEASE_TOP_SPEED_MEDIAN_S == 0.4 and V.RELEASE_TOP_SPEED_CAP == 2.0
+    # a tap while the swing is still going at a third of its first height: the motion under it lasts, but at
+    # under half the sustained maximum, and the tap does not own the top speed
+    tap = 12.0 * ((grid >= 16.0) & (grid < 16.05))
+    r = V._lowpass(swing + tap, V.ALIGN_FS_HZ, V.RATE_LOWPASS_HZ)
+    assert r.max() > 3.0 * want[1] and V._top_speed(np.abs(r), 1 / V.ALIGN_FS_HZ) == float(np.abs(clean).max())
+    assert abs(V.release_onset(grid, r)[0] - want[0]) < 0.002
+
+
+def test_the_top_speed_of_a_swing_that_is_one_hump_is_still_its_maximum():
+    """A swing that dies in one half-cycle (half a second of motion at 1 Hz) is the shortest
+    thing the release search must still take whole: its speed lasts longer than half
+    RELEASE_TOP_SPEED_MEDIAN_S, and RELEASE_TOP_SPEED_CAP times its sustained speed is above
+    its peak. So the top speed is the raw maximum, exactly, and the release is where it is."""
+    grid = np.arange(0, 16, 1 / V.ALIGN_FS_HZ)
+    hump = np.where((grid > 8.0) & (grid < 8.5), 1.2 * np.sin(2 * np.pi * 1.0 * (grid - 8.0)), 0.0)
+    r = np.abs(V._lowpass(hump, V.ALIGN_FS_HZ, V.RATE_LOWPASS_HZ))
+    assert V._top_speed(r, 1 / V.ALIGN_FS_HZ) == float(r.max())
+    assert abs(V.release_onset(grid, r)[0] - 8.0) < 0.03
 
 
 def test_a_hard_tap_off_the_swing_axis_does_not_own_the_axis():
@@ -382,17 +530,28 @@ def test_a_hard_end_tap_leaves_the_swing_analysed_as_it_was(tmp_path):
 
 
 # ───────────────────────── 2. what still fails, and whose it is ─────────────────────────
-def test_what_fails_on_a_damped_swing_is_the_replays_response_not_the_estimators(tmp_path, monkeypatch):
+def test_the_damped_gain_shortfall_goes_with_ten_milliseconds_of_zero_instant_and_the_f_error_does_not(tmp_path, monkeypatch):
     """Defect 2. A correct 20 deg swing at a damping ratio of 0.2 reads a gain of about 0.955
     against the EMA-matched encoder and f about 3% high, on a perfect sensor: FAIL on A3 and
-    A5 against the PROPOSED limits. Is that the analysis? The control: the same files, with
-    the app's angle replaced by the TRUE angle from the app's own zero instant through the
-    footing's EMA. The same code then reads a gain of 1.00 and f within 1%. So the shortfall
-    is the reference replay's response to a slow, small swing, inherent to the limits as
-    PROPOSED; it is documented, the report says so, and no limit is moved for it."""
+    A5 against the PROPOSED limits.
+
+    Two controls on the same files, and what each can say (PR #138 review, B4):
+      1. The app's angle replaced by the TRUE angle from the zero instant THE ANALYSER READS,
+         through the footing's EMA: gain 1.00, f within 1%. The gain, peak and decay
+         estimators are consistent. It cannot say where the shortfall comes from: the
+         analyser's zero instant is on both sides of this control.
+      2. The replay's own angle, with the analyser's zero instant moved 10 ms later: the gain
+         shortfall is gone (0.97 to 1.03), and the f error is exactly what it was. So the gain
+         shortfall is the size of a 10 ms zero-instant offset (about 0.55 deg at 55 deg/s),
+         well inside the +/-20 ms sensitivity the row itself reports; whether that offset is
+         the app's zero pose or the analyser's reading of its instant is NOT determined. The
+         f error is something else, and is not determined either.
+    No limit and no convention is changed for either."""
     tr, phone, enc = _make(tmp_path, "d", 20.0, 0.2)
     row = _run(phone, enc, 20.0)
     assert row["flags"] == "" and row["n_swings_encoder"] == 2
+    assert row["gain_matched_zero_pm20ms_span"] > 0.06                           # wider than the whole A3 band
+    assert 3 <= row["n_crossings"] < V.CLOCK_RATE_MIN_CROSSINGS == 6 and math.isnan(row["clock_rate_ppm"])
     assert 0.94 < row["gain_matched"] < 0.97 and row["pass_A3_gain"] is False
     assert 2.0 < row["f_error_pct"] < 5.0 and row["pass_A5_f"] is False
     assert abs(row["gain_gyro"] - 1.0) < 0.005                                   # the gyro itself is right
@@ -410,6 +569,17 @@ def test_what_fails_on_a_damped_swing_is_the_replays_response_not_the_estimators
     assert abs(ideal["f_error_pct"]) < 1.0 and abs(ideal["tau_error_pct"]) < 2.0
     assert ideal["pass_A5_f"] is True and ideal["pass_A5_tau"] is True and ideal["pass_A1_A5"] is True
 
+    def zero_read_ten_ms_later(samples):
+        app = real(samples)
+        app["t_zero"] = app["t_zero"] + 0.010
+        return app
+
+    monkeypatch.setattr(V, "app_angle", zero_read_ten_ms_later)
+    later = _run(phone, enc, 20.0)
+    assert 0.975 < later["gain_matched"] < 1.01 and later["pass_A3_gain"] is True
+    assert later["f_error_pct"] == pytest.approx(row["f_error_pct"], abs=0.01) and later["pass_A5_f"] is False
+    assert later["zero_pose_fall_deg"] > row["zero_pose_fall_deg"] + 0.3          # and Z* reads worse by that much
+
 
 def test_the_report_and_the_doc_say_what_the_limits_do_to_a_heavily_damped_swing(z04):
     """Defect 2: documented, and said in the summary where it applies. A note, like the
@@ -421,14 +591,25 @@ def test_the_report_and_the_doc_say_what_the_limits_do_to_a_heavily_damped_swing
     note = V.heavy_damping_note([assessed(16), assessed(V.HEAVY_DAMPING_NOTE_MAX_SWINGS), assessed(2), dict(error="x")])
     assert note.startswith("Heavily damped swings: on 2 of 3 assessed swing(s)")
     for said in ("FAIL a perfect synthetic sensor", "A3", "A5", "A7", "Z*", "inherent to the limits as PROPOSED",
-                 "not the estimators", "No limit was changed", "open supervisor decision", "it changes no verdict"):
+                 "10 ms", "zero instant", "+/-20 ms", "not determined", "No limit was changed", "open supervisor decision",
+                 "it changes no verdict"):
         assert said in note, said
-    for unsaid in ("app fault", "App fault", "the app's fault", "app_fault"):
+    # no cause is named: not the app, not its filter, not the replay (PR #138 review, B4)
+    for unsaid in ("app fault", "App fault", "the app's fault", "app_fault", "not the estimators", "replay's own response",
+                   "the app's filter", "the footing's fault"):
         assert unsaid not in note
+    assert V.HEAVY_DAMPING_NOTE_MAX_SWINGS == 5
+    assert V.heavy_damping_note([assessed(16), assessed(4)]) is not None and V.heavy_damping_note([assessed(6)]) is None
     md = V.summary_markdown(z04[1], [z04[2]])
     assert "On a heavily damped swing (a leg phantom) they fail it on A3 as well" in md
     doc = _doc()
     assert "## Heavily damped swings" in doc and "inherent to the limits as PROPOSED" in doc
+    damped = doc.split("## Heavily damped swings")[1].split("\n## ")[0]
+    assert "10 ms" in damped and "zero instant" in damped and "not determined" in damped
+    assert "not in the gain, peak or decay estimators" not in damped and "what the replay makes" not in damped
+    assert "fewer than `RINGDOWN_MIN_PEAKS`" in doc and "this many counted swings or fewer" not in doc
+    sheet = open(os.path.join(HERE, "docs", "bench", "FREE_PENDULUM_ENCODER_RUN_SHEET.md"), encoding="utf-8").read()
+    assert "heavily damped arm" in sheet and "after the arm has hung still" in sheet
     assert "`HEAVY_DAMPING_NOTE_MAX_SWINGS`" in doc and "not measurable on a swing this short" in doc
     for name in ("RELEASE_TOP_SPEED_MEDIAN_S", "RELEASE_TOP_SPEED_CAP", "PERIOD_ALIVE_FRAC", "PERIOD_MIN_HALF_CYCLES", "RINGDOWN_MIN_PEAKS",
                  "CLOCK_RATE_MIN_CROSSINGS"):
