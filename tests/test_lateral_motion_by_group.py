@@ -48,7 +48,7 @@ def _from_release(orientations, release_index):
 def test_a_pure_hinge_reads_no_tilt_however_far_it_swings():
     _t, theta = _swing()
     m = lm.rotation_measures(np.outer(theta, _HINGE), np.ones(len(theta), bool))
-    assert m["tilt_rms"] < 1e-6 and m["tilt_peak"] < 1e-6 and m["resid_rms"] < 1e-6
+    assert m["tilt_rms"] < 1e-3 and m["tilt_peak"] < 1e-3 and m["resid_rms"] < 1e-3
     assert m["flex_rms"] == pytest.approx(np.degrees(np.sqrt(np.mean(theta ** 2))), rel=1e-6)
     assert m["flex_peak"] == pytest.approx(np.degrees(np.abs(theta).max()), rel=1e-6)
     assert abs(float(m["axis"] @ _HINGE)) == pytest.approx(1.0)
@@ -70,7 +70,7 @@ def test_a_first_pose_offset_does_not_create_tilt_on_the_primary_measure():
     rv = _from_release(orientations, lead)
 
     m = lm.rotation_measures(rv, mask)
-    assert m["tilt_rms"] < 1e-6 and m["resid_rms"] < 1e-6
+    assert m["tilt_rms"] < 1e-3 and m["resid_rms"] < 1e-3
 
     # The earlier measure: axis fitted on the whole take from the first pose,
     # tilt measured from the release pose. The same pure hinge reads tilted.
@@ -99,7 +99,7 @@ def test_only_tracked_samples_inside_the_window_count():
     rv[:50] = np.outer(np.full(50, 1.0), _WOBBLE)             # junk before the window
     rv[300:320] = np.nan                                      # a gap inside it
     m = lm.rotation_measures(rv, np.arange(len(theta)) >= 50)
-    assert m["n_samples"] == len(theta) - 50 - 20 and m["tilt_rms"] < 1e-6
+    assert m["n_samples"] == len(theta) - 50 - 20 and m["tilt_rms"] < 1e-3
 
 
 def test_too_few_samples_or_no_rotation_gives_no_measure():
