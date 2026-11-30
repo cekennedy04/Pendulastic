@@ -6,6 +6,7 @@
 // cannot drift from what was on screen.
 
 import { MAS_ORDER } from './mas-store.js';
+import { trendConventionCaptions } from './score-convention.js';
 
 const LEG_COLORS = { left: '#1D4ED8', right: '#B45309', unset: '#4B5563' };
 
@@ -43,6 +44,24 @@ export function chartScale(values, { height, pad = 0.05 } = {}) {
   };
 }
 
+// The layout height of a chart with no captions: the stylesheet's `.chart`
+// height. A chart with captions is this plus the captions' wrapped height.
+export const CHART_BASE_HEIGHT = 200;
+const CAPTION_FONT = '10px system-ui, sans-serif';
+const PAD_B = 22;
+// A chart handed less height than its captions need still draws a plot.
+const MIN_PLOT_H = 24;
+
+// How tall a chart must be so its captions sit UNDER a plot of constant
+// height, rather than coming out of it. The captions name each series'
+// convention and footing, so their number grows with the history; taken from
+// a fixed-height canvas they left a three-series PT7 plot about 50 px.
+export function chartLayout(ctx, { width, captions = [], baseHeight = CHART_BASE_HEIGHT }) {
+  ctx.font = CAPTION_FONT;
+  const capH = captionHeight(ctx, captions, width - 8);
+  return { capH, plotH: baseHeight - PAD_B, height: baseHeight + capH };
+}
+
 export function drawChart(ctx, { series, width, height, kind, captions = [] }) {
   const cs = getComputedStyle(document.documentElement);
   const fg3 = cs.getPropertyValue('--fg3').trim() || '#64748B';
@@ -53,11 +72,13 @@ export function drawChart(ctx, { series, width, height, kind, captions = [] }) {
   // Reserve the caption's WRAPPED height, not one line per caption -- at
   // phone width these wrap to two lines each and a fixed guess would either
   // overlap the plot or leave a gap.
-  ctx.font = '10px system-ui, sans-serif';
+  ctx.font = CAPTION_FONT;
   const capH = captionHeight(ctx, captions, width - 8);
   const padL = 46;
-  const padB = 22;
-  const plotH = height - padB - capH;
+  const padB = PAD_B;
+  // Never zero or negative: a caller that did not size the canvas with
+  // chartLayout gets a short plot, not an inverted or empty one.
+  const plotH = Math.max(MIN_PLOT_H, height - padB - capH);
   const plotW = width - padL - 10;
 
   ctx.strokeStyle = border;
@@ -104,15 +125,31 @@ export function drawChart(ctx, { series, width, height, kind, captions = [] }) {
     ctx.strokeStyle = LEG_COLORS[s.leg] || LEG_COLORS.unset;
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = 2;
-    ctx.beginPath();
     // No segment joins points scored on different footings (crate 0.4.0
-    // moved the app onto the reference footing; owner decision Q2).
-    pts.forEach((p, i) => (i && p.seg === pts[i - 1].seg
-      ? ctx.lineTo(toX(p.x), toY(p.y)) : ctx.moveTo(toX(p.x), toY(p.y))));
-    ctx.stroke();
+    // moved the app onto the reference footing; owner decision Q2), or under
+    // different drift conventions. Each (footing, convention) run is its own
+    // line: one refused trial's live point must not also cut the analysis
+    // line passing either side of it.
+    const runs = new Map();
+    for (const p of pts) {
+      const key = JSON.stringify([p.seg ?? null, p.conv ?? null]);
+      if (!runs.has(key)) runs.set(key, []);
+      runs.get(key).push(p);
+    }
+    for (const run of runs.values()) {
+      // Scored points with no recorded footing are not joined: the record
+      // does not say they share one. (MAS points carry neither key and join.)
+      if (run[0].conv && run[0].seg == null) continue;
+      ctx.beginPath();
+      run.forEach((p, i) => (i ? ctx.lineTo(toX(p.x), toY(p.y)) : ctx.moveTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+    }
     for (const p of pts) {
       ctx.beginPath();
-      ctx.arc(toX(p.x), toY(p.y), 4, 0, Math.PI * 2);
+      // A square for the live convention, a disc for analysis (and for MAS,
+      // which has neither): the caption under the plot names both.
+      if (p.conv === 'live') ctx.rect(toX(p.x) - 4, toY(p.y) - 4, 8, 8);
+      else ctx.arc(toX(p.x), toY(p.y), 4, 0, Math.PI * 2);
       // Hollow = thin session or partly unmeasured. Visible as such, not hidden.
       if (p.hollow) ctx.stroke(); else ctx.fill();
     }
@@ -167,7 +204,13 @@ export function seriesFor(points, key) {
     leg,
     points: points
       .filter((p) => p.leg === leg)
-      .map((p) => ({ x: p.date, y: p[key], hollow: p.thin || p.anyUnmeasured, seg: p.footing ?? null })),
+      .map((p) => ({
+        x: p.date, y: p[key], hollow: p.thin || p.anyUnmeasured,
+        seg: p.footing ?? null,
+        // The drift convention, a second key beside the footing. Absent on a
+        // point that carries none, so such points still join each other.
+        ...(p.convention ? { conv: p.convention } : {}),
+      })),
   }));
 }
 
@@ -194,10 +237,13 @@ function fit(canvas, scale = 1) {
 }
 
 export function chartSpecs(history) {
+  // Which convention and footing each marker is, drawn into both charts of
+  // scored values so the exported figure says it too.
+  const conventions = trendConventionCaptions(history.points);
   return [
     ['chart-mas', masChartSeries(history), 'mas', []],
-    ['chart-a0', seriesFor(history.points, 'a0'), 'a0', []],
-    ['chart-pt7', seriesFor(history.points, 'pt7'), 'pt7', PT7_CAPTIONS],
+    ['chart-a0', seriesFor(history.points, 'a0'), 'a0', conventions],
+    ['chart-pt7', seriesFor(history.points, 'pt7'), 'pt7', [...conventions, ...PT7_CAPTIONS]],
   ];
 }
 
@@ -205,6 +251,11 @@ export function renderCharts(el, history) {
   for (const [id, series, kind, captions] of chartSpecs(history)) {
     const canvas = el(id);
     if (!canvas) continue;
+    // Sized before fitting: the box grows by the captions' height, so the
+    // plot keeps the height it has with none. Set from the constant on every
+    // render, never from the current box, or each render would grow it again.
+    const layout = chartLayout(canvas.getContext('2d'), { width: canvas.clientWidth || 320, captions });
+    canvas.style.height = `${layout.height}px`;
     const { ctx, width, height } = fit(canvas, window.devicePixelRatio || 1);
     drawChart(ctx, { series, width, height, kind, captions });
   }
@@ -217,18 +268,20 @@ export function renderCharts(el, history) {
 // or a paper. The background is painted explicitly: a canvas starts
 // transparent, and a transparent PNG dropped on a dark slide would render the
 // axis labels and the mandatory PT7 captions invisible.
-export function renderFigure(history, which, { scale = 3, width = 900, height = 420 } = {}) {
+export function renderFigure(history, which, { scale = 3, width = 900, height: baseHeight = 420 } = {}) {
+  const spec = chartSpecs(history).find(([id]) => id === `chart-${which}`);
+  if (!spec) throw new Error(`unknown figure "${which}"`);
+  const [, series, kind, captions] = spec;
+
   const canvas = document.createElement('canvas');
+  // The figure grows by its captions too, as the on-screen chart does.
+  const { height } = chartLayout(canvas.getContext('2d'), { width, captions, baseHeight });
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
-
-  const spec = chartSpecs(history).find(([id]) => id === `chart-${which}`);
-  if (!spec) throw new Error(`unknown figure "${which}"`);
-  const [, series, kind, captions] = spec;
 
   drawChart(ctx, { series, width, height, kind, captions });
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
