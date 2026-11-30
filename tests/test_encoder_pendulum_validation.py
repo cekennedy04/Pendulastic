@@ -1498,7 +1498,8 @@ def test_a_session_json_that_misdescribes_the_encoder_is_refused_not_read_as_the
 
 
 def test_the_encoder_description_check_needs_every_swing_to_agree(session):
-    """One swing alone, swings on both sides, or a swing that cannot say: left to the flags."""
+    """One swing alone, or swings on both sides: left to the flags. A swing that cannot say
+    (no measurable period) is skipped, and the others still have to be two and agree."""
     rows = [dict(r) for r in session[2]]
     V.refuse_if_encoder_misdescribed(rows, "x")                            # a clean session is not refused
     assert all(abs(r["period_ratio_encoder_to_phone"] - 1.0) < 0.01 for r in rows)
@@ -1515,9 +1516,11 @@ def test_the_encoder_description_check_needs_every_swing_to_agree(session):
     V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0),
                                       dict(rows[1], period_ratio_encoder_to_phone=float("nan"))], "x")
     V.refuse_if_encoder_misdescribed([dict(rows[0], period_ratio_encoder_to_phone=2.0), dict(error="x")] , "x")
-    # a swing that cannot say VETOES the refusal; it is not skipped
-    V.refuse_if_encoder_misdescribed(two(period_ratio_encoder_to_phone=2.0)
-                                     + [dict(rows[2], period_ratio_encoder_to_phone=float("nan"))], "x")
+    # a swing that cannot say is SKIPPED, it does not veto: two that agree are still a refusal (PR #138 review, B3:
+    # one heavily damped swing with no period used to switch the refusal off for the whole session)
+    with pytest.raises(V.ValidationError, match="sample_rate_hz"):
+        V.refuse_if_encoder_misdescribed(two(period_ratio_encoder_to_phone=2.0)
+                                         + [dict(rows[2], period_ratio_encoder_to_phone=float("nan"))], "x")
     # the bands themselves, at each edge
     assert V.ENCODER_PERIOD_RATIO_OK == (0.80, 1.25) and V.ENCODER_ANGLE_RATIO_OK == (0.40, 2.50)
     for ratio, refused in ((0.79, True), (0.81, False), (1.24, False), (1.26, True)):
