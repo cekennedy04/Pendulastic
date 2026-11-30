@@ -337,7 +337,9 @@ def test_what_the_phone_lost_is_never_called_too_short():
     If the phone has neither, the phone lost a peak the encoder counted: that is not a short
     swing, and it must never read `pass`. It is gated as on main (a1_a5_not_computable)."""
     nan = float("nan")
-    for n_enc, n_phone, lacks in ((1.0, 1.0, "A5_f;A5_tau"), (2.0, 1.0, ""), (3.0, 2.0, ""), (3.0, 1.0, "")):
+    lost_two = dict(_SHORT, n_swings_encoder=3.0, n_swings_phone=1.0, n_swings_error=-2.0)   # that fails N, and is a FAIL
+    assert V.judge_trial(lost_two)["swing_verdict"] == "FAIL" and V.judge_trial(lost_two)["not_measurable_short_swing"] == ""
+    for n_enc, n_phone, lacks in ((1.0, 1.0, "A5_f;A5_tau"), (2.0, 1.0, ""), (2.0, 2.0, ""), (3.0, 2.0, "")):
         r = dict(_SHORT, n_swings_encoder=n_enc, n_swings_phone=n_phone, n_swings_error=n_phone - n_enc)
         j = V.judge_trial(r)
         assert j["not_measurable_short_swing"] == lacks, (n_enc, n_phone)
