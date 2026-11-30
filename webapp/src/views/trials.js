@@ -8,6 +8,7 @@
 // record is the only copy until it has been exported, and the project's
 // standing rule is that code flags data quality and never drops it.
 import { isExcluded, isQuickTest } from '../session-store.js';
+import { storedConventionTag } from '../score-convention.js';
 
 // Pure. One row's display text.
 export function trialSummary(trial, index) {
@@ -24,6 +25,11 @@ export function trialSummary(trial, index) {
   const unmeasured = (trial.unmeasured || []).length;
   if (unmeasured) bits.push(`${unmeasured} unmeasured`);
   if (isQuickTest(trial)) bits.push('quick test');
+  // N and A0 above are the STORED record's, which is not always the
+  // convention the capture screen showed for the same trial. Last, so the
+  // numbers still lead the row.
+  const convention = storedConventionTag(trial);
+  if (convention) bits.push(convention);
   return { id: trial.id, label: `Trial ${index + 1}`, meta: bits.join(' · ') };
 }
 

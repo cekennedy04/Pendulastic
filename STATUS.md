@@ -450,10 +450,14 @@ scores move. "Not verified" is stated, never implied.
   `feat/webapp-workbench-restyle` are stale; do not build or deploy from them.
 - **Entry points:** `webapp/` (vanilla ES modules, wasm from `mobile-imu-core`);
   deploy with `npm run deploy` in `webapp/` (scripted Vercel upload to project `pendulastic-app`).
+- **Do not redeploy the live app until tracking validation says so** (supervisor plan
+  2026-11-18: tracking-validated app first). `main` may run ahead of the deployed build
+  `522923b0ba75`; merging to `main` is not a deploy.
 - **Gap to the reference:** closed by the reference-footing PR (workstream 3): from core
   0.4.0 the app scores on the reference footing and agrees with Python on every corpus
-  trial. Records carry `score_formula_id` and `scoring_footing`; the trends view breaks a
-  series where the footing changes. Before it merged, the app read a median 0.057 higher
+  trial. Records were meant to carry `score_formula_id` and `scoring_footing`, but live
+  trials stored before PR #133 have both null (see the live-result bullet below); records
+  stored from #133 on carry them. The trends view breaks a series where the footing changes. Before it merged, the app read a median 0.057 higher
   than the reference and disagreed on 56 of 179 on-screen verdicts. Live at 0.4.0 since
   2026-11-17.
 - **Offline (#104):** the primary
@@ -471,6 +475,41 @@ scores move. "Not verified" is stated, never implied.
   `npm run deploy` (clean origin/main only, tests, `--project pendulastic-app`, verifies the live
   BUILD_ID). Local `.vercel/` link to the wrong project deleted (owner, 2026-11-17). After a
   deploy, iPhones must close and reopen the app (cache-first service worker).
+- **Live trials dropped most of the result (found 2026-11-24; fixed by PR #133):** the
+  page-side router forwarded only `params`, `trajectory` and `ptScore` from the worker's
+  result, so on a live capture nothing else reached the screen or the stored record. Stored
+  live trials therefore fell back to the live drift convention (`drift_correction: "live"`,
+  `analysis_refusal: "not_available"`) with `scoring_footing`, `score_formula_id`,
+  `scoring_quality` and `lateral_motion` null and no `axis_fit`; the out-of-plane note and
+  the axis-fit "Check this trial:" line never showed. The three-argument call dates from the
+  PT-score commit (`f56a5fe`); every field added to the message after it was lost. The fix
+  passes the whole message through. **It changes what a new trial stores:** analysis-convention
+  parameters and score, with footing and quality fields filled. The capture screen still shows
+  the live convention, so one trial has two sets of numbers (capture screen against Trials, a
+  reopened trial, trends and export). On the corpus (Python reference, reference footing, 162
+  trials scored both ways) the PT score differs by more than 0.05 on 17 and more than 0.3 on
+  2, A0 by more than 2 deg on 71, and the verdict on 7. **Decided (owner): option A, the
+  analysis convention on every screen, is the end state and is not built yet.** It needs a
+  detrended-trajectory export from the Rust core, because the stored trajectory's peak marks
+  and neutral line are the live pass's. It is a tracked follow-up (`TODOS.md`). **Option B is
+  in as the interim (webapp only, no scorer, core or stored-number change):** every screen
+  names the convention it shows. Capture: "live (no drift correction)", with what the saved
+  record holds. Trials rows and a reopened trial: "analysis (drift-corrected)", or "live (no
+  drift correction)" when the record holds live numbers; a Trials row then adds "analysis
+  refused" and a reopened trial gives the reason. The trend charts name each series'
+  convention and footing only, not a refusal reason. Trends now key a series on leg, footing
+  and `drift_correction`, so live and analysis numbers are never one point or one line. A
+  reopened trial shows its own score header, recomputed from its stored parameters (it kept
+  the last capture's), keeps its capture-quality notes when it has no score, and no longer
+  offers the last capture's raw-log export. A test takes a real
+  worker result through `onResult` to the stored record. **Trials already stored are not
+  migrated:** they hold live numbers with a null footing, and the trend charts now label them
+  "footing not recorded", unjoined, instead of reading null as the old app footing.
+  Each carries its raw log, so they can be re-scored. Checked in a local browser with
+  synthetic motion events (two captures, Trials, both reopened, trends). **Not verified:** on
+  a real phone; that the deployed build has the fault (inferred from the same code on `main`,
+  not read from a record exported from the live app); a refused analysis pass in the browser
+  (covered by the test only).
 - **Backlog:** eviction soak test; zone recalibration (blocked: only 2
   legs with MAS ≥ 1); app bugs in `TODOS.md`.
 
