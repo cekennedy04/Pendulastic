@@ -78,6 +78,9 @@ Follow the printed order. Do not reorder.
 5. Let it ring down. If it is still swinging at **60 s**, steady it gently by hand and write
    `60s` under *Stopped by*; otherwise write `auto`.
 6. Arm still for **6 s**. Then **one sharp knuckle tap** on the arm. Wait 2 s.
+   **On a heavily damped arm (a leg phantom, at rest within a few seconds): tap lightly, and
+   only after the arm has hung still for the 6 s.** A hard tap there (a rap that jolts the
+   arm) can cost the swing: it reads `NOT ASSESSED - UNRESOLVED` or is not analysed.
 7. Stop the phone. The status must read `saved`. Stop the encoder log **last**.
 
 **Quick Test mode (`Quick Test`)**

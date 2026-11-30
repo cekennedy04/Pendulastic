@@ -161,6 +161,7 @@ jobs:
             tests/test_derive_healthy_ref.py \
             tests/test_encoder_pendulum_validation.py \
             tests/test_encoder_pendulum_independent.py \
+            tests/test_encoder_pendulum_damped.py \
             neuromech/tests
       # Two files in neuromech/tests carry the model's own contract, and both
       # are load-bearing:

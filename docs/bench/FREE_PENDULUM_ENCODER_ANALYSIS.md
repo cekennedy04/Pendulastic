@@ -266,20 +266,20 @@ side, cannot be detected by this script.
 | Quantity | Column(s) in `trials.csv` | Note |
 |---|---|---|
 | Clock offset by release, and by cross-correlation | `clock_offset_release_s`, `clock_offset_xcorr_s`, `clock_offset_diff_ms` | From angular rate only. `--align` picks which one is used (release by default). More than 20 ms apart: `clock_alignments_disagree`, not assessed. |
-| Encoder description checks | `period_ratio_encoder_to_phone`, `release_from_rest_deg` against `release_nominal_deg` | The swing's half-period on each instrument's own clock. See "A session.json that mis-describes the encoder". |
+| Encoder description checks | `period_ratio_encoder_to_phone`, `half_period_encoder_s`, `half_period_phone_s`, `period_half_cycles`, `release_from_rest_deg` against `release_nominal_deg` | The swing's half-period on each instrument's own clock, over the half-cycles in which the arm is still swinging (`PERIOD_ALIVE_FRAC`). Blank when fewer than `PERIOD_MIN_HALF_CYCLES` are left: the period is then not measurable, and a blank is not evidence of a wrong sample rate. See "A session.json that mis-describes the encoder" and "Heavily damped swings". |
 | Clock-rate ratio | `clock_rate_ppm`, `clock_rate_ppm_se` | From zero crossings over the ring-down. One swing resolves it to about 15 to 50 ppm on the synthetic trials, so A9 is judged on the session's weighted mean with 2 SE. |
-| Lag of the app's angle behind its own gyro | `lag_ms`, `ema_expected_lag_ms`, `lag_minus_expected_ms`, `lag_matched_ms`, `lag_pegged_at_ms` | See "Timing" below. |
+| Lag of the app's angle behind its own gyro | `lag_ms`, `ema_expected_lag_ms`, `ema_expected_f_from`, `lag_minus_expected_ms`, `lag_matched_ms`, `lag_pegged_at_ms` | See "Timing" below. The expected lag needs the swing's frequency: from the far-side peaks (`peaks`), or, on a swing too short to have two, from the rate's zero crossings (`rate zero crossings`). |
 | RMSE, bias, SD, 95% limits of agreement, r, gain | `rmse_*`, `bias_*`, `sd_*`, `loa_lo_*`, `loa_hi_*`, `r_*`, `gain_*` for `abs`, `clock`, `lagrm`, `matched` | Swing window. Also `rmse_first_swing_lagrm`, `rmse_ringdown_lagrm`. |
 | The three gains | `gain_gyro`, `gain_lagrm`, `gain_matched` (and `gain_abs`, `gain_clock`) | Side by side in every table. |
 | Sensitivity to the zero instant | `gain_matched_zero_pm20ms_span`, `bias_lagrm_zero_pm20ms_span` | What moving the zero instant by +/-20 ms does. |
 | Peak-by-peak amplitude error | `first_excursion_error_deg` (app-zero), `first_excursion_error_abs_deg` (from the hold), `peak_error_*`, `peaks.json` | One far-side peak per cycle. |
 | Period and frequency error | `period_error_pct`, `f_error_pct` | Same estimator on both. |
-| Decay, damping ratio, swing count | `tau_error_pct`, `zeta_error`, `zeta_error_pct`, `n_swings_phone`, `n_swings_encoder`, `n_swings_error` | Height-weighted log fit. The count is made on each source's own peak heights. It is this script's count, **not the app scorer's N**. |
+| Decay, damping ratio, swing count | `tau_error_pct`, `zeta_error`, `zeta_error_pct`, `n_swings_phone`, `n_swings_encoder`, `n_swings_error` | Height-weighted log fit. The count is made on each source's own peak heights and needs one peak; period, f and tau need `RINGDOWN_MIN_PEAKS` (2) on that source and are blank below that (`f_encoder`, `tau_encoder`, `f_phone`, `tau_phone` are each source's own). It is this script's count, **not the app scorer's N**. |
 | Pairing checks | `release_from_rest_deg`, `release_angle_minus_nominal_deg`, `peak_rate_gain`, `xcorr_quality`, `phone_tilt_release_deg`, `phone_tilt_minus_encoder_deg` | The tilt is the angle between the accelerometer's mean in the hold and at rest; blank if the arm was not seen to settle. |
 | Coverage | `settled`, `settle_after_release_s`, `swing_window_s`, `phone_record_ends_after_release_s` | |
 | The off-axis phone | `phone_radius_m`, `phone_radius_measured`, `l_eq_small_angle_m`, `tangential_accel_fraction`, `centripetal_peak_m_s2`, `tangential_peak_m_s2`, `accel_dev_from_g_max_m_s2`, `accel_gate_open_fraction` | See below. |
 | The app's zero pose | `app_zero_exact`, `zero_after_release_ms`, `zero_pose_fall_deg`, `fold_fraction` | See below. |
-| Verdicts | `pass_*`, `pass_A1_A5` (A1 to A5 only), `not_assessed_because`, `swing_verdict`, `pairing_verified`, `judged_on` | Blank = not assessed. `pass_A1_A5` is false if any one part is false, blank only if none failed and one could not be reached. `swing_verdict` is the cell the report prints (`pass`, `FAIL`, `NOT ASSESSED`, `NOT ASSESSED - UNRESOLVED (cause not determined)`, `not analysed`). **Where `pairing_verified` is False the `pass_*` columns are what the swing reads as paired and are not verdicts**; `swing_verdict` says so in words. |
+| Verdicts | `pass_*`, `pass_A1_A5` (A1 to A5 only), `not_assessed_because`, `not_measurable_short_swing`, `swing_verdict`, `pairing_verified`, `judged_on` | Blank = not assessed, or, for the parts named in `not_measurable_short_swing` (`A5_f`, `A5_tau`, `lag`), not measurable on a swing this short, which only the ENCODER can say (fewer than `RINGDOWN_MIN_PEAKS` peaks on it, and no number of its own for the part): the swing is then judged on the rest and its cell says so. Where the encoder has the number and the phone has not, the phone lost a peak the encoder counted: `a1_a5_not_computable`, not assessed, never `pass`. `pass_A1_A5` is false if any one part is false, blank only if none failed and one could not be reached. `swing_verdict` is the cell the report prints (`pass`, `FAIL`, `NOT ASSESSED`, `NOT ASSESSED - UNRESOLVED (cause not determined)`, `not analysed`). **Where `pairing_verified` is False the `pass_*` columns are what the swing reads as paired and are not verdicts**; `swing_verdict` says so in words. |
 
 `summary.md` repeats the run sheet's table (Seq, Trial ID, Condition, Release, Mode, Encoder
 file, App result, Stopped by) with the results beside each row, then a weight by release-angle
@@ -295,9 +295,9 @@ The logic, in the order the script applies it. Each step is decided in one place
 | State | When | In the table |
 |---|---|---|
 | not analysed | the row has an error instead of numbers (a file that would not read, no zero pose, unpaired) | `not analysed` |
-| NOT ASSESSED | a gating flag for what the fixture, the operator or the log did: `hold_not_still`, `release_angle_mismatch`, `release_angle_not_checked`, `not_settled`, `zero_instant_approximate`, `no_peaks`; or `a1_a5_not_computable` (nothing failed, and a part of A1 to A5 has no number) | `NOT ASSESSED` |
+| NOT ASSESSED | a gating flag for what the fixture, the operator or the log did: `hold_not_still`, `release_angle_mismatch`, `release_angle_not_checked`, `not_settled`, `zero_instant_approximate`, `no_peaks`; or `a1_a5_not_computable` (nothing failed, and a part of A1 to A5 has no number, other than the f and tau of a swing the encoder finds too short to have them) | `NOT ASSESSED` |
 | UNRESOLVED | a gating flag behind which the phone or the app itself may be the reason, and the data cannot say: `pairing_suspect`, `release_not_where_xcorr_expects`, `clock_alignments_disagree`, `phone_gap`, `phone_ends_before_settled`, `zero_not_at_release`, `lag_pegged` | `NOT ASSESSED - UNRESOLVED (cause not determined)` |
-| assessed | no gating flag | `pass` or `FAIL` on A1 to A5 |
+| assessed | no gating flag | `pass` or `FAIL` on A1 to A5; on a swing on which the encoder counts fewer than `RINGDOWN_MIN_PEAKS` swings (one), so that f and tau do not exist, `pass (A5 f, tau not measurable on a swing this short)` or the same after `FAIL` |
 
 A gated swing is reported in full (every number is in the table and in `trials.csv`) and
 every `pass_*` of it is blank, with the reason in `not_assessed_because`. **No cause is
@@ -317,7 +317,9 @@ line shows `assessed/total` and names the comparison it used ("Judged on").
 - **PASS**: every attempted swing was assessed and passes, on a pairing whose counts agreed
   and whose order was verified or stated.
 - **INCOMPLETE**: the assessed swings pass, but some swing was not assessed or not
-  analysed, or the counts did not agree (`--allow-count-mismatch`).
+  analysed, or the counts did not agree (`--allow-count-mismatch`), or (A5, A7, `L*`) a
+  part of the line is not measurable on a swing this short. Such a line says which part and
+  on how many swings; it is never a PASS, and a FAIL elsewhere on it stays a FAIL.
 
 **4. Each line is then qualified once, by the session's state:**
 
@@ -364,7 +366,7 @@ what happens to the swing. It does **not** say whose fault an UNRESOLVED swing i
 | `zero_instant_approximate` | The zero instant could not be read exactly from the replay | Not assessed |
 | `lag_pegged` | No lag within the 300 ms search fits: "not a lag". The app's processing, a wrong pair, or clocks that are not aligned: not determined | Not assessed; **UNRESOLVED**. The `L*` line counts such swings |
 | `no_peaks` | No far-side peak above the floor on the encoder | Not assessed |
-| `a1_a5_not_computable` | No other gating flag, no part of A1 to A5 failed, and at least one part has no number (`a1_a5_not_computed` names which; typically the decay, where too few peaks are left to fit, as at a damping ratio of 0.2). Raised when the swing is judged, so that it has a reason and is not counted among the assessed | Not assessed |
+| `a1_a5_not_computable` | No other gating flag, no part of A1 to A5 failed, and at least one part has no number (`a1_a5_not_computed` names which). Raised when the swing is judged, so that it has a reason and is not counted among the assessed. **Not raised** for the f and tau of A5 (or the expected lag) where the ENCODER counts fewer than `RINGDOWN_MIN_PEAKS` swings and has no number of its own for them: two far-side peaks do not exist there, the parts are listed in `not_measurable_short_swing`, and the swing is judged on A1 to A4 and the swing count. **Raised** where the encoder has two peaks (so a period and a decay) and the phone has one: the phone lost a peak, and that swing read `pass` until the review of PR #138 | Not assessed |
 | `manifest_order_unverified` | The pairing rests on an order nothing checked | Numbers printed "as paired"; no line of the session reads PASS or FAIL |
 | `radius_placeholder` | No measured phone radius in `session.json` | Judged; flag printed |
 
@@ -407,17 +409,25 @@ The report prints them in the same table, marked `PROPOSED gating threshold`
 | `ZERO_AFTER_RELEASE_MAX_S` | 0.5 s | the same, later than this after it |
 | `PROVISIONAL_SYNC_DISAGREE_S` (above) | 0.020 s | also a gate: release and cross-correlation alignments further apart than this, `clock_alignments_disagree` (not assessed, UNRESOLVED) |
 | `RELEASE_CANDIDATE_FRAC`, `RELEASE_STILL_S`, `RELEASE_TRAVEL_S` | 0.25, 0.5 s, 2 s | what counts as a release: a rise through a quarter of the top speed out of half a second of stillness, the last one with at least half the busiest candidate's travel in the next 2 s. Decides where the release, and so everything, is |
+| `RELEASE_TOP_SPEED_MEDIAN_S`, `RELEASE_TOP_SPEED_CAP` | 0.4 s, 2 | "top speed" above is the largest rate where the rate through a running median this wide is at least half its own maximum, and never more than the cap times that maximum; "travel" is of the median-filtered rate; the swing axis is taken from samples whose speed lasts that long. Motion shorter than about half the median (an end tap of a few samples) owns none of them. On a record with no tap the top speed is the raw maximum, as before. Decides whether a hard end tap moves the release |
 | `RELEASE_NEAR_TOL_S` | 1.0 s | the phone's release further than this from where cross-correlation puts the encoder's: `release_not_where_xcorr_expects` |
 | `SETTLED_RATE_RAD_S`, `SETTLED_FOR_S` | 0.05 rad/s, 2 s | settled; otherwise `not_settled` |
 | `TAIL_AFTER_SETTLE_S` | 3 s | how long after settling the record is read (the rest window, the static tilt) |
-| `MIN_SWING_COVERED_S` | 2 s | less swing than this covered by both records: the swing is not analysed |
+| `MIN_SWING_COVERED_S` | 2 s | less swing than this covered by both records: the swing is not analysed, **unless** the encoder saw the arm settle sooner, both records cover all of it, and the phone's own gyro is quiet there too (the bound is then the swing's own length; the message gives both). "Quiet" for the phone: its rate along the swing axis, less its mean over the last second of the hold, stays under `SETTLED_RATE_RAD_S` times the upper `PAIRING_PEAK_RATE_RATIO` (0.0625 rad/s) for `SETTLED_FOR_S` from where the encoder settles. An encoder that goes quiet while the phone still swings (a frozen log) is not a settled swing, and is not analysed |
+| `PERIOD_ALIVE_FRAC`, `PERIOD_MIN_HALF_CYCLES` | 0.05, 2 | the half-period behind `ENCODER_PERIOD_RATIO_OK` is the median spacing of the rate's zero crossings over the half-cycles whose peak speed is at least this fraction of the first swing's; with fewer than this many such half-cycles the period is not measurable (blank), which is not a refusal |
+| `RINGDOWN_MIN_PEAKS` | 2 | far-side peaks a source needs for a period, f and tau. Where the encoder counts fewer than `RINGDOWN_MIN_PEAKS` swings and has no f or tau of its own, they are "not measurable on a swing this short" (the swing is judged on the rest). Where the encoder has them and the phone has not: `a1_a5_not_computable`, not assessed |
+| `CLOCK_RATE_MIN_CROSSINGS` | 6 | zero crossings of the rate a swing needs for a clock-rate ratio (A9\*). The value is the one the code always used; it has a name now |
 | `LAG_SEARCH_S` | 0.30 s | a fitted lag on this bound: `lag_pegged` (not assessed, UNRESOLVED); also the tail of the phone record that is not compared |
 | `CAPPED_SWING_WINDOW_S` | 50 s | how much of a `60s` row is read |
 | `PHONE_GAP_MAX_FACTOR` | 5 | a gyro interval over this many median intervals: `phone_gap` |
 | `PEAK_FLOOR_FRAC`, `PEAK_FLOOR_DEG` | 0.05, 1 deg | the floor a peak must clear to be scored and counted (A4, A5): `no_peaks` |
 | `ENCODER_MAX_PLAUSIBLE_DEG_S`, `ENCODER_JUMP_MIN_DEG`, `ENCODER_MAX_JUMP_FRACTION` | 2000 deg/s, 2 deg, 0.1% | an encoder log with more than this share of samples stepping faster than an arm can is refused as not a position (wrong `n_channels`, rate, units or byte order) |
-| `ENCODER_PERIOD_RATIO_OK` | 0.80 to 1.25 | the encoder's swing period over the phone's, on every analysed swing of a session, outside this on one side: the session is refused (`encoder.sample_rate_hz` is wrong) |
-| `ENCODER_ANGLE_RATIO_OK` | 0.40 to 2.50 | the encoder's release angle over the rig log's, likewise: the session is refused (`encoder.position_units`, `counts_per_rev` or the channel is wrong) |
+| `ENCODER_PERIOD_RATIO_OK` | 0.80 to 1.25 | the encoder's swing period over the phone's, on every analysed swing of a session, outside this on one side: the session is refused (`encoder.sample_rate_hz` is wrong). A swing whose period is not measurable is skipped (it used to veto the refusal); at least two swings must have one |
+| `ENCODER_ANGLE_RATIO_OK` | 0.40 to 2.50 | the encoder's release angle over the rig log's, likewise (a swing with no release angle in the log is skipped): the session is refused (`encoder.position_units`, `counts_per_rev` or the channel is wrong) |
+
+Not a gate, and not a limit: `HEAVY_DAMPING_NOTE_MAX_SWINGS` (5, PROPOSED) is the number of
+counted encoder swings at or under which an assessed swing is called heavily damped for the
+report's note (see "Heavily damped swings"). It changes no verdict.
 
 **The A3 decision.** The footing's EMA takes about 6% off a 0.8 Hz swing. Judged against
 the unsmoothed encoder (`gain_lagrm`), a perfect sensor reads 0.92 to 0.94 and fails, and an
@@ -439,7 +449,123 @@ the fourth review (24 of 24) the overall verdict was FAIL (A5, A7, Z*): A5 on th
 count at 20 deg, A7 because it requires A1 to A5 in every cell, `Z*` as above. The report
 says so under its constants table. No limit was changed in response; it is an open
 supervisor decision. (A test shows the pipeline can print an overall PASS end to end with
-two limits loosened for that test only, `RELAXED_FOR_THE_PASS_PATH_TEST_ONLY`.)
+two limits loosened for that test only, `RELAXED_FOR_THE_PASS_PATH_TEST_ONLY`.) On a
+heavily damped swing the same limits fail a perfect synthetic sensor on A3 as well, and
+further on A5 and `Z*`: next section.
+
+## Heavily damped swings
+
+The leg phantom is heavily damped: a damping ratio of 0.15 to 0.5 against the weighted
+pendulum's 0.03, one to four swings instead of sixteen. Four things in the analysis assumed
+a long ring-down and were corrected (seventh round). None of them is a limit, and no limit
+was changed. All figures here are synthetic, perfect sensor, the iPhone model (60 Hz), three
+weight conditions by 20/40/60 deg (9 swings per damping ratio, one seed each).
+
+**What was wrong, and what the code does now.**
+
+1. *The period check measured noise.* The half-period behind the `sample_rate_hz` refusal
+   was the median zero-crossing spacing over a fixed 6 s. After a damped swing has died
+   that is the spacing of noise: a correct session at a damping ratio of 0.3 was REFUSED
+   as a wrong sample rate. It is now measured over the half-cycles in which the arm is
+   still swinging (`PERIOD_ALIVE_FRAC`), and is blank when fewer than
+   `PERIOD_MIN_HALF_CYCLES` are left. A blank does not feed the refusal, and does not
+   prevent it either: a swing with no period is skipped, and the session is refused if at
+   least two swings have one and all of those are outside the band on one side.
+2. *Coverage was a fixed 2 s.* A swing that settles in 1.8 s read "only 1.8 s of swing is
+   covered". The bound is now the smaller of `MIN_SWING_COVERED_S` and how long the swing
+   lasts, when the encoder saw it settle and the phone's own gyro is quiet there too (see
+   `MIN_SWING_COVERED_S`). A phone record cut short is still refused, and so is an encoder
+   that goes quiet 1.2 or 1.6 s after the release while the phone is still swinging.
+3. *A short swing read NOT ASSESSED.* With fewer than `RINGDOWN_MIN_PEAKS` far-side peaks
+   there is no period, f or tau, and the swing was set aside whole
+   (`a1_a5_not_computable`). Now: N is counted from one peak. Where the **encoder** has
+   fewer than `RINGDOWN_MIN_PEAKS` peaks, f, tau and the expected lag are reported as "not
+   measurable on a swing this short"; the swing is judged on A1 to A4 and N; and the A5, A7
+   and `L*` lines read INCOMPLETE with that reason, never PASS, unless something else on them
+   fails. Where the encoder has two peaks and the phone one, nothing is too short: the
+   phone lost a peak, and the swing is not assessed (`a1_a5_not_computable`), as before.
+   `A9*` says "clock rate not measurable" when no swing has the `CLOCK_RATE_MIN_CROSSINGS`
+   it needs.
+4. *A hard end tap owned the record's maximum.* The release search took its candidates as
+   a fraction of the maximum rate, and the swing axis from the fastest samples. Both now
+   use the sustained rate (`RELEASE_TOP_SPEED_MEDIAN_S`, `RELEASE_TOP_SPEED_CAP`).
+
+**Before and after** (overall verdict; swings of 9; half-period ratio, encoder over phone):
+
+| Damping ratio | Before: session | Before: swings | Before: period ratio | After: session | After: swings | After: period ratio |
+|---|---|---|---|---|---|---|
+| 0.03 | FAIL (A5, A7, Z\*) | 9 judged | 1.000 | FAIL (A5, A7, Z\*) | 9 judged | 1.000 |
+| 0.1 | FAIL (A5, A7, Z\*) | 9 judged | 0.999 to 1.001 | FAIL (A5, A7, Z\*) | 9 judged | 0.999 to 1.001 |
+| 0.15 | FAIL (A3, A5, A7, Z\*) | 9 judged | 0.997 to 1.003 | FAIL (A3, A5, A7, Z\*) | 9 judged | 0.997 to 1.003 |
+| 0.2 | FAIL (A3, A5, A7, Z\*) | 6 judged, 3 NOT ASSESSED | 0.943 to 1.006 | FAIL (A3, A5, A7, Z\*) | 9 judged | 0.998 to 1.001 |
+| 0.3 | **REFUSED**, exit 2 (`sample_rate_hz` is wrong) | 3 judged, 6 NOT ASSESSED | 0.152 to 0.723 | FAIL (A3, A5, A7, Z\*) | 9 judged | 0.992 to 1.004 |
+| 0.4 | INCOMPLETE (every line) | 0 judged, 9 "not covered" | none | FAIL (A3, A7, Z\*), A5 INCOMPLETE | 9 judged | 0.997 to 1.017 |
+| 0.5 | INCOMPLETE (every line) | 0 judged, 6 "not covered", 3 no zero pose | none | FAIL (Z\*), the rest INCOMPLETE | 6 judged, 3 no zero pose | not measurable |
+
+The 0.03 and 0.1 sessions, and the repo's own clean synthetic session, give the same
+`trials.csv` before and after in every column that existed before, character for character
+(a test pins the clean one).
+
+**What remains, and is inherent to the limits as PROPOSED.** After the corrections a
+correct heavily damped session with a perfect sensor still FAILs. The numbers below are
+right; it is the limits that such a swing does not meet. No limit was changed, and no
+estimator was changed to make them pass. Which of these moves is an open supervisor
+decision.
+
+| Line | What a perfect sensor reads | From where |
+|---|---|---|
+| A3 (gain, EMA-matched, 0.97 to 1.03) | 0.961 to 0.968 at a damping ratio of 0.15; 0.954 to 0.960 at 0.2; 0.937 to 0.944 at 0.3; 0.921 to 0.927 at 0.4 | 20 deg releases only; 40 and 60 deg read 0.977 and up and pass |
+| A5, f (2%) | up to +2.5% at 0.1; +2.1 to +2.9% at 0.15; up to +3.2% at 0.2; +3.0 to +5.7% at 0.3 | 20 deg from 0.1; 40 and 60 deg from 0.2 to 0.3. Not measurable from 0.4 |
+| A5, tau and N | within the limits wherever measurable | |
+| A7 | fails with any cell that fails A1 to A5 | follows A3 and A5 |
+| `Z*` (1 deg) | 3.5 to 6 deg at 20 deg (0.5 to 2.9 at 0.03) | a damped arm leaves the hold more slowly, so it has fallen further when it reaches the app's 1 rad/s |
+| `A9*` clock rate | not measurable | from 0.15: no swing has 6 zero crossings |
+| no zero pose | the 20 deg swings at 0.5 | the arm never reaches the app's 1 rad/s; "not analysed", the open owner decision above |
+
+**What is known about the cause, and what is not.** Two controls, on the same files:
+
+1. The app's angle replaced by the *true* angle from the zero instant this script reads,
+   passed through the footing's EMA, and sent through the same code (damping ratio 0.03 to
+   0.3): the gain reads 0.999 to 1.007, f within 0.4% and tau within 0.3%. The estimators
+   are consistent with themselves. This control cannot say where the shortfall comes from,
+   because the zero instant this script reads is on both sides of it.
+2. The replay's own angle, with the zero instant read later. A shift of 6 to 11 ms removes
+   the gain shortfall at every damping tried, 0.03 included:
+
+   | Damping ratio, release | Phone rate | Gain as read | Zero read +10 ms later | f error, both | `Z*` as read, +10 ms |
+   |---|---|---|---|---|---|
+   | 0.03, 20 deg | 60 Hz | 0.987 | 0.992 | +0.32% | 2.90, 3.43 deg |
+   | 0.2, 20 deg | 60 Hz | 0.963 | 0.992 | +3.81% | 3.79, 4.35 deg |
+   | 0.3, 40 deg | 60 Hz | 0.987 | 0.997 | +5.57% | 1.18, 1.68 deg |
+   | 0.4, 20 deg | 60 Hz | 0.926 | 0.981 | not measurable | 6.02, 6.59 deg |
+   | 0.2, 20 deg | 100 Hz | 0.962 | 0.991 | +2.63% | 3.80, 4.36 deg |
+   | 0.4, 20 deg | 100 Hz | 0.938 | 0.996 | not measurable | 6.18, 6.76 deg |
+
+So the A3 shortfall on a damped swing is the size of a zero instant read roughly 10 ms
+early: the arm is moving at about 55 deg/s when the app zeroes, so 10 ms is 0.55 deg, a
+few percent of a swing that small and brief. It is inside the sensitivity each row already
+reports (`gain_matched_zero_pm20ms_span`: 0.02 at a damping ratio of 0.03, 0.11 at 0.2 and
+0.21 at 0.4 for a 20 deg release, wider than the whole A3 band). **The cause is not
+determined.** It may be the app's zero pose, or this script's reading of its instant: the
+script takes the zero instant as the time of the last gyro sample before the capturing
+one, and the replay's zero pose is the orientation integrated up to that sample (each
+sample's rate applied over the interval that ends at it). The best shift is 9 to 11 ms on
+a 60 Hz phone and 6 to 9 ms on a 100 Hz one: it does not scale as half a sample (8.3 and
+5 ms) or as a whole one (16.7 and 10 ms), so it is not shown to be a sampling convention.
+**Nothing was changed for it**: reading the zero later would raise every matched gain (the
+clean 20 deg swing from 0.987 to about 0.992) and every `Z*` by 0.3 to 0.6 deg, and would
+move lightly damped results that are otherwise bit-identical. It is an open question for
+the bench (see "Not verified").
+
+The f error (A5) is **not** removed by that shift: it is the same to 0.01%. The first
+control shows it is not the peak estimator on a true angle. What in the replay's angle on
+a two-cycle swing makes its peak spacing 3 to 6% short is not determined either. No claim
+is made here about the app's smoothing or its filter.
+
+**What the report says.** When an assessed swing has `HEAVY_DAMPING_NOTE_MAX_SWINGS` (5)
+counted encoder swings or fewer, the summary and stdout carry a note ("Heavily damped
+swings: ...") saying the above briefly, naming no cause. It is a note, like the encoder-scale
+note: it changes no verdict and blames nobody.
 
 ## Things to know when reading it
 
@@ -585,21 +711,39 @@ Also open, and the owner's:
 - **The limits.** On a perfect synthetic sensor the PROPOSED limits currently give
   FAIL (A5, A7, Z*) in every clean synthetic session tried in the fourth review (24 of 24).
   No limit was changed. Whether the limits move, or the estimators behind A5 and `Z*` do,
-  is an open supervisor decision.
+  is an open supervisor decision. On a heavily damped swing A3 joins them (see "Heavily
+  damped swings").
 
 ## Known limitations
 
-Each of these is what the code does today. None was changed in the sixth round; they are
-written down so that nobody finds them at the bench.
+Each of these is what the code does today; they are written down so that nobody finds
+them at the bench. Four that stood here after the sixth round were corrected in the seventh
+(the sample-rate refusal of a damped session, the fixed 2 s of coverage, the short swing
+read NOT ASSESSED, the hard end tap): see "Heavily damped swings".
 
-- **A heavily damped swing can be refused as a wrong sample rate.** The session-wide check
-  on `encoder.sample_rate_hz` compares each instrument's half-period over the first 6 s
-  after the release (`_half_period`). Once a heavily damped swing has died, that is the
-  spacing of zero crossings of noise. A **correct** session at a damping ratio of about 0.3
-  is REFUSED with "`encoder.sample_rate_hz` is wrong", which is a wrong diagnosis. It does
-  not happen at the damping of the weight sessions (0.03 and thereabouts). **It must be
-  fixed before any leg-phantom session** (measure the period over the swing window only,
-  and decline when too few cycles are left).
+- **The PROPOSED limits fail a correct heavily damped session.** A3 at 20 deg from a
+  damping ratio of 0.15, A5 (f) from 0.1 to 0.3, A7 with them, `Z*` more than before. See
+  "Heavily damped swings": inherent to the limits as PROPOSED, reported in a note, not
+  changed.
+- **A session in which fewer than two swings have a period cannot be refused for a wrong
+  sample rate.** A swing with no measurable period is skipped by the refusal (it used to
+  switch it off for the whole session; corrected in the review of PR #138). At a damping
+  ratio of 0.5 and above no swing has one, so a wrong `encoder.sample_rate_hz` in a session
+  of such swings alone is not refused; it arrives as flags and FAILs on the swings instead.
+  Include two lightly damped swings in a leg-phantom session.
+- **The shorter coverage bound trusts a quiet phone.** A swing that ends inside 2 s is
+  analysed only if the phone's gyro is quiet where the encoder settles (0.0625 rad/s over
+  2 s, less its hold level). A phone with a restless gyro, or one that moves in its clamp
+  after the swing, fails that, and a correct heavily damped swing is then "not analysed"
+  ("the encoder is quiet from there; the phone's gyro is not"). An encoder that freezes
+  once the arm is nearly at rest (the phone already under that rate) is still taken as
+  settled.
+- **A swing that never reaches 1 rad/s has no zero pose.** At a damping ratio of 0.5 a
+  20 deg release is "not analysed" (exit 1). That is the app's threshold, replayed; see the
+  open owner decision under "Deferred until bench data".
+- **`A9*` cannot judge the clock rate on short swings.** From a damping ratio of about 0.15
+  no swing has the 6 zero crossings; the line says so and is judged on the 20 ms half only,
+  which cannot fail (below).
 - **A7 can FAIL on the width of its confidence interval alone.** The slope of RMSE on added
   mass is judged with its 95% interval. With swings set aside (4 assessed instead of 6) the
   interval widens past the limit with the same slope, and A7 reads FAIL although nothing
@@ -618,22 +762,27 @@ written down so that nobody finds them at the bench.
   several the overall verdict is INCOMPLETE (if no line would fail), and with every swing
   UNRESOLVED it is UNRESOLVED. In both, nothing is passed or failed, and the overall line
   says "pairing unverified".
-- **A very hard end tap still breaks the release search.** The swing axis survives a
-  knuckle tap (99th percentile), but `release_onset` takes its candidates as a fraction of
-  the record's maximum rate. A tap above about 12 rad/s for 3 samples on a 20 deg swing
-  leaves the true release under that fraction and the swing is not analysed ("only 1.7 s
-  of swing is covered by both recordings"). Tap lightly, or after the arm has hung still.
+- **A hard end tap along the swing axis, on a heavily damped swing.** A tap is ignored by
+  the release search and the axis whatever its size on a lightly damped swing (48 of 48
+  synthetic taps of 8 to 30 rad/s, 1 to 5 samples, on or off the axis, at a damping ratio of
+  0.03 give the untapped verdict). At a damping ratio of 0.3, 13 of 48 change the result,
+  all of them on the axis and of 12 rad/s or more: 11 read `pairing_suspect` (UNRESOLVED),
+  and 2 (30 rad/s for 3 or 5 samples on a 20 deg swing) are not analysed ("only 1.8 s of
+  swing is covered by both recordings (the swing lasts 2.3 s)"). None reads as a FAIL the
+  untapped swing did not have. Before the correction 66 of the 96 taps differed from the
+  untapped result and 63 were not analysed. Tap lightly, or after the arm has hung still.
 - **A phone-only blip just after the release starts is an unflagged FAIL.** A blip 70 to
   100 ms after the start of the release (the phone moving in its clamp as the arm goes) is
   after the zero pose and inside the swing: nothing gates it, and the swing reads a plain
   FAIL that the clamp caused.
 - **`a1_a5_not_computable` is NOT ASSESSED, not UNRESOLVED.** Such a swing makes its lines
   and the overall verdict INCOMPLETE. It is not in the list of flags behind which the
-  phone may be at fault, although a phone fault could be why the number is missing.
-- **A correct session at a damping ratio of 0.2 fails A3.** The gain against the
-  EMA-matched encoder is about 0.954 there, under the PROPOSED limit, with nothing wrong.
-  Like the sample-rate refusal above, this concerns leg-phantom damping, not the weight
-  sessions.
+  phone may be at fault, although a phone fault could be why the number is missing. A phone
+  that loses a peak the encoder counted (two peaks on the encoder, one on the phone) is
+  this case: not assessed, INCOMPLETE, never `pass` and never, by that alone, a FAIL.
+- **A3's matched gain carries a small offset from the stretch before the app's zero.** About
+  0.01 on a short swing. Left as it is, so that lightly damped results did not move. (This
+  is separate from the 10 ms zero-instant question under "Heavily damped swings".)
 - **One swing removed everywhere is undetectable.** If the same swing is missing from the
   rig log, the manifest and the encoder folder, every count agrees and every remaining
   pair is right. Nothing in the data shows that a swing was dropped; only the run sheet's
@@ -641,6 +790,17 @@ written down so that nobody finds them at the bench.
 
 ## Not verified
 
+- Heavily damped swings: synthetic only, viscous damping only (a leg phantom's damping need
+  not be viscous), one seed per damping ratio in the table, the iPhone model (60 Hz) only
+  for the table (a 100 Hz phone on six swings for the zero-instant table).
+- Why the matched gain reads as if the zero pose were taken about 10 ms after the instant
+  this script reads for it, and why f reads 3 to 6% high on a two-cycle swing: neither
+  cause is determined. Whether the shipped app does the same has not been looked at. A
+  bench swing with the encoder would settle the first: the encoder's angle at the app's
+  zero pose against the angle the app's trace implies.
+- The phone-quiet rule for a swing that ends inside 2 s was tried on a frozen encoder log
+  (1.2 and 1.6 s after the release, damping ratio 0.3 to 0.5) and on a perfect phone; not
+  on a phone with a real gyro bias drift or a loose clamp.
 - The early bound of the zero window (0: no zero before the phone's release estimate) rests
   on 208 clean synthetic swings; no real release has been measured against it.
 - No real pendulum data. All recovery figures are from synthetic trials: the repo's
