@@ -1,6 +1,7 @@
 import { trendEligible } from '../session-store.js';
 import { MAS_ORDER, isPending } from '../mas-store.js';
 import { renderCharts } from '../trend-charts.js';
+import { conventionOf } from '../score-convention.js';
 
 // A participant's history over time. This is the app's first cross-session
 // read: every other trial query in the app is scoped to one session.
@@ -19,14 +20,17 @@ export function median(values) {
   return xs.length % 2 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
 }
 
-// The replay footing a trial was scored on. A record without the field
-// predates crate 0.4.0 and was scored on the old app footing.
-export const LEGACY_FOOTING = 'app-20hz-ema0.3';
+// The replay footing a trial was scored on, or null when the record does not
+// say. null is NOT read as the old app footing: until the live-result fix
+// (PR #133) the app dropped the footing on every live trial, including ones
+// scored on the reference footing, so a missing value says nothing about
+// which footing it was. Such trials are their own series, labelled "footing
+// not recorded" (score-convention.js).
 export function footingOf(trial) {
-  return (trial && trial.scoring_footing) || LEGACY_FOOTING;
+  return (trial && trial.scoring_footing) || null;
 }
 
-// One point per (session, leg, footing). `scoreOf(trial) -> number | null` is injected
+// One point per (session, leg, footing, drift convention). `scoreOf(trial) -> number | null` is injected
 // so this module never reaches for the wasm, and the whole join stays testable
 // with plain objects.
 //
@@ -50,19 +54,24 @@ export function sessionSeries(sessions, trialsBySession, { scoreOf }) {
     // Grouped by footing too: a trial scored on the old app footing and one
     // scored on the reference footing (crate 0.4.0) are not one measurement,
     // so they never share a median (owner decision Q2: break the series).
+    // Grouped by drift convention as well: a trial whose analysis pass was
+    // refused stores LIVE numbers under the same footing as its neighbours'
+    // analysis numbers, and the two are not one measurement either.
     for (const t of trials) {
       const leg = t.side || 'unset';
       const footing = footingOf(t);
-      const key = JSON.stringify([leg, footing]);
-      if (!byLeg.has(key)) byLeg.set(key, { leg, footing, group: [] });
+      const convention = conventionOf(t);
+      const key = JSON.stringify([leg, footing, convention]);
+      if (!byLeg.has(key)) byLeg.set(key, { leg, footing, convention, group: [] });
       byLeg.get(key).group.push(t);
     }
-    for (const { leg, footing, group } of byLeg.values()) {
+    for (const { leg, footing, convention, group } of byLeg.values()) {
       out.push({
         sessionId: session.id,
         date: session.timestamp,
         leg,
         footing,
+        convention,
         a0: median(group.map((t) => t.params && t.params.a0_deg)),
         pt7: median(group.map((t) => scoreOf(t))),
         n: group.length,
