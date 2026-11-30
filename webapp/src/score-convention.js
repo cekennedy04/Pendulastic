@@ -49,9 +49,11 @@ export function captureConventionNote({ analysisStored, refusal = null, scoringQ
   if (analysisStored) {
     return `${shown} Saved record: ${analysisLabel(scoringQuality)}, so its numbers can differ.`;
   }
-  const why = refusal == null || refusal === 'not_available'
-    ? 'this build has no analysis pass'
-    : `the analysis pass was refused (${refusalWords(refusal)})`;
+  // 'not_available' is the worker's own code for a wasm without the analysis
+  // exports. No code at all is not a reason, so none is claimed.
+  let why = 'the analysis numbers are not available';
+  if (refusal === 'not_available') why = 'this build has no analysis pass';
+  else if (refusal != null) why = `the analysis pass was refused (${refusalWords(refusal)})`;
   return `${shown} Saved record: the same live numbers; ${why}.`;
 }
 
@@ -60,12 +62,16 @@ export function captureConventionNote({ analysisStored, refusal = null, scoringQ
 export function storedConventionNote(trial) {
   if (!trial || trial.params == null) return null;
   if (conventionOf(trial) === 'analysis') {
-    // The stored trajectory is the live pass's, so its marks are too.
-    return `Stored record: ${analysisLabel(trial.scoring_quality)}. Waveform marks and neutral line: live.`;
+    // The stored trajectory is the live pass's: its marks, its neutral line
+    // and the angles on its axis are too.
+    return `Stored record: ${analysisLabel(trial.scoring_quality)}. Waveform marks, neutral line and angle scale: live.`;
   }
   const refusal = trial.analysis_refusal;
   if (refusal == null) return `Stored record: ${LIVE_LABEL}.`;
-  if (refusal === 'not_available') return `Stored record: ${LIVE_LABEL}; no analysis pass was available.`;
+  // 'not_available' is also what every live trial stored before PR #133
+  // carries, when an analysis pass ran and its numbers were dropped on the
+  // way to the record. So it says what the record lacks, not why.
+  if (refusal === 'not_available') return `Stored record: ${LIVE_LABEL}; analysis numbers not stored.`;
   return `Stored record: ${LIVE_LABEL}; the analysis pass was refused (${refusalWords(refusal)}).`;
 }
 
@@ -102,6 +108,15 @@ export function trendConventionCaptions(points) {
     }
   }
   const lines = [...seen.values()];
-  if (lines.length > 1) lines.push('Lines join only points with the same convention and footing.');
+  // Points with no recorded footing may not share one, so the chart does not
+  // join them (trend-charts.js) and the caption does not say it does.
+  const unrecorded = (points || []).some((p) => !p.footing);
+  if (lines.length > 1) {
+    lines.push(unrecorded
+      ? 'Lines join only points with the same convention and footing; "footing not recorded" points are not joined.'
+      : 'Lines join only points with the same convention and footing.');
+  } else if (unrecorded) {
+    lines.push('"footing not recorded" points are not joined: their footing may differ.');
+  }
   return lines;
 }

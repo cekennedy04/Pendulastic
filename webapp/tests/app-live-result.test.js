@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PARAM_FIELDS } from '../src/session-store.js';
+import { installPage } from './app-page-harness.mjs';
 
 const wasmDir = new URL('../src/wasm/', import.meta.url);
 if (!existsSync(new URL('mobile_imu_core_bg.wasm', wasmDir))) {
@@ -20,148 +21,8 @@ if (!existsSync(new URL('mobile_imu_core_bg.wasm', wasmDir))) {
 const wasmSource = readFileSync(new URL('mobile_imu_core_bg.wasm', wasmDir));
 const { createWorkerHandler } = await import('../src/worker.js');
 
-// ---- a stand-in page ---------------------------------------------------------
-
-function context2d(node) {
-  const own = {
-    measureText: (s) => ({ width: String(s).length * 5 }),
-    fillText: (s) => { node.drawnText.push(String(s)); },
-    clearRect: () => { node.drawnText.length = 0; },
-  };
-  return new Proxy(own, {
-    get: (t, k) => (k in t ? t[k] : () => {}),
-    set: (t, k, v) => { t[k] = v; return true; },
-  });
-}
-
-function makeEl(tag = 'div', id = null) {
-  const listeners = {};
-  let text = '';
-  const node = {
-    tagName: tag.toUpperCase(), id, hidden: false, innerHTML: '', className: '', value: '',
-    disabled: false, open: false, style: {}, dataset: {}, children: [], drawnText: [],
-    clientWidth: 320, clientHeight: 200, width: 0, height: 0,
-    classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
-    addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
-    removeEventListener() {},
-    // Resolves when every listener's own promise has (an async click handler
-    // is awaited to its end).
-    fire(type, event = {}) {
-      return Promise.all((listeners[type] || []).map((fn) => fn({ target: node, ...event })));
-    },
-    append(...kids) { node.children.push(...kids); },
-    remove() {},
-    setAttribute() {},
-    getAttribute: () => null,
-    querySelectorAll: () => [],
-    querySelector: () => null,
-    closest: () => null,
-    focus() {},
-    getBoundingClientRect: () => ({ width: 320, height: 200, left: 0, top: 0 }),
-    getContext: () => context2d(node),
-  };
-  Object.defineProperty(node, 'textContent', {
-    get: () => text,
-    set: (v) => { text = String(v); node.children.length = 0; },
-  });
-  return node;
-}
-
-// Every element index.html gives an id, hidden exactly where the markup says.
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const byId = new Map();
-for (const m of html.matchAll(/<([a-z0-9]+)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)) {
-  const node = makeEl(m[1], m[3]);
-  node.hidden = /\shidden\b/.test(`${m[2]} ${m[4]}`);
-  byId.set(m[3], node);
-}
-const el = (id) => byId.get(id) ?? null;
-const docListeners = {};
-
-function define(name, value) {
-  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-}
-define('document', {
-  getElementById: el,
-  createElement: (tag) => makeEl(tag),
-  querySelectorAll: () => [],
-  addEventListener(type, fn) { (docListeners[type] ??= []).push(fn); },
-  documentElement: makeEl('html'),
-});
-define('window', {
-  matchMedia: () => ({ matches: false, addEventListener() {} }),
-  navigator: { userAgent: 'node-test', standalone: false },
-  addEventListener() {},
-  removeEventListener() {},
-  scrollTo() {},
-  devicePixelRatio: 1,
-});
-define('navigator', { userAgent: 'node-test' });
-define('location', { search: '' });
-define('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
-define('getComputedStyle', () => ({ getPropertyValue: () => '' }));
-define('DeviceMotionEvent', class {});
-// capture.js's flush interval must never keep a failed run alive.
-const realSetInterval = globalThis.setInterval;
-globalThis.setInterval = (...args) => { const t = realSetInterval(...args); t.unref?.(); return t; };
-
-// ---- an in-memory IndexedDB (only what db.js asks of one) -------------------
-
-const dbStores = new Map();
-function makeStore(keyPath) {
-  const rows = new Map();
-  const indexes = new Map();
-  const request = (compute, tx) => {
-    const req = {};
-    queueMicrotask(() => {
-      req.result = compute();
-      req.onsuccess?.({ target: req });
-      tx?.oncomplete?.();
-    });
-    return req;
-  };
-  const all = () => [...rows.values()].map((r) => structuredClone(r));
-  return {
-    rows,
-    bind: (tx) => ({
-      createIndex(name, kp) { indexes.set(name, kp); },
-      // structuredClone, as a real put does: a record that cannot be cloned
-      // must fail here too.
-      put(record) { rows.set(record[keyPath], structuredClone(record)); return request(() => undefined, tx); },
-      get: (key) => request(() => (rows.has(key) ? structuredClone(rows.get(key)) : undefined), tx),
-      getAll: () => request(all, tx),
-      index: (name) => ({
-        getAll: (key) => request(() => all().filter((r) => key === undefined || r[indexes.get(name)] === key), tx),
-      }),
-    }),
-  };
-}
-const fakeDb = {
-  objectStoreNames: { contains: (n) => dbStores.has(n) },
-  createObjectStore(name, { keyPath }) {
-    dbStores.set(name, makeStore(keyPath));
-    return dbStores.get(name).bind(null);
-  },
-  transaction(name) {
-    const tx = {};
-    tx.objectStore = (n) => dbStores.get(n ?? name).bind(tx);
-    return tx;
-  },
-};
-define('indexedDB', {
-  open() {
-    const req = {};
-    queueMicrotask(() => {
-      req.onupgradeneeded?.({
-        oldVersion: 0,
-        target: { result: fakeDb, transaction: { objectStore: (n) => dbStores.get(n).bind(null) } },
-      });
-      req.onsuccess?.({ target: { result: fakeDb } });
-    });
-    return req;
-  },
-});
-const storedTrials = () => [...dbStores.get('trials').rows.values()].sort((a, b) => a.timestamp - b.timestamp);
+// The stand-in page (elements, canvas text recorder, in-memory IndexedDB).
+const { el, nav, until, openTrial, dbStores, storedTrials, define } = installPage();
 
 // ---- a Worker stand-in running the real handler on the real wasm -------------
 
@@ -229,16 +90,6 @@ define('Worker', FakeWorker);
 
 // ---- driving the page -------------------------------------------------------
 
-async function until(cond, what) {
-  for (let i = 0; i < 400; i++) {
-    if (cond()) return;
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-function nav(view) {
-  for (const fn of docListeners.click || []) fn({ target: { closest: () => ({ dataset: { nav: view } }) } });
-}
 async function capture(trial) {
   const before = storedTrials().length;
   nextTrial = trial;
@@ -246,14 +97,6 @@ async function capture(trial) {
   await el('stop').fire('click');
   await until(() => storedTrials().length === before + 1, 'the trial to be stored');
   return { result: results.at(-1), record: storedTrials().at(-1) };
-}
-async function openTrial(index) {
-  nav('trials');
-  await until(() => el('trial-list').children.length > index, 'the Trials list');
-  const rows = el('trial-list').children.map((wrap) => wrap.children[0]);
-  const text = rows.map((row) => row.children[0].children.map((c) => c.textContent));
-  await rows[index].fire('click');
-  return text;
 }
 const picked = (params) => Object.fromEntries(PARAM_FIELDS.map((k) => [k, params[k]]));
 
@@ -331,7 +174,7 @@ test('the Trials list names each row\'s convention', async () => {
 
 test('a reopened trial shows its own score header, not the last capture\'s', async () => {
   await openTrial(0);
-  await until(() => el('pt-score-label').textContent === 'Stored record', 'the stored trial to render');
+  assert.equal(el('pt-score-label').textContent, 'Stored record (score recomputed)');
   // The last capture on screen was the second trial. The header must now be
   // the FIRST trial's stored (analysis) score.
   assert.equal(el('pt-score').hidden, false);
@@ -340,7 +183,7 @@ test('a reopened trial shows its own score header, not the last capture\'s', asy
   assert.equal(el('convention-note').hidden, false);
   assert.equal(
     el('convention-note').textContent,
-    'Stored record: analysis (drift-corrected). Waveform marks and neutral line: live.',
+    'Stored record: analysis (drift-corrected). Waveform marks, neutral line and angle scale: live.',
   );
 
   await openTrial(1);
@@ -352,6 +195,45 @@ test('a reopened trial shows its own score header, not the last capture\'s', asy
   );
 });
 
+// The export button exports the LAST CAPTURE's raw log (the live worker's).
+// Left up over a reopened trial it would hand over another trial's log.
+test('a reopened trial does not offer the last capture\'s raw-log export', async () => {
+  // The last capture is still the newest thing recorded; its controls were up.
+  await openTrial(0);
+  assert.equal(el('export-actions').hidden, true, 'the last capture\'s export controls stayed up over an older trial');
+});
+
+// The capture-quality notes and the metric list sit inside the score panel.
+// A stored trial the scorer cannot score (a non-finite parameter) has no
+// composite, and hiding the panel for that took its "Check this trial" line
+// and its out-of-plane note with it.
+test('a reopened trial with no composite score keeps its capture-quality notes', async () => {
+  const base = storedTrials()[0];
+  const broken = { ...base, id: 'no-score', timestamp: base.timestamp - 500,
+    params: { ...base.params, f: null },
+    lateral_motion: { lateral_fraction: 0.18, lateral_peak_deg_s: 40 },
+    axis_fit: { ...(base.axis_fit || {}), flags: ['motion_after_swing_settled'] } };
+  dbStores.get('trials').rows.set(broken.id, broken);
+  await openTrial(0); // sorted by time: the broken copy is first
+  assert.equal(el('pt-score').hidden, false, 'the panel holding the notes was hidden');
+  assert.equal(el('pt-score-value').textContent, 'not scorable');
+  assert.equal(el('pt-score-label').textContent, 'Stored record (score recomputed)');
+  assert.equal(el('axis-fit-note').hidden, false);
+  assert.match(el('axis-fit-note').textContent, /^Check this trial: /);
+  assert.equal(el('lateral-note').hidden, false);
+  assert.match(el('lateral-note').textContent, /18% of the swing/);
+  assert.equal(el('metric-list').hidden, false, 'the metric list is still shown');
+  // No stale breakdown or zone from the last scored trial.
+  assert.equal(el('pt-score-breakdown').innerHTML, '');
+  assert.equal(el('pt-score-zone').hidden, true);
+  dbStores.get('trials').rows.delete(broken.id);
+
+  // And a scored trial opened after it gets its header back.
+  await openTrial(0);
+  assert.equal(el('pt-score-value').textContent, first.result.ptScoreDetrended.score.toFixed(4));
+  assert.equal(el('pt-score-zone').hidden, false);
+});
+
 test('a new capture after a reopened trial is labelled live again', { timeout: 30000 }, async () => {
   nextTrial = { samples: swing({ peak: 3.0, decay: 0.85, bias: 0.01 }), refuse: null };
   await el('start').fire('click');
@@ -359,6 +241,7 @@ test('a new capture after a reopened trial is labelled live again', { timeout: 3
   await el('stop').fire('click');
   await until(() => storedTrials().length === 3, 'the third trial to be stored');
   assert.equal(el('pt-score-label').textContent, 'Real-time estimate');
+  assert.equal(el('export-actions').hidden, false, 'a capture offers its own raw-log export');
   assert.match(el('convention-note').textContent, /^Shown here: live \(no drift correction\)\./);
 });
 
@@ -377,7 +260,7 @@ test('trends draw live and analysis as separate, named series', async () => {
     assert.ok(drawn.includes(`● analysis (drift-corrected) · footing ${footing}`), `${id}: ${drawn}`);
     assert.ok(drawn.includes(`■ live (no drift correction) · footing ${footing}`), `${id}: ${drawn}`);
     assert.ok(drawn.includes('■ live (no drift correction) · footing not recorded'), `${id}: ${drawn}`);
-    assert.ok(drawn.includes('Lines join only points with the same convention and footing.'), `${id}: ${drawn}`);
+    assert.ok(drawn.includes('Lines join only points with the same convention and footing; "footing not recorded" points are not joined.'), `${id}: ${drawn}`);
     assert.ok(!/app-20hz/.test(drawn), 'a null footing was named as the old app footing');
   }
 });
@@ -400,4 +283,65 @@ test('a live point between two analysis points is a square and does not cut thei
   assert.equal(count('lineTo'), 2 + 1);
   assert.equal(count('rect'), 1, 'the live point is drawn as a square');
   assert.equal(count('arc'), 2, 'the analysis points are drawn as discs');
+});
+
+test('points with no recorded footing are drawn but never joined', async () => {
+  const { drawChart } = await import('../src/trend-charts.js');
+  const calls = [];
+  const ctx = new Proxy({ measureText: (s) => ({ width: String(s).length * 5 }) }, {
+    get: (t, k) => (k in t ? t[k] : () => { calls.push(k); }),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  drawChart(ctx, { width: 320, height: 200, kind: 'a0', captions: [], series: [{ leg: 'left', points: [
+    { x: 1, y: 60, seg: null, conv: 'live' },
+    { x: 2, y: 61, seg: null, conv: 'live' },
+  ] }] });
+  const count = (name) => calls.filter((k) => k === name).length;
+  assert.equal(count('lineTo'), 2, 'only the two axis segments: the footing may differ between these points');
+  assert.equal(count('rect'), 2);
+});
+
+// The captions used to come out of a fixed 200 px canvas, so three series
+// left the PT7 plot about 50 px and more could take it to nothing.
+test('the trend canvases grow by their captions, so the plot keeps its height', async () => {
+  const { chartLayout, CHART_BASE_HEIGHT } = await import('../src/trend-charts.js');
+  nav('home');
+  nav('trends');
+  await until(() => el('chart-a0').drawnText.some((s) => /analysis/.test(s)), 'the trend charts');
+  const ctx = el('chart-a0').getContext('2d');
+  for (const id of ['chart-a0', 'chart-pt7']) {
+    const canvas = el(id);
+    assert.ok(canvas.clientHeight > CHART_BASE_HEIGHT, `${id} did not grow: ${canvas.clientHeight}`);
+  }
+  assert.ok(el('chart-pt7').clientHeight > el('chart-a0').clientHeight, 'PT7 carries two more captions');
+  assert.equal(el('chart-mas').clientHeight, CHART_BASE_HEIGHT, 'no captions, no growth');
+  // Rendering again must not grow it again.
+  const before = el('chart-pt7').clientHeight;
+  nav('home');
+  nav('trends');
+  await until(() => el('chart-a0').drawnText.some((s) => /analysis/.test(s)), 'the trend charts again');
+  assert.equal(el('chart-pt7').clientHeight, before);
+
+  // The layout itself: the plot is the same height whatever the captions.
+  const none = chartLayout(ctx, { width: 320, captions: [] });
+  const many = chartLayout(ctx, { width: 320, captions: Array.from({ length: 12 }, (_, i) => `caption ${i} `.repeat(8)) });
+  assert.equal(none.height, CHART_BASE_HEIGHT);
+  assert.equal(many.plotH, none.plotH);
+  assert.equal(many.height, CHART_BASE_HEIGHT + many.capH);
+});
+
+test('a chart handed too little height still has a positive plot', async () => {
+  const { drawChart } = await import('../src/trend-charts.js');
+  const ys = [];
+  const ctx = new Proxy({ measureText: (s) => ({ width: String(s).length * 5 }),
+    arc: (x, y) => { ys.push(y); }, moveTo() {}, lineTo() {} }, {
+    get: (t, k) => (k in t ? t[k] : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  drawChart(ctx, { width: 320, height: 60, kind: 'a0',
+    captions: Array.from({ length: 10 }, (_, i) => `caption ${i}`),
+    series: [{ leg: 'left', points: [{ x: 1, y: 10 }, { x: 2, y: 20 }] }] });
+  assert.equal(ys.length, 2);
+  assert.ok(ys.every((y) => Number.isFinite(y) && y >= 0), `points off the canvas: ${ys}`);
+  assert.ok(ys[0] > ys[1], 'the larger value is still drawn higher');
 });

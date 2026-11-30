@@ -350,7 +350,11 @@ export const ZONE_UNCALIBRATED_NOTE = 'zones not yet calibrated';
 // is a different convention (score-convention.js), so it is not called a
 // real-time estimate.
 export const LIVE_SCORE_LABEL = 'Real-time estimate';
-export const STORED_SCORE_LABEL = 'Stored record';
+export const STORED_SCORE_LABEL = 'Stored record (score recomputed)';
+
+// How long a tapped stored trial waits for the wasm before it is shown
+// without a score. The load is a fetch, and a fetch can stall.
+export const WASM_WAIT_MS = 4000;
 
 // Plain-English names for the scored parameters, for the unmeasured notice.
 // The raw keys are what the breakdown table shows; this is what a clinician
@@ -1854,7 +1858,9 @@ if (typeof document !== 'undefined') {
   async function renderParamSelect() {
     const panel = el('param-select');
     if (!panel) return;
-    if (!wasmApi) await ensureWasm();
+    // Hidden while the wasm loads: if the load stalls, the panel must not sit
+    // there showing the previous trial's rows.
+    if (!wasmApi) { panel.hidden = true; await ensureWasm(); }
     const reply = ptScoreForSelection(paramSelectParams, paramSelection);
     if (!reply) {
       // An older wasm build, or a trial without the full parameter set. Hide
@@ -2018,14 +2024,24 @@ if (typeof document !== 'undefined') {
       // reopened trial used to leave the score header untouched, so it kept
       // whatever the last capture had put there -- another trial's score, in
       // another convention -- above this trial's parameters.
-      if (!wasmApi) await ensureWasm();
+      // The wait is bounded: ensureWasm already turns a FAILED load into "no
+      // wasm", but a stalled one never settles, and the trial must still open.
+      if (!wasmApi) {
+        await Promise.race([ensureWasm(), new Promise((r) => setTimeout(r, WASM_WAIT_MS))]);
+      }
       const stored = ptScoreForStoredTrial(t);
       lastTrajectory = t.trajectory;
       renderResult(t.params);
-      // Hides the whole panel when there is no score to show (an unscored
-      // recording, or the wasm did not load): no header beats a stale one.
-      renderPtScore(stored);
+      // No composite (a non-finite stored parameter, an unscored recording, or
+      // no wasm) keeps the panel up and says so in the header: the notes and
+      // the metric list below live inside it.
+      if (stored && typeof stored.score === 'number') renderPtScore(stored);
+      else renderNoPtScore(!wasmApi && t.params ? 'score not available' : 'not scorable');
       el('pt-score-label').textContent = STORED_SCORE_LABEL;
+      // The export controls export the LAST CAPTURE's raw log (exportSession),
+      // not this trial's. This trial's log leaves the device with the session
+      // export.
+      hideExportControls();
       renderConvention(storedConventionNote(t));
       renderLateral(t.lateral_motion);
       renderAxisFit(t.axis_fit);
@@ -2139,6 +2155,10 @@ if (typeof document !== 'undefined') {
     wrap.hidden = false;
     el('pt-score-value').textContent = ptScore.score.toFixed(4);
     const zoneEl = el('pt-score-zone');
+    // renderNoPtScore hides these two.
+    zoneEl.hidden = false;
+    const breakdownLabel = el('pt-score-breakdown-label');
+    if (breakdownLabel) breakdownLabel.hidden = false;
     const zone = typeof ptScore.zone === 'string' ? ptScore.zone : 'unknown';
     const badge = zoneDisplay(zone);
     zoneEl.textContent = badge.text;
@@ -2173,6 +2193,28 @@ if (typeof document !== 'undefined') {
     if (noticeEl) {
       noticeEl.hidden = notice === null;
       noticeEl.textContent = notice ? notice.text : '';
+    }
+  }
+
+  // The score panel with no composite to show, for a reopened stored trial.
+  // The panel stays up because the out-of-plane note, the "Check this trial"
+  // line and the metric list are inside it; everything that belonged to a
+  // score (zone, breakdown, the two notices) is cleared, so nothing from the
+  // last scored trial is left under this one.
+  function renderNoPtScore(text) {
+    el('pt-score').hidden = false;
+    el('pt-score-value').textContent = text;
+    const zoneEl = el('pt-score-zone');
+    zoneEl.hidden = true;
+    zoneEl.textContent = '';
+    const zoneNote = el('pt-score-zone-note');
+    if (zoneNote) { zoneNote.hidden = true; zoneNote.textContent = ''; }
+    el('pt-score-breakdown').innerHTML = '';
+    const breakdownLabel = el('pt-score-breakdown-label');
+    if (breakdownLabel) breakdownLabel.hidden = true;
+    for (const id of ['pt-score-excursion', 'pt-score-unmeasured']) {
+      const node = el(id);
+      if (node) { node.hidden = true; node.textContent = ''; }
     }
   }
 
