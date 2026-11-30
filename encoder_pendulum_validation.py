@@ -172,11 +172,15 @@ HOLD_STILL_MAX_RAD_S = 0.10      # rms rate over the last second of the hold, ab
 # Where the app's zero pose may be, relative to the PHONE's release estimate (release_onset
 # on the phone's gyro), for the swing to be assessed. NOT symmetric. The app zeroes on the
 # last sample before the gyro reaches 1 rad/s, which on a delivered release is AFTER the
-# release (26 to 119 ms on 72 clean synthetic swings, never before). A zero BEFORE the
-# release was taken on something else (the phone alone moving in its clamp, 0.1 to 0.5 s
-# early, is enough): the arm has not fallen at all, so Z* reads a perfect 0.00 deg and the
-# comparisons are referred to a pose that is not the one the release left from.
-ZERO_BEFORE_RELEASE_MAX_S = 0.040   # one 60 Hz phone sample (17 ms) plus the 20 ms sync tolerance
+# release (never earlier than 15 ms after it on 208 clean synthetic swings at 50, 60 and
+# 100 Hz). A zero BEFORE the release was taken on something else (the phone alone moving in
+# its clamp, 0.02 to 0.5 s early, is enough): the arm has not fallen at all, so Z* reads a
+# perfect 0.00 deg and the comparisons are referred to a pose that is not the one the
+# release left from. There is NO tolerance before the release: both instants are on the
+# phone's own clock, so the sync tolerance does not enter, and 40 ms of it (tried) still
+# judged a zero taken on a blip 20 to 30 ms early. A phone logging below about 50 Hz can
+# have a clean swing gated by this (at 30 Hz the zero was seen up to 4 ms early).
+ZERO_BEFORE_RELEASE_MAX_S = 0.0
 ZERO_AFTER_RELEASE_MAX_S = 0.5
 ZERO_SENSITIVITY_S = 0.020       # the zero instant is moved by +/- this to show what depends on it
 PAIRING_MIN_XCORR = 0.80         # a floor only: a wrong swing of the same shape scores above 0.9
