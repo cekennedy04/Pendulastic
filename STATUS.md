@@ -18,9 +18,9 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 
 ## Next
 
-1. **Redeploy the live app from `main`** (owner approved 2026-11-30), so bench sessions
-   run the code being validated. Until then the live build is 0.4.0 and lacks #126, #130,
-   #132 and #133.
+1. **The live app was redeployed from `main` on 2026-11-30** (owner approved), build
+   `71d103620fd7` at `bf8eb16`, so bench sessions run the code being validated. iPhones
+   must close and reopen the app to pick it up.
 2. **Owner: supply the bench details for the first encoder session** (list under "Open
    decisions"). The analysis refuses or flags a session without them.
 3. **Supervisor: confirm or change the acceptance limits** before session S1. As proposed
@@ -28,7 +28,7 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 4. **Run pilot P0, then S1**, on the free pendulum
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
-5. **After that redeploy, no further redeploy** without the owner's separate yes.
+5. **No further redeploy** without the owner's separate yes.
 
 ## Quality bar (owner, 2026-11-11)
 
@@ -55,7 +55,7 @@ Validation:
   clock. Keep, gate harder or remove; the shipped core has the same rule.
 - **How a swing where the app takes no zero pose counts** in the encoder analysis. Today
   it is "not analysed" and counted on its own line.
-- **Any further redeploy of the live app** after the one approved 2026-11-30.
+- **Any further redeploy of the live app** after the one on 2026-11-30.
 - **PR #128** (scorer period fallback): on hold since 2026-11-19, now conflicting with
   `main`. See "Open PRs".
 - **Dropped OptiTrack frames distort the optical PT score**
@@ -236,13 +236,14 @@ Older, still open:
 
 ### 2.5 Gait with two IMUs — LATER, NOT STARTED
 
-## 3. Live app — LIVE, NOT VALIDATED, REDEPLOY FROM MAIN APPROVED 2026-11-30
+## 3. Live app — LIVE AT MAIN (2026-11-30), NOT VALIDATED
 
-- **Deployed build:** `522923b0ba75`, algorithm `0.4.0+777e57ce0933` (read from the live
-  site 2026-11-30). `main` is at core 0.5.0. Merging to `main` is not a deploy.
-- **What the live build lacks:** everything merged after 2026-11-17, including the
-  early-catch release fix (#126), the whole-swing flexion axis (#130, #132) and the
-  live-result fix (#133).
+- **Deployed build:** `71d103620fd7`, algorithm `0.5.0+bf8eb16d2747.817e163e251a`, deployed from `main` at `bf8eb16`
+  on 2026-11-30 with `npm run deploy`; the script verified the live site serves that build.
+  The previous build was `522923b0ba75` (0.4.0). Merging to `main` is not a deploy.
+- **New in the live build since 0.4.0:** the early-catch release fix (#126), the
+  whole-swing flexion axis (#130, #132) and the live-result fix with convention labels
+  (#133). None of it has been checked on a real phone.
 - **Live-result fix (#133, merged 2026-11-30):** the page forwarded only `params`,
   `trajectory` and `ptScore` from the worker's result, so a live trial stored the live
   drift convention with footing, formula id, quality and `lateral_motion` null. The fix
