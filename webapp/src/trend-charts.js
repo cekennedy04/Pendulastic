@@ -6,6 +6,7 @@
 // cannot drift from what was on screen.
 
 import { MAS_ORDER } from './mas-store.js';
+import { trendConventionCaptions } from './score-convention.js';
 
 const LEG_COLORS = { left: '#1D4ED8', right: '#B45309', unset: '#4B5563' };
 
@@ -104,15 +105,28 @@ export function drawChart(ctx, { series, width, height, kind, captions = [] }) {
     ctx.strokeStyle = LEG_COLORS[s.leg] || LEG_COLORS.unset;
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = 2;
-    ctx.beginPath();
     // No segment joins points scored on different footings (crate 0.4.0
-    // moved the app onto the reference footing; owner decision Q2).
-    pts.forEach((p, i) => (i && p.seg === pts[i - 1].seg
-      ? ctx.lineTo(toX(p.x), toY(p.y)) : ctx.moveTo(toX(p.x), toY(p.y))));
-    ctx.stroke();
+    // moved the app onto the reference footing; owner decision Q2), or under
+    // different drift conventions. Each (footing, convention) run is its own
+    // line: one refused trial's live point must not also cut the analysis
+    // line passing either side of it.
+    const runs = new Map();
+    for (const p of pts) {
+      const key = JSON.stringify([p.seg ?? null, p.conv ?? null]);
+      if (!runs.has(key)) runs.set(key, []);
+      runs.get(key).push(p);
+    }
+    for (const run of runs.values()) {
+      ctx.beginPath();
+      run.forEach((p, i) => (i ? ctx.lineTo(toX(p.x), toY(p.y)) : ctx.moveTo(toX(p.x), toY(p.y))));
+      ctx.stroke();
+    }
     for (const p of pts) {
       ctx.beginPath();
-      ctx.arc(toX(p.x), toY(p.y), 4, 0, Math.PI * 2);
+      // A square for the live convention, a disc for analysis (and for MAS,
+      // which has neither): the caption under the plot names both.
+      if (p.conv === 'live') ctx.rect(toX(p.x) - 4, toY(p.y) - 4, 8, 8);
+      else ctx.arc(toX(p.x), toY(p.y), 4, 0, Math.PI * 2);
       // Hollow = thin session or partly unmeasured. Visible as such, not hidden.
       if (p.hollow) ctx.stroke(); else ctx.fill();
     }
@@ -167,7 +181,13 @@ export function seriesFor(points, key) {
     leg,
     points: points
       .filter((p) => p.leg === leg)
-      .map((p) => ({ x: p.date, y: p[key], hollow: p.thin || p.anyUnmeasured, seg: p.footing ?? null })),
+      .map((p) => ({
+        x: p.date, y: p[key], hollow: p.thin || p.anyUnmeasured,
+        seg: p.footing ?? null,
+        // The drift convention, a second key beside the footing. Absent on a
+        // point that carries none, so such points still join each other.
+        ...(p.convention ? { conv: p.convention } : {}),
+      })),
   }));
 }
 
@@ -194,10 +214,13 @@ function fit(canvas, scale = 1) {
 }
 
 export function chartSpecs(history) {
+  // Which convention and footing each marker is, drawn into both charts of
+  // scored values so the exported figure says it too.
+  const conventions = trendConventionCaptions(history.points);
   return [
     ['chart-mas', masChartSeries(history), 'mas', []],
-    ['chart-a0', seriesFor(history.points, 'a0'), 'a0', []],
-    ['chart-pt7', seriesFor(history.points, 'pt7'), 'pt7', PT7_CAPTIONS],
+    ['chart-a0', seriesFor(history.points, 'a0'), 'a0', conventions],
+    ['chart-pt7', seriesFor(history.points, 'pt7'), 'pt7', [...conventions, ...PT7_CAPTIONS]],
   ];
 }
 

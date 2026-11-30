@@ -126,8 +126,10 @@ export function makeTrialRecord({
     // The composite's formula (pt_score::SCORE_FORMULA_ID) and the replay
     // footing (replay::SCORING_FOOTING) of the wasm that scored this trial.
     // null on a record from a wasm before crate 0.4.0, which scored on the
-    // old app footing (50 ms ticks, EMA 0.3, no flex projection); the trends
-    // view reads null as that footing and breaks the series where it changes.
+    // old app footing (50 ms ticks, EMA 0.3, no flex projection) -- and on
+    // every live trial stored before PR #133, whatever footing scored it,
+    // because the page dropped the field. The trends view therefore reads
+    // null as "footing not recorded", its own series, and assumes neither.
     score_formula_id: scoreFormulaId,
     scoring_footing: scoringFooting,
     capture_quality: captureQuality,
