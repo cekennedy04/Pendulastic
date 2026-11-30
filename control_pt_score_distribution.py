@@ -18,7 +18,7 @@ Every trial of every participant is scored from up to five curves:
                  (imu_optitrack_validation.optical_curves), as recorded.
   shank_filled   the same, dropped frames linearly interpolated (the
                  "v1b_gaps_filled" idea of pt_disagreement_diag.py, over the
-                 whole take).
+                 whole take), with no limit on the length of a gap.
   loader         the knee angle from pendulastic_pt_score.load_optitrack: the
                  curve derive_healthy_ref.py derived HEALTHY_REF from.
 
@@ -31,6 +31,11 @@ interpretable baseline control trials on the `loader` curve. This module
 rebuilds that set with derive_healthy_ref's own rules, marks which trials are
 in it, and re-scores every control trial against a reference derived WITHOUT
 that trial's participant (leave one person out).
+
+Gap length. The shank curve is also scored with only the gaps up to
+GAP_LIMITS_S seconds filled, and each of those curves against a reference
+whose data-derived entries are medians on that same curve (G9), because the
+shipped HEALTHY_REF was derived on a curve with its gaps left in.
 
 Per-trial output is local only (--per-trial-csv); the repository is public.
 The report gets aggregates and numeric participant IDs, nothing else.
@@ -64,18 +69,43 @@ CURVE_LABELS = {
 #: HEALTHY_REF entries that are medians of the control cohort and are summed
 #: into the score. R2n and N are literature anchors and do not move.
 DATA_DERIVED_SCORED = ("phi_max_ratio", "f", "area_ratio")
+#: Longest gap (seconds between the valid samples either side) that is filled,
+#: for the curves between "as recorded" and "every gap filled".
+GAP_LIMITS_S = (0.1, 0.25, 0.5)
 BEGIN, END = "<!-- BEGIN GENERATED TABLES -->", "<!-- END GENERATED TABLES -->"
 
 
 # ── pure statistics (tested without participant data) ────────────────────────
 
-def fill_gaps(t: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """y with its non-finite samples linearly interpolated over t."""
+def gap_curve(limit_s: float) -> str:
+    """The row prefix of the shank curve with gaps up to `limit_s` filled."""
+    return f"shank_fill_{limit_s:g}s"
+
+
+def gap_lengths(t: np.ndarray, y: np.ndarray) -> list:
+    """Length in seconds of every interior run of non-finite samples, measured
+    between the valid samples either side of it."""
+    t = np.asarray(t, float)
+    idx = np.flatnonzero(np.isfinite(np.asarray(y, float)))
+    return [float(t[b] - t[a]) for a, b in zip(idx[:-1], idx[1:]) if b - a > 1]
+
+
+def fill_gaps(t: np.ndarray, y: np.ndarray, max_gap_s: Optional[float] = None) -> np.ndarray:
+    """y with its non-finite samples linearly interpolated over t. With
+    `max_gap_s`, only gaps no longer than that (seconds between the valid
+    samples either side) are filled; longer gaps, and missing samples before
+    the first or after the last valid one, stay missing."""
     t, y = np.asarray(t, float), np.asarray(y, float)
     ok = np.isfinite(y)
     if ok.all() or not ok.any():
         return y.copy()
-    return np.interp(t, t[ok], y[ok])
+    if max_gap_s is None:
+        return np.interp(t, t[ok], y[ok])
+    out, idx = y.copy(), np.flatnonzero(ok)
+    for a, b in zip(idx[:-1], idx[1:]):
+        if b - a > 1 and t[b] - t[a] <= max_gap_s + 1e-9:
+            out[a + 1:b] = np.interp(t[a + 1:b], [t[a], t[b]], [y[a], y[b]])
+    return out
 
 
 def distribution(values: Iterable[float], lines: Iterable[float]) -> dict:
@@ -291,6 +321,9 @@ def evaluate(row: dict) -> dict:
             row["optical_flags"] = "|".join(opt["flags"])
             _put(row, "shank", score_angle(opt["t"], 180.0 - flex))
             _put(row, "shank_filled", score_angle(opt["t"], 180.0 - fill_gaps(opt["t"], flex)))
+            row["optical_longest_gap_s"] = max(gap_lengths(opt["t"], flex), default=0.0)
+            for lim in GAP_LIMITS_S:
+                _put(row, gap_curve(lim), score_angle(opt["t"], 180.0 - fill_gaps(opt["t"], flex, lim)))
         except Exception as exc:                        # noqa: BLE001
             for curve in ("shank", "shank_filled"):
                 row[f"{curve}_status"] = f"error: curve {type(exc).__name__}"
@@ -335,6 +368,29 @@ def mark_reference_set(rows: list, shipped: dict, shipped_pids: Optional[set] = 
                 if ref is not None and r.get(f"{curve}_status") == "scored":
                     r[f"{curve}_{field}"] = float(pt.compute_pt_score(r[f"{curve}_params"], ref))
     return ref_trials
+
+
+def mark_matched_reference(rows: list, shipped: dict, curves: Iterable[str]) -> dict:
+    """For each curve, re-score every control row against `shipped` with its
+    data-derived entries replaced by the medians of the derivation-set trials
+    (in_healthy_ref) AS SCORED ON THAT SAME CURVE, into <curve>_pt_matched.
+    Returns {curve: reference}; a curve with no such trial is left out."""
+    import pendulastic_pt_score as pt
+
+    refs = {}
+    for curve in curves:
+        own = [r[f"{curve}_params"] for r in rows
+               if r.get("in_healthy_ref") and r.get(f"{curve}_status") == "scored"]
+        if not own:
+            continue
+        ref = dict(shipped)
+        for key in DATA_DERIVED_SCORED:
+            ref[key] = float(np.median([p[key] for p in own]))
+        refs[curve] = ref
+        for r in rows:
+            if r["group"] == "control" and r.get(f"{curve}_status") == "scored":
+                r[f"{curve}_pt_matched"] = float(pt.compute_pt_score(r[f"{curve}_params"], ref))
+    return refs
 
 
 # ── the report ───────────────────────────────────────────────────────────────
@@ -521,17 +577,43 @@ def build_tables(rows: list, notes: dict, zone_lines: tuple, meta: dict) -> str:
         who = len({r["pid"] for r in ctl if r.get(f"{curve}_status") == "scored"})
         L.append(f"| {CURVE_LABELS[curve]} | {who} | {_share(dt, SUPERVISOR_LINE)} | {_share(dl, SUPERVISOR_LINE)} | "
                  f"{claim_verdict(dt['n'], dt['n_under'][SUPERVISOR_LINE], dl['n'], dl['n_under'][SUPERVISOR_LINE])} |")
+
+    longest = [r["optical_longest_gap_s"] for r in ctl if r.get("optical_longest_gap_s") is not None]
+    L += ["", f"### G9. Controls, optical shank: under {SUPERVISOR_LINE:g} by the longest gap that is filled", "",
+          "A gap is a run of dropped frames; its length is the time between the valid samples either side. "
+          "\"Matched reference\" replaces the data-derived `HEALTHY_REF` entries with the medians of the "
+          "derivation-set trials scored on the same curve (same gap limit); the shipped reference was "
+          "derived on a curve with its gaps left in. Longest gap in any control take: "
+          + (f"{max(longest):.2f} s." if longest else "n/a."), "",
+          "| longest gap filled | scored trials | trials under, shipped reference | legs with median under, "
+          "shipped reference | trials under, matched reference | legs with median under, matched reference |",
+          "|---|---|---|---|---|---|"]
+    for label, curve in ([("none (as recorded)", "shank")]
+                         + [(f"{lim:g} s", gap_curve(lim)) for lim in GAP_LIMITS_S]
+                         + [("no limit", "shank_filled")]):
+        cells = [label, str(status_counts(ctl, curve).get("scored", 0))]
+        for field in ("pt", "pt_matched"):
+            trials = [r.get(f"{curve}_{field}") for r in ctl if r.get(f"{curve}_status") == "scored"]
+            cells += [_share(distribution(trials, [SUPERVISOR_LINE]), SUPERVISOR_LINE),
+                      _share(distribution(leg_medians(ctl, curve, field), [SUPERVISOR_LINE]), SUPERVISOR_LINE)]
+        L.append("| " + " | ".join(cells) + " |")
     L += ["", END]
     return "\n".join(L)
 
 
 def write_report(path: str, block: str) -> None:
     """Replace the generated block of the report, keeping the prose around
-    it; a report that does not exist yet is created holding only the block."""
+    it; a report that does not exist yet is created holding only the block,
+    and one with no marker at all gets the block appended. A report with one
+    marker but not the other, or with them out of order, is refused and left
+    untouched: appending there would leave two copies of the tables."""
     text = ""
     if os.path.exists(path):
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
+    if (BEGIN in text) != (END in text) or text.find(END) < text.find(BEGIN):
+        raise ValueError(f"{os.path.basename(path)}: expected one '{BEGIN}' followed by one '{END}'; "
+                         "nothing written")
     if BEGIN in text and END in text:
         text = text[:text.index(BEGIN)] + block + text[text.index(END) + len(END):]
     else:
@@ -541,7 +623,7 @@ def write_report(path: str, block: str) -> None:
 
 
 def write_per_trial(path: str, rows: list) -> None:
-    skip = {"phone", "optitrack_path"} | {f"{c}_params" for c in CURVES}
+    skip = {"phone", "optitrack_path"} | {k for r in rows for k in r if k.endswith("_params")}
     fields = sorted({k for r in rows for k in r} - skip)
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
@@ -586,6 +668,8 @@ def main(argv=None) -> int:
         "rederived": {k: float(np.median([t[k] for t in ref_trials])) if ref_trials else float("nan")
                       for k in DATA_DERIVED_SCORED},
     }
+    mark_matched_reference(rows, pt.HEALTHY_REF,
+                           ["shank", *map(gap_curve, GAP_LIMITS_S), "shank_filled"])
     if a.per_trial_csv:
         write_per_trial(a.per_trial_csv, rows)
     write_report(a.report, build_tables(rows, notes, (pt.PT_HEALTHY_MAX, pt.PT_BORDERLINE_MAX), meta))
