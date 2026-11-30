@@ -18,8 +18,9 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 
 ## Next
 
-1. **Owner: merge or return PR #138** (encoder analysis for heavily damped swings). The
-   leg-phantom sessions need it. Review fixes are pushed at `59f5a87`; CI passes.
+1. **Redeploy the live app from `main`** (owner approved 2026-11-30), so bench sessions
+   run the code being validated. Until then the live build is 0.4.0 and lacks #126, #130,
+   #132 and #133.
 2. **Owner: supply the bench details for the first encoder session** (list under "Open
    decisions"). The analysis refuses or flags a session without them.
 3. **Supervisor: confirm or change the acceptance limits** before session S1. As proposed
@@ -27,8 +28,7 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 4. **Run pilot P0, then S1**, on the free pendulum
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
-5. **Do not redeploy the live app** until tracking validation says so. A redeploy needs
-   the owner's separate yes.
+5. **After that redeploy, no further redeploy** without the owner's separate yes.
 
 ## Quality bar (owner, 2026-11-11)
 
@@ -55,7 +55,7 @@ Validation:
   clock. Keep, gate harder or remove; the shipped core has the same rule.
 - **How a swing where the app takes no zero pose counts** in the encoder analysis. Today
   it is "not analysed" and counted on its own line.
-- **Any redeploy of the live app.**
+- **Any further redeploy of the live app** after the one approved 2026-11-30.
 - **PR #128** (scorer period fallback): on hold since 2026-11-19, now conflicting with
   `main`. See "Open PRs".
 - **Dropped OptiTrack frames distort the optical PT score**
@@ -140,13 +140,13 @@ Older, still open:
   `tests/test_encoder_pendulum_independent.py` run in the python job.
 - **Not known as of 2026-11-18, not re-checked:** whether the fixture is built.
 
-### 1b. Leg phantom — WAITS ON #138
+### 1b. Leg phantom — ANALYSIS READY, NO BENCH DATA
 
 - Plan section 5: a leg phantom on the same fixture and encoder.
-- A leg phantom gives heavily damped swings. On `main` the analysis mishandles them: a
-  correct session at a damping ratio of 0.3 is refused as a wrong sample rate, and short
+- A leg phantom gives heavily damped swings. Before #138 the analysis mishandled them: a
+  correct session at a damping ratio of 0.3 was refused as a wrong sample rate, and short
   swings read NOT ASSESSED or "not covered".
-- **PR #138** fixes four defects (period check, coverage bound, short swings, a hard end
+- **#138 (merged 2026-11-30)** fixes four defects (period check, coverage bound, short swings, a hard end
   tap). No limit value changes. A correct heavily damped session with a perfect sensor
   still fails A3, A5 f, A7 and Z* under the proposed limits. Synthetic, viscous damping
   only.
@@ -236,7 +236,7 @@ Older, still open:
 
 ### 2.5 Gait with two IMUs — LATER, NOT STARTED
 
-## 3. Live app — LIVE, NOT VALIDATED, NOT TO BE REDEPLOYED
+## 3. Live app — LIVE, NOT VALIDATED, REDEPLOY FROM MAIN APPROVED 2026-11-30
 
 - **Deployed build:** `522923b0ba75`, algorithm `0.4.0+777e57ce0933` (read from the live
   site 2026-11-30). `main` is at core 0.5.0. Merging to `main` is not a deploy.
@@ -265,7 +265,6 @@ Older, still open:
 
 ## 4. Open PRs and branches
 
-- **#138** `fix/encoder-validation-damped-swings`: open, mergeable, CI passing. See 1b.
 - **#128** `fix/scorer-period-fallback`: on hold, conflicting with `main`. The defect is
   real: the app reads PT7 1.23 for 0.39 on `A-P1p`, `B-mixed` and `M-tone_L4`, because a
   25 cm lever arm moves the settled angle 0.4 degrees and the first peak pass then finds
