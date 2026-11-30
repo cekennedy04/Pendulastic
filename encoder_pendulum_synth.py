@@ -238,10 +238,13 @@ WEIGHT_MODEL = {"W0": (0.32, 0.045), "W1": (0.36, 0.035), "W2": (0.37, 0.030),
 
 def write_session(out_dir, session="S1", platform="iphone", conditions=("W0", "W2", "W4"),
                   angles=(20, 40, 60), radius_m=0.30, seed=20261118, encoder_errors=None,
-                  gyro_scale=1.0, mmdd="1126"):
+                  gyro_scale=1.0, mmdd="1126", zeta=None):
     """A synthetic session folder as the run sheet's "Save" section lays it out:
     phone/ (manifest + .jsonl), encoder/ (pf<MMDD>_NNN.bin), rig_log.csv, session.json.
-    One Quick-Test-style swing per condition x angle. Returns the truths by trial id."""
+    One Quick-Test-style swing per condition x angle. Returns the truths by trial id.
+
+    `zeta` overrides the damping ratio of every condition (WEIGHT_MODEL keeps its lengths):
+    0.2 to 0.5 for a heavily damped arm such as a leg phantom, which the weights are not."""
     from neuromech import phone_trial as PT
 
     phone_dir = os.path.join(out_dir, "phone")
@@ -253,14 +256,16 @@ def write_session(out_dir, session="S1", platform="iphone", conditions=("W0", "W
     rows, trials, truths = [], [], {}
     seq = 0
     for cond in conditions:
-        l_eq, zeta = WEIGHT_MODEL[cond]
+        l_eq, z_cond = WEIGHT_MODEL[cond]
+        if zeta is not None:
+            z_cond = float(zeta)
         for ang in angles:
             seq += 1
             tid = f"PF-{session}-{cond}-A{ang}-Q-{seq:02d}"
             enc = encoder_errors or EncoderErrors(noise_deg=0.02)
             enc = EncoderErrors(**{**enc.__dict__, "start_s": float(rng.uniform(0.3, 1.2))})
             tr = synthesize(ang, name=f"synthetic-{session}-trial{seq}", phone=PT.Phone(fs_hz=fs),
-                            radius_m=radius_m, l_eq_m=l_eq, zeta=zeta, gyro_scale=gyro_scale,
+                            radius_m=radius_m, l_eq_m=l_eq, zeta=z_cond, gyro_scale=gyro_scale,
                             encoder=enc, seed=int(rng.integers(1 << 30)))
             write(tr, phone_dir, os.path.join(enc_dir, f"pf{mmdd}_{seq:03d}.bin"))
             trials.append({"file": tr.name + ".jsonl", "timestamp": 1795000000000 + seq * 90000,
