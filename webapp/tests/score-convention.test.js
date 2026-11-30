@@ -61,6 +61,15 @@ test('the capture screen says so when the analysis pass was refused', () => {
     captureConventionNote({ analysisStored: false, refusal: 'not_available' }),
     'Shown here: live (no drift correction). Saved record: the same live numbers; this build has no analysis pass.',
   );
+  // No analysis numbers and no reason given: say only that, not why.
+  assert.equal(
+    captureConventionNote({ analysisStored: false, refusal: null }),
+    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis numbers are not available.',
+  );
+  assert.equal(
+    captureConventionNote({ analysisStored: false }),
+    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis numbers are not available.',
+  );
   // An unknown code is shown as it came, never dropped.
   assert.match(captureConventionNote({ analysisStored: false, refusal: 'new_code' }), /refused \(new_code\)/);
 });
@@ -68,7 +77,7 @@ test('the capture screen says so when the analysis pass was refused', () => {
 test('a reopened trial names the convention its stored numbers are in', () => {
   assert.equal(
     storedConventionNote(analysisTrial),
-    'Stored record: analysis (drift-corrected). Waveform marks and neutral line: live.',
+    'Stored record: analysis (drift-corrected). Waveform marks, neutral line and angle scale: live.',
   );
   assert.equal(
     storedConventionNote(refusedTrial),
@@ -76,7 +85,7 @@ test('a reopened trial names the convention its stored numbers are in', () => {
   );
   assert.equal(
     storedConventionNote(oldTrial),
-    'Stored record: live (no drift correction); no analysis pass was available.',
+    'Stored record: live (no drift correction); analysis numbers not stored.',
   );
   assert.equal(
     storedConventionNote({ params: { n: 1 } }),
@@ -92,7 +101,7 @@ test('an analysis record whose correction was rejected is not called drift-corre
     scoring_quality: { drift_correction: 'none', drift_correction_rejected: 'tail', quality_flags: [] } };
   const label = 'analysis (drift correction rejected, scored without it)';
   assert.equal(storedConventionTag(rejected), label);
-  assert.equal(storedConventionNote(rejected), `Stored record: ${label}. Waveform marks and neutral line: live.`);
+  assert.equal(storedConventionNote(rejected), `Stored record: ${label}. Waveform marks, neutral line and angle scale: live.`);
   assert.equal(
     captureConventionNote({ analysisStored: true, scoringQuality: rejected.scoring_quality }),
     `Shown here: live (no drift correction). Saved record: ${label}, so its numbers can differ.`,
@@ -159,7 +168,17 @@ test('the trend charts name every convention and footing drawn, inside the image
   assert.deepEqual(caps, [
     '■ live (no drift correction) · footing not recorded',
     '● analysis (drift-corrected) · footing ref-100hz-ema0.5-flexrec',
-    'Lines join only points with the same convention and footing.',
+    'Lines join only points with the same convention and footing; "footing not recorded" points are not joined.',
+  ]);
+  // With every footing recorded there is nothing to except.
+  assert.deepEqual(trendConventionCaptions([
+    { leg: 'left', date: 1, footing: 'f', convention: 'live' },
+    { leg: 'left', date: 2, footing: 'f', convention: 'analysis' },
+  ]).at(-1), 'Lines join only points with the same convention and footing.');
+  // Alone, the unrecorded series still says its points are not joined.
+  assert.deepEqual(trendConventionCaptions([{ leg: 'left', date: 1, footing: null, convention: 'live' }]), [
+    '■ live (no drift correction) · footing not recorded',
+    '"footing not recorded" points are not joined: their footing may differ.',
   ]);
   const specs = chartSpecs({ points, mas: [] });
   const captionsOf = (id) => specs.find(([cid]) => cid === id)[3];
