@@ -109,7 +109,6 @@ Older, still open:
 
 ### Not started
 
-- Lateral swing as a PT parameter.
 - Parameter weights.
 - Gait with two IMUs.
 
@@ -225,11 +224,27 @@ Older, still open:
   the encoder by the release.
 - Not played on the rig. Note: `docs/reports/2026-11-18-neuromech-lambda-1p4.md`.
 
-### 2.3 Lateral swing as a PT parameter — NOT STARTED
+### 2.3 Lateral swing as a PT parameter — ANALYSED BY GROUP (#141), INCONCLUSIVE
 
+- Report: `docs/reports/2026-11-30-lateral-motion-by-group.md`; script
+  `lateral_motion_by_group.py` (merged 2026-12-01). Analysis only; the scorer, the Rust
+  core and the web app are unchanged, and lateral swing is not a score term.
+- **OptiTrack, out-of-plane tilt RMS, participant medians:** control 2.6 deg (9
+  participants), stroke 4.3 (4), MS 5.1 (9). Control against MS: shift -1.9 deg (95 %
+  interval -2.8 to -0.1), p = 0.027. Controls read lower than MS on every variant tried;
+  the p value depends on the definition (0.009 to 0.10).
+- **Group is confounded with recording period.** Most controls were recorded before
+  August, all stroke and most MS after. Adjusted for date, the MS offset falls from +1.5
+  to +0.2 deg (-0.8 to +1.2). Within the one period with both groups (7 controls, 4 MS)
+  the direction holds, p = 0.11.
+- **Not testable:** stroke (4 participants, all recorded late); controls on the phone
+  (fewer than three with phone recordings).
+- **What would resolve it:** controls and patients recorded in the same sessions, with
+  the same marker placement, operator and release.
+- No group is labelled SCI in the metadata (Unaffected Control, Stroke, MS).
 - The 2026-11-18 validation report found lateral motion measurable by both instruments,
   in moderate agreement, and unrelated to the PT score. It recommended keeping it as a
-  reported quality signal, not a score term.
+  reported quality signal, not a score term. Nothing in #141 changes that.
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
@@ -274,7 +289,7 @@ Older, still open:
   them clearly away from its optical score. A guard finding (4 to 8 Hz clonus aliasing)
   is not fixed.
 - **Branch cleanup 2026-11-30:** stale remote branches were deleted. `origin` now holds
-  `main`, the two open PR branches, four merged PR branches
+  `main`, the two PR branches then open (#141 has since merged, 2026-12-01), four merged PR branches
   (`analysis/control-pt-score-distribution`, `analysis/smoothing-filter-cost-benefit`,
   `feat/encoder-pendulum-validation-pipeline`, `fix/live-result-passthrough`) and
   `claude/neuromech-recentred-fast-lift`, `deck-assets`, `feat/synthetic-trial-generator`,
