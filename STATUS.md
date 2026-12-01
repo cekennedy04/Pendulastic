@@ -167,6 +167,14 @@ Older, still open:
   the hold. Sensor rotation against shank rotation: RMSE median 3.86 deg. Gain 1.00 and
   r 0.99 are from `docs/reports/2026-11-18-imu-vs-optitrack-validation.md`. App angle after
   the axis fix (#130): RMSE median 4.79 deg, gain 0.93.
+- **Numbers for the abstract (2026-12-01):**
+  `docs/reports/2026-12-01-abstract-imu-vs-optitrack.md`, script
+  `abstract_imu_optitrack.py`. Owner's choice: shank rotation primary, knee angle
+  secondary. Sensor against shank rotation: RMSE median 3.86 deg (95 % CI 3.08 to 4.25,
+  bootstrap over participants), gain 1.00, bias -0.4 deg. App angle against the refit knee
+  angle: RMSE median 8.39 deg, bias +7.0 deg (limits -11.8 to +25.8), r 0.991; the thigh
+  moves a median of 13.5 deg. The knee-angle claim stays unsupported. 12 of the 13
+  participants are patients. No abstract text is written beyond two supported sentences.
 - **The 2026-11-18 report's app figures** (gain 0.85, RMSE 8.7 deg) are on the axis rule
   before #130. Its sensor figures stand.
 - **Replay clock (#137):** corpus recordings are replayed on the desktop receive clock,
@@ -192,7 +200,7 @@ Older, still open:
   same 145 pairs. Four corpus trials have the optical and the phone curve both inverted.
 - **Entry points:** `imu_optitrack_validation.py`, `batch_imu_vs_optitrack_rmse.py`,
   `rmse_pipeline_common.py`, `corpus_replay_clock.py`,
-  `smoothing_filter_cost_benefit.py`.
+  `smoothing_filter_cost_benefit.py`, `abstract_imu_optitrack.py`.
 - **Next step in the supervisor's order:** people with OptiTrack, phone data and the PTs'
   MAS assessments, after 1a to 1c.
 
