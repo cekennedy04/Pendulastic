@@ -110,7 +110,7 @@ Older, still open:
 ### Not started
 
 - Parameter weights.
-- Gait with two IMUs.
+- Gait with two IMUs. A draft plan exists (section 2.5); no work has started.
 
 ## 1. Tracking validation
 
@@ -249,7 +249,11 @@ Older, still open:
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
 
-### 2.5 Gait with two IMUs — LATER, NOT STARTED
+### 2.5 Gait with two IMUs — DRAFT PLAN, NOT STARTED
+
+- **Plan:** `docs/plans/2026-12-01-001-plan-gait-two-phone-draft.md` (first draft, two phones
+  that talk to each other). Nothing is built or measured, and it does not change the order
+  of work: gait stays later. Its open questions for the owner are at the top of the plan.
 
 ## 3. Live app — LIVE AT MAIN (2026-11-30), NOT VALIDATED
 
