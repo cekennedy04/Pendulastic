@@ -173,7 +173,7 @@ Older, still open:
   secondary. Sensor against shank rotation: RMSE median 3.86 deg (95 % CI 3.08 to 4.25,
   bootstrap over participants), gain 1.00, bias -0.4 deg. App angle against the refit knee
   angle: RMSE median 8.39 deg, bias +7.0 deg (limits -11.8 to +25.8), r 0.991; the thigh
-  moves a median of 13.5 deg. The knee-angle claim stays unsupported. 12 of the 13
+  moves a median of 13.9 deg and the offset rises with it (Spearman 0.56). The knee-angle claim stays unsupported. 12 of the 13
   participants are patients. No abstract text is written beyond two supported sentences.
 - **The 2026-11-18 report's app figures** (gain 0.85, RMSE 8.7 deg) are on the axis rule
   before #130. Its sensor figures stand.

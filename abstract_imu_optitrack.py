@@ -42,6 +42,7 @@ import os
 from typing import Optional
 
 import numpy as np
+from scipy import stats as sstats
 
 import imu_optitrack_validation as iov
 
@@ -84,6 +85,38 @@ def load_rows(path: str) -> list:
     return rows
 
 
+def _flagged(row: dict) -> bool:
+    v = row.get("optical_flags")
+    return isinstance(v, str) and v.strip() != ""
+
+
+def _spearman(x, y) -> float:
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if np.ptp(x) == 0 or np.ptp(y) == 0:
+        return float("nan")
+    return float(sstats.spearmanr(x, y)[0])
+
+
+def bias_against_thigh(held: list, prefix: str) -> Optional[dict]:
+    """Rank correlation of the per-trial bias with the thigh's span, and the
+    same between participant medians. Spearman, so one wild trial cannot set
+    it. None with fewer than 5 trials."""
+    pairs = [(r.get(f"track_{prefix}_bias", float("nan")), r.get("thigh_span", float("nan")),
+              r["participant"]) for r in held]
+    pairs = [p for p in pairs if np.isfinite(p[0]) and np.isfinite(p[1])]
+    if len(pairs) < 5:
+        return None
+    b, t = np.asarray([p[0] for p in pairs]), np.asarray([p[1] for p in pairs])
+    out = {"n_trials": len(pairs), "spearman_trials": _spearman(b, t)}
+    pids = sorted({p[2] for p in pairs})
+    if len(pids) >= MIN_PARTICIPANTS:
+        mb = [np.median([p[0] for p in pairs if p[2] == q]) for q in pids]
+        mt = [np.median([p[1] for p in pairs if p[2] == q]) for q in pids]
+        out.update(n_participants=len(pids),
+                   spearman_participant_medians=_spearman(mb, mt))
+    return out
+
+
 def _aligned(rows: list, prefix: str) -> list:
     return [r for r in rows if r.get(f"track_{prefix}_status") == "ok"]
 
@@ -106,8 +139,8 @@ def cluster_bootstrap(rows: list, key: str, stat=np.median, n_boot: int = N_BOOT
     """
     by_pid = {}
     for r in rows:
-        v = r.get(key, float("nan"))
-        if isinstance(v, float) and np.isfinite(v):
+        v = _to_float(r.get(key))
+        if np.isfinite(v):
             by_pid.setdefault(r["participant"], []).append(v)
     groups = [np.asarray(v, dtype=float) for v in by_pid.values()]
     if len(groups) < MIN_PARTICIPANTS:
@@ -141,7 +174,20 @@ def comparison_summary(rows: list, prefix: str) -> dict:
             per_pid.setdefault(r["participant"], []).append(v)
     pid_medians = np.asarray([np.median(v) for v in per_pid.values()])
     pooled = iov.pooled_tracking(rows, prefix) or {}
+    bias = _values(held, key("bias"))
+    thigh_held = _values(held, "thigh_span")
     out.update({
+        # The hold-seen set is this comparison's own: the three sets overlap but are
+        # not the same trials, so each carries its own counts.
+        "n_trials_no_common_zero": len(aligned) - len(held),
+        "n_trials_hold_seen_flagged": sum(_flagged(r) for r in held),
+        "trials_per_participant_range": [min(len(v) for v in per_pid.values()),
+                                         max(len(v) for v in per_pid.values())],
+        "bias_share_positive": float(np.mean(bias > 0)) if len(bias) else None,
+        "bias_median_deg": float(np.median(bias)) if len(bias) else None,
+        "bias_mean_ci": cluster_bootstrap(held, key("bias"), stat=np.mean),
+        "thigh_span_median_deg": float(np.median(thigh_held)) if len(thigh_held) else None,
+        "bias_against_thigh": bias_against_thigh(held, prefix),
         "rmse_median_deg": float(np.median(rmse)),
         "rmse_median_ci": cluster_bootstrap(held, key("rmse")),
         "rmse_p90_deg": float(np.percentile(rmse, 90)),
@@ -187,8 +233,9 @@ def markdown_table(summary: dict) -> str:
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, (_, label) in COMPARISONS.items():
         c = summary["comparisons"][name]
-        if "rmse_median_deg" not in c:
-            lines.append(f"| {label} | {c['n_trials_aligned']} (0) | {c['n_participants']} "
+        if "rmse_median_deg" not in c or c.get("bias_deg") is None:
+            lines.append(f"| {label} | {c['n_trials_aligned']} ({c['n_trials_hold_seen']}) "
+                         f"| {c['n_participants']} "
                          "| n/a | n/a | n/a | n/a | n/a |")
             continue
         lines.append(
