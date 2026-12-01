@@ -110,7 +110,6 @@ Older, still open:
 ### Not started
 
 - Parameter weights.
-- Gait with two IMUs.
 
 ## 1. Tracking validation
 
@@ -249,7 +248,14 @@ Older, still open:
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
 
-### 2.5 Gait with two IMUs — LATER, NOT STARTED
+### 2.5 Gait with two IMUs — SEPARATE PRODUCT, ON BRANCH `gait-app`
+
+- **Not part of Pendulastic (owner, 2026-12-01).** Gait with two phones is a separate
+  product on the long-lived branch `gait-app`, which is not merged into `main`. Pendulastic
+  stays solely the pendulum test.
+- A draft plan is on that branch (`docs/plans/2026-12-01-001-plan-gait-two-phone-draft.md`):
+  both shanks first, walking, healthy controls first. No code. Do not merge `gait-app` into
+  `main` or delete it.
 
 ## 3. Live app — LIVE AT MAIN (2026-11-30), NOT VALIDATED
 
