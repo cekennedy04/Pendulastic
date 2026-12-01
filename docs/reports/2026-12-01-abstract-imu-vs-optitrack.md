@@ -9,9 +9,10 @@ knee angle is reported as a secondary result.
 ## Answer
 
 **The phone tracks the shank's rotation to a median of 3.9 degrees with no gain error.
-Against the knee angle the app reads about 7 degrees high, because a phone on the shank
-cannot see the thigh move. The data supports "tracks shank rotation"; it does not support
-"measures the knee angle to within a few degrees".**
+Against the knee angle the app reads about 7 degrees high, and the offset grows with how
+far the thigh moves, which a phone on the shank does not measure. The data supports
+"tracks shank rotation"; it does not support "measures the knee angle to within a few
+degrees".**
 
 | Comparison | Trials (hold seen) | Participants | RMSE median, deg (95 % CI) | Under 5 deg | Gain median (95 % CI) | r median | Bias, deg (limits of agreement) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -23,32 +24,51 @@ cannot see the thigh move. The data supports "tracks shank rotation"; it does no
   with no smoothing. **App angle** is what the app reports, which is smoothed.
 - **Shank rotation** is the OptiTrack shank plate's rotation about its swing axis. **Knee
   angle** is the shank relative to the thigh (the refit knee angle).
-- Bias is phone minus OptiTrack. RMSE and bias are over the 132 trials where both
-  instruments saw a still hold before release; gain and r are over every aligned trial.
-- Intervals are a bootstrap over participants (5000 draws), not over trials.
+- Bias is phone minus OptiTrack. RMSE and bias are over the trials where both
+  instruments saw a still hold before release; gain and r are over every aligned trial
+  (145, 145 and 143).
+- **Each row has its own 132 trials.** The knee row's set is not the shank rows' set; 131
+  trials are in both.
+- A trial is one release and its whole ring-down. Trials per participant run from 2 to
+  25, and two participants supply 47 of the 132.
+- Intervals are a percentile bootstrap over participants (5000 draws), not over trials.
+  With 13 unequal participants they are approximate.
+- **Every row is agreement after alignment, and the alignment favours agreement.** Each
+  trial is shifted in time to its best fit; the two app rows get a further shift of up to
+  0.15 s (median 0.065 s); the phone's swing axis is fitted on the trial itself.
 
 What each row says:
 
 - **Primary.** The sensor follows the shank: RMSE 3.86 deg, gain 1.00, bias -0.4 deg.
   Participant medians run from 2.6 to 5.7 deg.
-- **The app's smoothing costs amplitude.** The app angle has a gain of 0.93 and a bias of
-  -3.4 deg against the same shank rotation. That is the app's filter
-  (`docs/reports/2026-11-25-smoothing-filter-cost-benefit.md`), not the sensor.
+  The mean bias's interval is -1.4 to +0.4 deg.
+- **The app's own angle reads smaller.** It has a gain of 0.93 and a bias of -3.4 deg
+  (interval -4.6 to -2.2) against the same shank rotation. The app angle differs from the
+  sensor row in two ways, its swing axis and its smoothing, and this table cannot
+  separate them. The smoothing report
+  (`docs/reports/2026-11-25-smoothing-filter-cost-benefit.md`) puts the gain at 0.99 to
+  1.00 without the filter.
 - **Secondary.** Against the knee angle the shape still agrees (r 0.991; 2.4 deg once the
-  offset is removed) but the level does not: +7.0 deg, limits -11.8 to +25.8 deg. The
-  thigh moves a median of 13.5 deg during the swing, and the per-trial bias rises with it
-  (r = 0.33). Participant medians run from 1.7 to 11.7 deg.
+  offset is removed) but the level does not: +7.0 deg (interval +5.5 to +8.2), limits
+  -11.8 to +25.8 deg. The bias is positive on 93 % of trials. Participant medians of RMSE
+  run from 1.7 to 11.7 deg.
+- **The knee offset goes with thigh motion.** The thigh moves a median of 13.9 deg during
+  the swing. The knee row's per-trial bias rises with it (Spearman 0.56 over trials, 0.71
+  between participant medians). The two shank rows' biases do not (0.11 and -0.09). This
+  is a correlation: the knee angle also differs from shank rotation in how its axis is
+  defined, and that is not separated here.
 
 ## What can go in the abstract
 
 Supported:
 
-- "Across 132 pendulum-test swings from 13 participants, the phone's rotation agreed with
-  optical shank rotation with a median RMSE of 3.9 deg (95 % CI 3.1 to 4.3), a gain of
-  1.00 and a mean bias of -0.4 deg (limits of agreement -9.9 to +9.1 deg)."
-- "Against the optical knee angle, the phone followed the shape of the swing (median
-  r = 0.99) but read a mean of 7.0 deg higher, consistent with thigh motion the
-  shank-mounted phone does not measure."
+- "In 132 pendulum-test trials from 13 participants, after time alignment, the phone's
+  rotation agreed with optical shank rotation with a median RMSE of 3.9 deg (95 % CI 3.1
+  to 4.3) and a mean bias of -0.4 deg (limits of agreement -9.9 to +9.1 deg); the median
+  gain over 145 trials was 1.00."
+- "Against the optical knee angle, the app's angle followed the shape of the swing
+  (median r = 0.99) but read a mean of 7.0 deg higher, an offset that increased with
+  thigh motion, which the shank-mounted phone does not measure."
 
 Not supported:
 
@@ -64,11 +84,13 @@ Not supported:
   on `main`. On the phone's own clock the sensor RMSE is lower and the app RMSE higher
   (`docs/reports/2026-11-25-corpus-replay-clock.md`); that change is not adopted.
 - **Python reference replay**, footing `ref-100hz-ema0.5-flexrec`, not the shipped wasm.
-- **Flagged takes are included.** 18 of the 132 hold-seen trials carry an optical quality
-  flag. One has a knee curve that disagrees with the plate and a knee-angle bias of
-  about -75 deg; it is in every number and off the axis of the figure's bias panel.
-- **13 trials have no common zero** (the hold was not seen by both instruments) and are
-  in gain and r only.
+- **Flagged takes are included.** 19 of the shank rows' 132 hold-seen trials and 18 of
+  the knee row's carry an optical quality flag. One has a knee curve that disagrees with
+  the plate and a knee-angle bias of -74 deg; it is in every number, it widens the knee
+  row's limits of agreement, and it is off the axis of the figure's bias panel.
+- **Trials with no common zero** (the hold was not seen by both instruments) are in gain
+  and r only: 13 in each shank row, 11 in the knee row. Two more trials are missing from
+  the knee row alone (no swing found in the optical knee curve).
 - **14 of the 159 paired trials are in no row.** In 9 the phone record never zeroed (no
   release motion found), in 4 a phone sensor file was unreadable, and 1 did not overlap
   the optical take over the swing.
@@ -84,7 +106,11 @@ Not supported:
 - `abstract_imu_optitrack.py` (new) aggregates that per-trial table: counts, medians,
   participant bootstrap intervals, the table above and a two-panel figure (cumulative
   share of trials by RMSE; per-trial bias). It measures nothing itself.
-- `tests/test_abstract_imu_optitrack.py`: 5 tests on synthetic rows, in the CI python job.
+- `tests/test_abstract_imu_optitrack.py`: 7 tests on synthetic rows, in the CI python job.
+- **Independent review (2026-12-01):** a reviewer who did not write the script recomputed
+  every number in the table from the per-trial table with separate code; all matched. The
+  review's corrections to wording, counts and the thigh statistic are in this version. It
+  did not re-run the replay or check the figure.
 - The per-trial table, the summary JSON and the figure are in `Model_Analysis_Outputs/`
   (git-ignored). The figure has no identifiers but is not committed.
 

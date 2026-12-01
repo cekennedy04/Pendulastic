@@ -8,7 +8,7 @@ import abstract_imu_optitrack as ab
 
 
 def _row(pid, prefix_vals, held=True, status="ok", group="MS"):
-    row = {"participant": pid, "group": group, "thigh_span": 12.0}
+    row = {"participant": pid, "group": group, "thigh_span": 12.0, "optical_flags": ""}
     for prefix, (rmse, bias, gain, r) in prefix_vals.items():
         n = 100.0
         row.update({
@@ -82,6 +82,34 @@ def test_csv_round_trip_and_no_identifier_in_outputs(tmp_path):
     assert not any(f"'{p:03d}'" in text for p in range(6))
     ab.figure(loaded, str(tmp_path / "fig.png"))
     assert (tmp_path / "fig.png").stat().st_size > 1000
+
+
+def test_one_hold_seen_trial_is_reported_not_raised():
+    # pooled_tracking gives no bias from fewer than two trials; the table must still print.
+    rows = [_row("a", {"fit": (1.0, 0.0, 1.0, 0.99)})]
+    assert "n/a" in ab.markdown_table(ab.summarise(rows))
+    rows.append(_row("b", {"fit": (1.0, 0.0, 1.0, 0.99)}, held=False))
+    assert "n/a" in ab.markdown_table(ab.summarise(rows))
+
+
+def test_per_comparison_counts_flags_and_thigh_relation():
+    rows = _rows()
+    for i, r in enumerate(rows):
+        r["thigh_span"] = 5.0 + i
+        r["track_refit_bias"] = 0.5 * i                   # rises with the thigh
+        r["track_fit_bias"] = 1.0 if i % 2 else -1.0      # does not
+    rows[0]["optical_flags"] = "low_marker_coverage"
+    rows[1]["track_refit_zero_on_hold"] = "False"         # held for fit, not for refit
+    rows[2]["track_refit_bias"] = -500.0                  # one wild trial
+    fit, refit = ab.comparison_summary(rows, "fit"), ab.comparison_summary(rows, "refit")
+    assert (fit["n_trials_hold_seen"], refit["n_trials_hold_seen"]) == (24, 23)
+    assert (fit["n_trials_no_common_zero"], refit["n_trials_no_common_zero"]) == (0, 1)
+    assert fit["n_trials_hold_seen_flagged"] == 1 and fit["trials_per_participant_range"] == [4, 4]
+    assert refit["bias_against_thigh"]["spearman_trials"] > 0.7   # the wild trial does not set it
+    assert abs(fit["bias_against_thigh"]["spearman_trials"]) < 0.3
+    assert refit["bias_share_positive"] == pytest.approx(21 / 23)
+    lo, hi = fit["bias_mean_ci"]
+    assert lo <= 0.0 <= hi
 
 
 def test_empty_comparison_is_reported_not_raised():
