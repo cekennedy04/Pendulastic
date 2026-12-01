@@ -261,6 +261,11 @@ Older, still open:
   the recording date. Two leads survive the date adjustment or the within-period
   comparison, uncorrected for 112 tests: twist in step with the swing, and sideways
   travel of the knee centre. No independent review yet. Not a score term.
+- **Range in controls (same report, table C7; descriptive, not reviewed).** Motion in
+  step with the swing is 5 to 13 % of the flexion swing in the 9 controls (0.8 to 2.5
+  deg). All 4 stroke and 7 of 9 MS participants are above the highest control. Not a
+  cut-off: the upper end is one control, and patients swing less far. The phone has too
+  few controls for a range.
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified

@@ -211,3 +211,31 @@ def test_paired_agreement_uses_only_trials_both_instruments_measured():
     assert by["twist_rms"]["spearman"] == pytest.approx(1.0)
     assert by["twist_rms"]["imu_median"] == pytest.approx(2 * by["twist_rms"]["opt_median"])
     assert "spearman" not in sc.paired_agreement(rows[:4])[0]      # two participants
+
+
+def test_control_range_counts_patients_above_the_controls():
+    rows = _rows()
+    for r in rows:                       # locked tip 0.5 * tip, locked twist 0.3 * twist
+        r["opt_flex_osc_rms"] = 10.0
+    by = {m["key"]: m for m in sc.control_range(rows, "opt")}
+    both = by["locked_rms"]
+    assert both["groups"]["control"]["min"] == pytest.approx(math.hypot(0.5, 0.6))
+    assert by["locked_pct"]["groups"]["control"]["min"] == pytest.approx(10 * math.hypot(0.5, 0.6))
+    # MS twist is 2 deg above control on every participant; stroke 1 deg
+    assert both["above"]["MS"] == {"max": 4, "second": 4, "n": 4}
+    assert both["above"]["stroke"] == {"max": 4, "second": 4, "n": 4}
+    # the tip alone overlaps: only the top MS participants pass the highest control
+    tip = by["tip_locked_rms"]["above"]["MS"]
+    assert tip["max"] < tip["second"] <= 4
+    assert "control" not in {g for g, a in both["above"].items() if a}
+
+
+def test_control_range_shows_nothing_for_small_cells():
+    rows = [r for r in _rows() if not (r["group"] == "control" and r["pid"] in ("c2", "c3"))]
+    for r in rows:
+        r["opt_flex_osc_rms"] = 10.0
+    m = {x["key"]: x for x in sc.control_range(rows, "opt")}["locked_rms"]
+    assert m["groups"]["control"]["suppressed"] and m["above"]["MS"] is None
+    block = sc.build_tables(rows)
+    assert "### C7." in block and "not shown" in block
+    assert sc.control_range(_rows(), "imu") == []
