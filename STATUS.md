@@ -252,6 +252,15 @@ Older, still open:
 - The 2026-11-18 validation report found lateral motion measurable by both instruments,
   in moderate agreement, and unrelated to the PT score. It recommended keeping it as a
   reported quality signal, not a score term. Nothing in #141 changes that.
+- **Taken apart (2026-12-01, `docs/reports/2026-12-01-lateral-swing-components.md`,
+  `lateral_swing_components.py`).** About nine tenths of the out-of-plane rotation is an
+  offset that comes on during the drop and stays; motion in step with the swing is 1 to
+  2 deg. Measured against the axis of the swings after the drop the total is 7.0 / 12.9
+  / 16.4 deg (control / stroke / MS), larger than the tilt above, and the phone and
+  OptiTrack agree on it (15.3 against 15.8 deg on 158 shared trials). The offset follows
+  the recording date. Two leads survive the date adjustment or the within-period
+  comparison, uncorrected for 112 tests: twist in step with the swing, and sideways
+  travel of the knee centre. No independent review yet. Not a score term.
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
