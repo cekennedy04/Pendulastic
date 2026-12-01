@@ -77,7 +77,8 @@ def test_csv_round_trip_and_no_identifier_in_outputs(tmp_path):
         w.writeheader()
         w.writerows(rows)
     loaded = ab.load_rows(str(path))
-    assert ab.summarise(loaded)["comparisons"] == ab.summarise(rows)["comparisons"]
+    # repr, not ==: a correlation of constant synthetic columns is NaN, and NaN != NaN.
+    assert repr(ab.summarise(loaded)["comparisons"]) == repr(ab.summarise(rows)["comparisons"])
     text = ab.markdown_table(ab.summarise(loaded)) + repr(ab.summarise(loaded))
     assert not any(f"'{p:03d}'" in text for p in range(6))
     ab.figure(loaded, str(tmp_path / "fig.png"))
