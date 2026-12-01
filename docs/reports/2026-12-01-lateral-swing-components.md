@@ -62,28 +62,37 @@ does not follow it.**
 - **Sideways travel of the knee centre** also separates controls from MS within that
   period (5.8 against 9.4 mm, delta -0.93, p = 0.012), but not after the date adjustment
   (+0.9 mm, -1.8 to +3.6).
-- **These two are leads, not findings.** 112 tests are in the main table and none is
+- **These two are leads, not findings.** 86 tests are in the main table and none is
   corrected. The straight-line date adjustment rests on two controls recorded late. The
   split of the swing-locked part into tip and twist is as soft as the split above. Stroke
   is four participants who swing less far and for a shorter time, so a share of the
   flexion swing flatters nobody.
 
-**The range seen in controls (added later on 2026-12-01, table C7; descriptive, no test,
-not reviewed).** The owner asked what a healthy amount of lateral swing is.
+**The range seen in controls (added later on 2026-12-01, table C7; descriptive, no test;
+read once by a second agent and by Codex, no human review).** The owner asked what a
+healthy amount of lateral swing is.
 
-- **Motion in step with the swing, tip and twist together, is 5 to 13 % of the flexion
-  swing in the nine controls** (median 8 %), which is 0.8 to 2.5 deg RMS. All four stroke
-  participants (20 to 40 %) and seven of the nine MS participants (8 to 27 %) are above
-  the highest control.
+- **As a share of the flexion swing, motion in step with the swing (tip and twist
+  together) is 5 to 13 % in the nine controls** (median 8 %). All four stroke participants
+  (20 to 40 %) and seven of the nine MS participants (8 to 27 %) are above the highest
+  control.
+- **In degrees the groups overlap more.** Controls are 0.8 to 2.5 deg RMS, and three of
+  four stroke and four of nine MS participants are above the highest control. The swing
+  the percentage is taken of is smaller in the patient groups (participant median 12.7
+  deg in stroke and 15.2 in MS against 17.9 in controls), and that does part of the
+  separating. This is the share that the leads above say "flatters nobody".
+- **It is not adjusted for recording date, and it follows the date like the rest.** The
+  tip and twist shares each correlate with the date (Spearman 0.62, table C2). All four
+  stroke participants were recorded in the late period, where there are two controls, so
+  stroke against control cannot be told apart from late against early. Within the early
+  period (7 controls, 4 MS) three of the four MS participants are above every control.
 - **The total out-of-plane rotation gives no usable range.** Controls span 4.4 to 14.1
-  deg, two of four stroke and six of nine MS participants are above that, and most of it
-  is the offset that follows the recording date.
-- **Within the early period** (7 controls, 4 MS) the control range is 5 to 9 % and three
-  of the four MS participants are above it.
-- **It is a description of nine people, not a cut-off.** The upper end is one control;
-  against the second highest (9 %) eight of nine MS participants are above. Patients
-  swing less far, which raises the percentage by itself. The measure was chosen after
-  looking at several. The phone has too few controls to give a range.
+  deg, and two of four stroke and six of nine MS participants are above that. Most of it
+  is the offset.
+- **It is a description, not a cut-off.** The upper end is one control; against the
+  second highest, eight of nine MS participants are above. It is the row that separates
+  best out of the six looked at, picked after looking. The phone has too few controls to
+  give a range.
 
 **For the PT score:** nothing here supports adding a lateral term now. If one is ever
 added, the candidate is motion in step with the swing as a share of the flexion swing,
@@ -213,7 +222,7 @@ Set A trials that both instruments measured. Trials of one person are not indepe
 
 ### C7. The range seen in controls, and where the patients fall
 
-Participant values, set A. Descriptive: no test. The highest control is one person, so the count in brackets is what it would be against the second highest control. Patients swing less far, which raises every percentage of the flexion swing.
+Participant values, set A. Descriptive: no test. The highest control is one person, so the count in brackets is what it would be against the second highest control. Patients swing less far, which raises every percentage of the flexion swing. The groups were recorded at different times (C2, Spearman with date), and nothing here is adjusted for that.
 
 **OptiTrack shank plate**
 
@@ -238,16 +247,18 @@ Participant values, set A. Descriptive: no test. The highest control is one pers
 
 **OptiTrack shank plate, recorded before the period boundary only**
 
+A group's range is not shown where the recordings left out belong to fewer than 3 of its participants: set beside the table above it would give their values away. The counts are against the controls recorded in this period.
+
 | Measure | control: min to max, median (n) | stroke | MS | stroke above the highest control (second highest) | MS above the highest control (second highest) |
 |---|---|---|---|---|---|
-| motion in step with the swing, tip and twist together, % of the flexion swing | 5.1 to 9.4, 8.1 (7) | none | 7.8 to 22.9, 15.5 (4) | not shown | 3 of 4 (3) |
-| motion in step with the swing, tip and twist together, RMS (deg) | 0.80 to 1.71, 0.95 (7) | none | 1.37 to 3.48, 2.62 (4) | not shown | 3 of 4 (3) |
-| sideways tip, swing-locked RMS (deg) | 0.52 to 1.67, 0.83 (7) | none | 0.87 to 2.89, 1.60 (4) | not shown | 2 of 4 (2) |
-| twist, swing-locked RMS (deg) | 0.38 to 1.05, 0.51 (7) | none | 0.86 to 1.95, 1.70 (4) | not shown | 3 of 4 (4) |
-| all out-of-plane rotation, RMS (deg) | 4.4 to 11.6, 5.0 (7) | none | 6.4 to 16.0, 12.0 (4) | not shown | 2 of 4 (2) |
-| knee centre, sideways travel RMS (mm) | 3.8 to 7.0, 5.8 (7) | none | 6.5 to 13.7, 9.4 (4) | not shown | 3 of 4 (4) |
+| motion in step with the swing, tip and twist together, % of the flexion swing | not shown (7) | none | 7.8 to 22.9, 15.5 (4) | none | 3 of 4 (3) |
+| motion in step with the swing, tip and twist together, RMS (deg) | not shown (7) | none | 1.37 to 3.48, 2.62 (4) | none | 3 of 4 (3) |
+| sideways tip, swing-locked RMS (deg) | not shown (7) | none | 0.87 to 2.89, 1.60 (4) | none | 2 of 4 (2) |
+| twist, swing-locked RMS (deg) | not shown (7) | none | 0.86 to 1.95, 1.70 (4) | none | 3 of 4 (4) |
+| all out-of-plane rotation, RMS (deg) | not shown (7) | none | 6.4 to 16.0, 12.0 (4) | none | 2 of 4 (2) |
+| knee centre, sideways travel RMS (mm) | not shown (7) | none | 6.5 to 13.7, 9.4 (4) | none | 3 of 4 (4) |
 
-Tests in C2: 112, and more in C3. No correction for multiple comparisons is applied; read each p with that in mind.
+Tests in C2: 86, and more in C3. No correction for multiple comparisons is applied; read each p with that in mind.
 
 <!-- END GENERATED TABLES -->
 
