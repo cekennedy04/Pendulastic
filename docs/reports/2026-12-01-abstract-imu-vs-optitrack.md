@@ -114,9 +114,56 @@ Not supported:
 - The per-trial table, the summary JSON and the figure are in `Model_Analysis_Outputs/`
   (git-ignored). The figure has no identifiers but is not committed.
 
+## Draft abstract (for the owner to edit)
+
+Written only from the numbers above. Items in [brackets] are not in the repository and
+must be filled in by the owner. No clinical claim is made.
+
+**Title.** Agreement between a smartphone inertial sensor and optical motion capture for
+shank motion during the knee pendulum test
+
+**Background.** The pendulum test describes how the lower leg swings after release. It is
+usually measured with laboratory equipment. A phone strapped to the shank could make the
+measurement portable, if its angle follows the limb.
+
+**Methods.** [Thirteen] participants (8 with multiple sclerosis, 4 after stroke, 1
+unaffected control) performed the pendulum test with a smartphone strapped to the shank
+while an optical system ([OptiTrack model, frame rate]) tracked marker plates on the thigh
+and shank. 159 trials were recorded on both systems. The phone's orientation was computed
+from its gyroscope and accelerometer without a magnetometer. For each trial the phone's
+rotation about its swing axis was compared, after time alignment, with (i) the optical
+rotation of the shank and (ii) the optical knee angle (shank relative to thigh). Error was
+summarised as the per-trial root-mean-square error (RMSE) over the swing, gain, and
+Bland-Altman bias with limits of agreement for repeated measures. Confidence intervals
+were bootstrapped over participants.
+
+**Results.** 145 trials could be aligned, and 132 had a common zero on both systems.
+Against optical shank rotation, the phone's rotation had a median RMSE of 3.9 deg (95 % CI
+3.1 to 4.3), a median gain of 1.00 (0.99 to 1.01) and a mean bias of -0.4 deg (limits of
+agreement -9.9 to +9.1); 72 % of trials were under 5 deg. The app's displayed angle, which
+is smoothed, had a median RMSE of 4.8 deg and a gain of 0.93. Against the optical knee
+angle, the displayed angle followed the shape of the swing (median r = 0.99) but read a
+mean of 7.0 deg higher (limits of agreement -11.8 to +25.8), and this offset increased
+with thigh motion (Spearman 0.56; median thigh excursion 13.9 deg).
+
+**Conclusion.** A shank-mounted phone followed shank rotation during the pendulum test to
+within about 4 deg with no gain error. It did not reproduce the knee angle, because the
+thigh moved and a single phone on the shank does not measure it. Agreement was assessed
+after time alignment, and almost all participants were patients; a comparison in
+unaffected controls and a second sensor on the thigh are the next steps.
+
+Notes for editing:
+
+- "because the thigh moved" in the conclusion is an interpretation of a correlation. A
+  safer wording is "consistent with thigh motion, which a single shank phone does not
+  measure".
+- Not in the repository, so not stated: phone model, strap position, optical system
+  details, ethics approval, and participant age and sex.
+- About 300 words without the title.
+
 ## Not done
 
 - The sensor's unsmoothed rotation against the knee angle (only the app angle is compared
   with it).
 - A session with controls and patients recorded together.
-- The abstract text itself beyond the two sentences above.
+- The abstract's bracketed items, and any edit for a specific meeting's format or word limit.
