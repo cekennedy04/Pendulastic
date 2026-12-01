@@ -161,6 +161,11 @@ jobs:
       # docs/reports/2026-12-01-abstract-imu-vs-optitrack.md: that intervals
       # resample participants, that RMSE uses only hold-seen trials, and that
       # the outputs carry no participant IDs. Synthetic rows only.
+      #
+      # test_lateral_swing_components.py gates the split behind
+      # docs/reports/2026-12-01-lateral-swing-components.md: that tip, twist
+      # and knee travel are told apart on synthetic swings, and that small
+      # cells are not shown. Synthetic rotations and rows only.
       - run: |
           python -m pytest -q \
             tests/test_pt_score.py \
@@ -183,6 +188,7 @@ jobs:
             tests/test_encoder_pendulum_damped.py \
             tests/test_lateral_motion_by_group.py \
             tests/test_abstract_imu_optitrack.py \
+            tests/test_lateral_swing_components.py \
             neuromech/tests
       # Two files in neuromech/tests carry the model's own contract, and both
       # are load-bearing:
