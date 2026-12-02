@@ -98,7 +98,6 @@ export function makeTrialRecord({
   settleTargetS = 5.0,
   lateralMotion = null,
   axisFit = undefined,
-  trajectoryConvention = undefined,
   quickTest = false,
   // Whether the engine produced a score for this recording. A recording it
   // could not score (no usable swing -- e.g. an SSR staircase) is KEPT with
@@ -208,12 +207,6 @@ export function makeTrialRecord({
     // and accepted peaks/troughs, and stripping them here would force a
     // future replay view to recompute them from scratch.
     trajectory,
-    // Which pass the trajectory's release, peak and trough marks and its
-    // neutral line come from: 'analysis' or 'live'. ABSENT on a record stored
-    // before the field existed, whose marks are the live pass's whatever
-    // `drift_correction` says (PR #133 stored analysis params beside the live
-    // trajectory). The trace itself is the same under both.
-    ...(trajectoryConvention === undefined ? {} : { trajectory_convention: trajectoryConvention }),
     raw_jsonl: rawJsonl,
   };
 }
