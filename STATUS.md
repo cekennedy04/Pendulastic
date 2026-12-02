@@ -333,6 +333,12 @@ Older, still open:
   `feat/encoder-pendulum-validation-pipeline`, `fix/live-result-passthrough`) and
   `claude/neuromech-recentred-fast-lift`, `deck-assets`, `feat/synthetic-trial-generator`,
   `wip/research-mode-2026-09-15`.
+- **Branch cleanup 2026-12-02:** the four merged PR branches named above and nine more
+  merged ones (the December analysis and status branches, `feat/lateral-motion-by-group`,
+  `fix/encoder-validation-damped-swings`) were deleted. `origin` now holds `main`,
+  `fix/scorer-period-fallback` (#128, on hold), `gait-app` (never to be merged into
+  `main`), `claude/neuromech-recentred-fast-lift`, `deck-assets`,
+  `feat/synthetic-trial-generator` and `wip/research-mode-2026-09-15`.
 - Unmerged deleted branches are kept as local `archive/*` tags (see 5.5).
 
 ## 5. Reference
