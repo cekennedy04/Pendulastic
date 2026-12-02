@@ -183,7 +183,10 @@ def test_small_cells_are_not_shown_and_the_tables_build():
     assert "n<3" in block and "### C1." in block and "### C6." in block
     stroke_cells = [ln for ln in block.splitlines() if ln.startswith("| twist, total RMS")]
     assert stroke_cells and "n<3" in stroke_cells[0]
-    s = sc.shares(_rows(), "opt")
+    rows = _rows()
+    before = [dict(r) for r in rows]
+    s = sc.shares(rows, "opt")
+    assert rows == before                                    # the caller's rows are not altered
     assert s["n"] == 12 and 0 < s["tip_slow"] < 1
     assert sc.shares(_rows(), "imu") is None
 

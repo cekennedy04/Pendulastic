@@ -465,8 +465,9 @@ def measure_rows(rows: list, prefix: str, registry: str = "question", extra=None
 
 def shares(rows: list, prefix: str) -> Optional[dict]:
     """Median over participants of each part's share of the total mean square,
-    tip and twist together, for the set-A trials of one instrument."""
-    rs = lm.select(rows, prefix)
+    tip and twist together, for the set-A trials of one instrument. Works on
+    copies; the caller's rows are left as they were."""
+    rs = [dict(r) for r in lm.select(rows, prefix)]
     out = {}
     for name in ("tip", "twist"):
         for part in ("slow", "locked", "noise"):
