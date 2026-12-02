@@ -327,12 +327,32 @@ Older, still open:
   at EMA 0.3 and are withdrawn; on the reference footing the change moves 4 trials, one of
   them clearly away from its optical score. A guard finding (4 to 8 Hz clonus aliasing)
   is not fixed.
+  **Second review, 2026-12-02 (fresh agent, read-only): do not merge.** At the app's 100 Hz
+  a drop-and-hold curve with 3.75 Hz clonus goes from PT 1.79 to 0.43, because peak
+  thinning hides the fast wobble from the 2 Hz limit. The branch is 82 commits behind and
+  would set the core back to 0.4.1, and withdrawn corpus claims are still in its scorer
+  comments. **Checked on real recordings the same day, current footing, Python scorer
+  with and without the fallback:** it changes 2 of 194 phone curves on screen (one
+  towards its optical score, one away), 4 of 194 stored (two towards, two away) and 3 of
+  284 OptiTrack shank curves. So on recordings the defect is rare and the fallback is not
+  shown to be more accurate. No rewrite is planned; the PR stays on hold. A rewrite would
+  first need a guard that survives a frequency, amplitude and sample-rate sweep in all
+  three languages and a corpus run where the changed trials move towards optical.
+- **#150** `fix/lateral-review-nits`: `period_of()` no longer calls a malformed date
+  "late", and `shares()` no longer writes into its caller's rows. No number changes.
+  Waiting for the owner's word to merge.
 - **Branch cleanup 2026-11-30:** stale remote branches were deleted. `origin` now holds
   `main`, the two PR branches then open (#141 has since merged, 2026-12-01), four merged PR branches
   (`analysis/control-pt-score-distribution`, `analysis/smoothing-filter-cost-benefit`,
   `feat/encoder-pendulum-validation-pipeline`, `fix/live-result-passthrough`) and
   `claude/neuromech-recentred-fast-lift`, `deck-assets`, `feat/synthetic-trial-generator`,
   `wip/research-mode-2026-09-15`.
+- **Branch cleanup 2026-12-02:** the four merged PR branches named above and nine more
+  merged ones (the December analysis and status branches, `feat/lateral-motion-by-group`,
+  `fix/encoder-validation-damped-swings`) were deleted. `origin` now holds `main`,
+  `fix/scorer-period-fallback` (#128, on hold), `gait-app` (never to be merged into
+  `main`), `claude/neuromech-recentred-fast-lift`, `deck-assets`,
+  `feat/synthetic-trial-generator` and `wip/research-mode-2026-09-15`.
 - Unmerged deleted branches are kept as local `archive/*` tags (see 5.5).
 
 ## 5. Reference
@@ -520,7 +540,10 @@ These are not interchangeable.
 
 History is in `docs/reports/` and the PRs. One line each.
 
-- **#98** AHRS gravity-seed fix (core 0.2.0). Changes every scored phone trial.
+- **#98** AHRS gravity-seed fix (core 0.2.0). Changes every scored phone trial. The "23" and
+  "24 verdict changes" quoted for it are one 2026-11-10 run counted two ways
+  (`docs/reports/2026-12-02-seed-fix-verdict-count.md`); the reports behind them are
+  local only.
 - **#105** drift-correction bound and re-derived `HEALTHY_REF` (core 0.3.0); #94 closed.
 - **#110** app on the Python reference footing (core 0.4.0); deployed 2026-11-17.
 - **#116** bench-readiness web release; build `522923b0ba75` deployed 2026-11-17.
