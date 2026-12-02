@@ -65,24 +65,6 @@ fn fmt_usize_array(vals: &[usize]) -> String {
 /// and a mid-trial sensor dropout can add more) serialise as JSON `null`,
 /// same as `params_json::params_to_json`.
 pub fn trajectory_to_json(r: &TrialResult, p: &PtParams) -> String {
-    trajectory_json_with_neutral(r, p, p.neutral_deg)
-}
-
-/// The same payload for params scored under the ANALYSIS convention
-/// (`detrend = true`), so a plot drawn beside analysis numbers marks the
-/// extrema those numbers were computed from (crate 0.5.1).
-///
-/// `t` and `angle_deg` are the same trace as [`trajectory_to_json`]'s: the
-/// replayed angle, NOT drift-corrected. Only the marks differ. `peak_idx`,
-/// `trough_idx` and `release_idx` come from `p`, and `neutral_deg` is
-/// `p.neutral_deg_raw`, the settled-tail median in the space of the trace
-/// that is drawn. `p.neutral_deg` is in the drift-corrected space and would
-/// sit off the drawn curve by the correction accumulated over the trial.
-pub fn trajectory_to_json_analysis(r: &TrialResult, p: &PtParams) -> String {
-    trajectory_json_with_neutral(r, p, p.neutral_deg_raw)
-}
-
-fn trajectory_json_with_neutral(r: &TrialResult, p: &PtParams, neutral_deg: f64) -> String {
     let release_idx = p.t_r.first().map(|&t0| find_full_index(&r.t, t0)).unwrap_or(0);
 
     let peak_idx: Vec<usize> = p
@@ -106,6 +88,6 @@ fn trajectory_json_with_neutral(r: &TrialResult, p: &PtParams, neutral_deg: f64)
         release_idx,
         fmt_usize_array(&peak_idx),
         fmt_usize_array(&trough_idx),
-        fmt_f64(neutral_deg),
+        fmt_f64(p.neutral_deg),
     )
 }

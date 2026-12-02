@@ -66,12 +66,8 @@ class FakeWorker {
         // The refusal is the one thing staged: the core's own message with
         // the analysis pair withheld under the core's own refusal code.
         if (this.trial.refuse) {
-          out = { ...msg, paramsDetrended: null, ptScoreDetrended: null, trajectoryDetrended: null,
+          out = { ...msg, paramsDetrended: null, ptScoreDetrended: null,
             scoringQualityDetrended: null, detrendedRefusal: this.trial.refuse };
-        }
-        // A wasm from before crate 0.5.1: analysis numbers, no analysis trajectory.
-        if (this.trial.noAnalysisTrajectory) {
-          out = { ...out, trajectoryDetrended: null };
         }
         results.push(out);
       }
@@ -136,32 +132,22 @@ test('a live result reaches the stored record whole, in the analysis convention'
   assert.ok(result.provenance.scoringFooting, 'the wasm must name its footing');
   assert.equal(record.scoring_footing, result.provenance.scoringFooting);
   assert.equal(record.score_formula_id, result.provenance.scoreFormulaId);
-  // The stored waveform is the analysis pass's: the same trace as the live
-  // one, with the marks the stored numbers were computed from.
-  assert.ok(result.trajectoryDetrended, 'the wasm must return the analysis trajectory (crate 0.5.1)');
-  assert.deepEqual(record.trajectory, result.trajectoryDetrended);
-  assert.equal(record.trajectory_convention, 'analysis');
-  assert.deepEqual(result.trajectoryDetrended.t, result.trajectory.t);
-  assert.deepEqual(result.trajectoryDetrended.angle_deg, result.trajectory.angle_deg);
-  assert.notEqual(result.trajectoryDetrended.neutral_deg, result.trajectory.neutral_deg,
-    'the two passes must mark this swing differently');
+  assert.deepEqual(record.trajectory, result.trajectory);
   assert.ok(record.raw_jsonl.length > 1000, 'the raw log is stored with the trial');
   assert.equal(record.side, 'left');
   assert.equal(record.quick_test, false);
 });
 
-// Option A: one trial, one set of numbers. The capture screen shows the pass
-// the record holds, so the score here is the one Trials, a reopened trial,
-// trends and the export will show for this trial.
-test('the capture screen shows the stored (analysis) score and says so', () => {
+test('the capture screen shows the live score and says so', () => {
   const { result } = first;
   assert.equal(el('pt-score').hidden, false);
-  assert.equal(el('pt-score-value').textContent, result.ptScoreDetrended.score.toFixed(4));
-  assert.notEqual(result.ptScoreDetrended.score.toFixed(4), result.ptScore.score.toFixed(4),
-    'the two conventions must score this swing differently for the check to mean anything');
-  assert.equal(el('pt-score-label').textContent, 'Score for this trial');
+  assert.equal(el('pt-score-value').textContent, result.ptScore.score.toFixed(4));
+  assert.equal(el('pt-score-label').textContent, 'Real-time estimate');
   assert.equal(el('convention-note').hidden, false);
-  assert.equal(el('convention-note').textContent, 'Shown and saved: analysis (drift-corrected).');
+  assert.equal(
+    el('convention-note').textContent,
+    'Shown here: live (no drift correction). Saved record: analysis (drift-corrected), so its numbers can differ.',
+  );
 });
 
 test('a refused analysis pass stores the live numbers and both screens say so', { timeout: 30000 }, async () => {
@@ -172,14 +158,11 @@ test('a refused analysis pass stores the live numbers and both screens say so', 
   assert.deepEqual(record.params, picked(result.params));
   assert.deepEqual(record.scoring_quality, result.scoringQuality);
   assert.equal(record.scoring_footing, result.provenance.scoringFooting);
-  assert.deepEqual(record.trajectory, result.trajectory);
-  assert.equal(record.trajectory_convention, 'live');
-  assert.equal(el('pt-score-value').textContent, result.ptScore.score.toFixed(4));
   assert.equal(
     el('convention-note').textContent,
-    'Shown and saved: live (no drift correction); the analysis pass was refused (too few samples). Not comparable with drift-corrected trials.',
+    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis pass was refused (too few samples).',
   );
-  assert.notEqual(second.result.ptScore.score.toFixed(4), first.result.ptScoreDetrended.score.toFixed(4),
+  assert.notEqual(second.result.ptScore.score.toFixed(4), first.result.ptScore.score.toFixed(4),
     'the two trials must score differently for the header checks below to mean anything');
 });
 
@@ -198,8 +181,10 @@ test('a reopened trial shows its own score header, not the last capture\'s', asy
   assert.equal(el('pt-score-value').textContent, first.result.ptScoreDetrended.score.toFixed(4));
   assert.notEqual(el('pt-score-value').textContent, second.result.ptScore.score.toFixed(4));
   assert.equal(el('convention-note').hidden, false);
-  // The same number the capture screen showed for this trial.
-  assert.equal(el('convention-note').textContent, 'Stored record: analysis (drift-corrected).');
+  assert.equal(
+    el('convention-note').textContent,
+    'Stored record: analysis (drift-corrected). Waveform marks, neutral line and angle scale: live.',
+  );
 
   await openTrial(1);
   await until(() => el('pt-score-value').textContent === second.result.ptScore.score.toFixed(4),
@@ -255,26 +240,9 @@ test('a new capture after a reopened trial is labelled live again', { timeout: 3
   assert.equal(el('convention-note').hidden, true, 'the reopened trial\'s line stayed up under a new trial');
   await el('stop').fire('click');
   await until(() => storedTrials().length === 3, 'the third trial to be stored');
-  assert.equal(el('pt-score-label').textContent, 'Score for this trial');
+  assert.equal(el('pt-score-label').textContent, 'Real-time estimate');
   assert.equal(el('export-actions').hidden, false, 'a capture offers its own raw-log export');
-  assert.equal(el('convention-note').textContent, 'Shown and saved: analysis (drift-corrected).');
-});
-
-// A cached wasm from before crate 0.5.1 returns analysis numbers and no
-// analysis trajectory. The numbers are still the analysis pass's; the
-// waveform keeps the live marks and both screens say so.
-test('analysis numbers without an analysis trajectory keep the live marks, named', { timeout: 30000 }, async () => {
-  const { result, record } = await capture({
-    samples: swing({ peak: 3.0, decay: 0.85, bias: 0.01 }), refuse: null, noAnalysisTrajectory: true });
-  assert.equal(record.drift_correction, 'analysis');
-  assert.deepEqual(record.trajectory, result.trajectory);
-  assert.equal(record.trajectory_convention, 'live');
-  assert.equal(el('pt-score-value').textContent, result.ptScoreDetrended.score.toFixed(4));
-  assert.equal(
-    el('convention-note').textContent,
-    'Shown and saved: analysis (drift-corrected). Waveform marks, neutral line and angle scale: live.',
-  );
-  dbStores.get('trials').rows.delete(record.id);
+  assert.match(el('convention-note').textContent, /^Shown here: live \(no drift correction\)\./);
 });
 
 test('trends draw live and analysis as separate, named series', async () => {
