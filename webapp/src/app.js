@@ -385,10 +385,12 @@ export function displayedResult(action) {
 }
 
 // What the score header is called. A captured trial's header is the score
-// just computed for it; a reopened trial's is recomputed from the stored
-// record's params against today's reference. Both are the convention the
-// line under them names (score-convention.js).
-export const LIVE_SCORE_LABEL = 'Real-time estimate';
+// just computed for it, on the convention the line under it names
+// (score-convention.js), which is the one saved with the trial. It is not a
+// "real-time estimate": under option A that is the drift-corrected, post-hoc
+// score. A reopened trial's is recomputed from the stored record's params
+// against today's reference.
+export const LIVE_SCORE_LABEL = 'Score for this trial';
 export const STORED_SCORE_LABEL = 'Stored record (score recomputed)';
 
 // How long a tapped stored trial waits for the wasm before it is shown

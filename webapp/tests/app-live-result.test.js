@@ -159,7 +159,7 @@ test('the capture screen shows the stored (analysis) score and says so', () => {
   assert.equal(el('pt-score-value').textContent, result.ptScoreDetrended.score.toFixed(4));
   assert.notEqual(result.ptScoreDetrended.score.toFixed(4), result.ptScore.score.toFixed(4),
     'the two conventions must score this swing differently for the check to mean anything');
-  assert.equal(el('pt-score-label').textContent, 'Real-time estimate');
+  assert.equal(el('pt-score-label').textContent, 'Score for this trial');
   assert.equal(el('convention-note').hidden, false);
   assert.equal(el('convention-note').textContent, 'Shown and saved: analysis (drift-corrected).');
 });
@@ -255,7 +255,7 @@ test('a new capture after a reopened trial is labelled live again', { timeout: 3
   assert.equal(el('convention-note').hidden, true, 'the reopened trial\'s line stayed up under a new trial');
   await el('stop').fire('click');
   await until(() => storedTrials().length === 3, 'the third trial to be stored');
-  assert.equal(el('pt-score-label').textContent, 'Real-time estimate');
+  assert.equal(el('pt-score-label').textContent, 'Score for this trial');
   assert.equal(el('export-actions').hidden, false, 'a capture offers its own raw-log export');
   assert.equal(el('convention-note').textContent, 'Shown and saved: analysis (drift-corrected).');
 });
