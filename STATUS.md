@@ -295,7 +295,7 @@ Older, still open:
   `neuromech/designer/PtScore.cs` (given-release, `detrend=False` path only; no release
   detector and no drift correction). `tests/test_pt_zone_parity.py` pins every
   `HEALTHY_REF` copy to Python.
-- **Current identifiers:** `SCORE_FORMULA_ID` `pt5trough-ref-2026-11-16`; core 0.5.0;
+- **Current identifiers:** `SCORE_FORMULA_ID` `pt5trough-ref-2026-11-16`; core 0.5.1;
   replay footing `ref-100hz-ema0.5-flexrec`.
 - **Score:** five terms (`omega_max_n` shown, not scored); N counted from the first
   trough; a 2.0 s minimum scorable span in all three ports.
