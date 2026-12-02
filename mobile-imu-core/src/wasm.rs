@@ -133,15 +133,6 @@ impl WasmSession {
         Some(params_json::params_to_json(&p))
     }
 
-    /// The waveform payload for the ANALYSIS convention: the same trace as
-    /// `finish_trajectory`, with the extrema and neutral of the detrended
-    /// pass (`trajectory_json::trajectory_to_json_analysis`). `undefined`
-    /// when that pass does not score.
-    pub fn finish_trajectory_detrended(&self) -> Option<String> {
-        let (r, p) = self.inner.finish_with(None, true).ok()?;
-        Some(trajectory_json::trajectory_to_json_analysis(&r, &p))
-    }
-
     /// Why scoring under the chosen convention produced no result, as a stable
     /// code (`TrialError::code`), or `undefined` when it scored. Lets a stored
     /// record that fell back to the live convention say why, instead of

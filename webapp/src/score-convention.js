@@ -1,12 +1,13 @@
 // Names for the two drift conventions, and the one line each screen shows.
 //
 // A live trial is scored twice (worker.js): the LIVE convention (no drift
-// correction) and the ANALYSIS convention (drift-corrected). Every screen
-// shows ONE of them for a trial, the same one: the analysis convention when
-// that pass scored, otherwise the live one (option A; `displayedResult` in
-// app.js makes the choice once, for the capture screen and the record). The
-// line still names it, because trials stored on the live convention exist:
-// every trial from before PR #133, and any the analysis pass refuses.
+// correction, what the capture screen shows) and the ANALYSIS convention
+// (drift-corrected, what the stored record, the Trials list, a reopened trial,
+// trends and the export hold). The two can differ on the same trial, so every
+// screen that shows a score or the scored parameters says which one it is
+// showing. Interim (PR #133, option B): the intended end state is the
+// analysis convention on every screen, which needs a detrended trajectory
+// from the Rust core.
 //
 // Pure: no DOM, no wasm. Changes no number.
 
@@ -17,8 +18,6 @@ export const ANALYSIS_LABEL = 'analysis (drift-corrected)';
 // scored without the correction.
 export const ANALYSIS_REJECTED_LABEL = 'analysis (drift correction rejected, scored without it)';
 export const FOOTING_NOT_RECORDED = 'footing not recorded';
-// Beside analysis numbers whose waveform is still the live pass's.
-export const LIVE_MARKS_NOTE = 'Waveform marks, neutral line and angle scale: live.';
 
 // A record without the field predates it and holds live numbers; export.js
 // reads it the same way.
@@ -45,23 +44,17 @@ function refusalWords(code) {
 // analysis pair arrived (so the saved record holds it); `refusal` is the
 // worker's `detrendedRefusal` when it did not; `scoringQuality` is the
 // analysis pass's own report.
-//
-// One convention is shown and saved. `analysisMarks` is whether the waveform's
-// marks are the analysis pass's too (false on a wasm without the analysis
-// trajectory, crate before 0.5.1).
-export function captureConventionNote({
-  analysisStored, refusal = null, scoringQuality = null, analysisMarks = true,
-} = {}) {
+export function captureConventionNote({ analysisStored, refusal = null, scoringQuality = null } = {}) {
+  const shown = `Shown here: ${LIVE_LABEL}.`;
   if (analysisStored) {
-    const marks = analysisMarks ? '' : ` ${LIVE_MARKS_NOTE}`;
-    return `Shown and saved: ${analysisLabel(scoringQuality)}.${marks}`;
+    return `${shown} Saved record: ${analysisLabel(scoringQuality)}, so its numbers can differ.`;
   }
   // 'not_available' is the worker's own code for a wasm without the analysis
   // exports. No code at all is not a reason, so none is claimed.
   let why = 'the analysis numbers are not available';
   if (refusal === 'not_available') why = 'this build has no analysis pass';
   else if (refusal != null) why = `the analysis pass was refused (${refusalWords(refusal)})`;
-  return `Shown and saved: ${LIVE_LABEL}; ${why}. Not comparable with drift-corrected trials.`;
+  return `${shown} Saved record: the same live numbers; ${why}.`;
 }
 
 // A stored trial reopened from the Trials list. null for a recording with no
@@ -69,10 +62,9 @@ export function captureConventionNote({
 export function storedConventionNote(trial) {
   if (!trial || trial.params == null) return null;
   if (conventionOf(trial) === 'analysis') {
-    // A record from before the analysis trajectory (crate 0.5.1) holds the
-    // live pass's trajectory beside analysis numbers, and says so.
-    if (trial.trajectory_convention === 'analysis') return `Stored record: ${analysisLabel(trial.scoring_quality)}.`;
-    return `Stored record: ${analysisLabel(trial.scoring_quality)}. ${LIVE_MARKS_NOTE}`;
+    // The stored trajectory is the live pass's: its marks, its neutral line
+    // and the angles on its axis are too.
+    return `Stored record: ${analysisLabel(trial.scoring_quality)}. Waveform marks, neutral line and angle scale: live.`;
   }
   const refusal = trial.analysis_refusal;
   if (refusal == null) return `Stored record: ${LIVE_LABEL}.`;

@@ -114,7 +114,6 @@ export function nextOutcome(latched, event) {
     if ('ptScore' in event) action.ptScore = event.ptScore;
     // The analysis-convention pair rides alongside, same only-when-present rule.
     if ('paramsDetrended' in event) action.paramsDetrended = event.paramsDetrended;
-    if ('trajectoryDetrended' in event) action.trajectoryDetrended = event.trajectoryDetrended;
     if ('ptScoreDetrended' in event) action.ptScoreDetrended = event.ptScoreDetrended;
     if ('detrendedRefusal' in event) action.detrendedRefusal = event.detrendedRefusal;
     if ('scoringQuality' in event) action.scoringQuality = event.scoringQuality;
@@ -346,51 +345,11 @@ const ZONE_UNCALIBRATED_LABEL = 'not classified';
 // a failure in a demo, when it is a deliberate gate.
 export const ZONE_UNCALIBRATED_NOTE = 'zones not yet calibrated';
 
-// Pure: the ONE set of numbers a scored trial is shown with and stored with
-// (option A). The capture screen used to render the live pass while the
-// record stored the analysis pass, so one trial read differently on the
-// capture screen than in Trials, a reopened trial, trends and the export.
-// onResult renders this and hands the same object to persistTrial, so the two
-// cannot part again.
-//
-// The analysis (drift-corrected) convention whenever that pass scored: it is
-// what the cohort reports use. Otherwise (the core refused it, or a cached
-// wasm predates it) the live pass, with the reason.
-//
-// `trajectory` follows the same choice. The analysis trajectory is the same
-// trace with that pass's marks (crate 0.5.1); a wasm without it keeps the
-// live marks, and `trajectoryConvention` records which.
-export function displayedResult(action) {
-  if (action.paramsDetrended != null) {
-    const marks = action.trajectoryDetrended != null;
-    return {
-      convention: 'analysis',
-      refusal: null,
-      params: action.paramsDetrended,
-      ptScore: action.ptScoreDetrended ?? null,
-      trajectory: marks ? action.trajectoryDetrended : (action.trajectory ?? null),
-      trajectoryConvention: marks ? 'analysis' : 'live',
-      scoringQuality: action.scoringQualityDetrended ?? null,
-    };
-  }
-  return {
-    convention: 'live',
-    refusal: action.detrendedRefusal ?? 'not_available',
-    params: action.params,
-    ptScore: action.ptScore ?? null,
-    trajectory: action.trajectory ?? null,
-    trajectoryConvention: 'live',
-    scoringQuality: action.scoringQuality ?? null,
-  };
-}
-
-// What the score header is called. A captured trial's header is the score
-// just computed for it, on the convention the line under it names
-// (score-convention.js), which is the one saved with the trial. It is not a
-// "real-time estimate": under option A that is the drift-corrected, post-hoc
-// score. A reopened trial's is recomputed from the stored record's params
-// against today's reference.
-export const LIVE_SCORE_LABEL = 'Score for this trial';
+// What the score header is called. A captured trial's header is the live
+// pass's score; a reopened trial's is recomputed from the stored record, which
+// is a different convention (score-convention.js), so it is not called a
+// real-time estimate.
+export const LIVE_SCORE_LABEL = 'Real-time estimate';
 export const STORED_SCORE_LABEL = 'Stored record (score recomputed)';
 
 // How long a tapped stored trial waits for the wasm before it is shown
@@ -751,11 +710,10 @@ if (typeof document !== 'undefined') {
   // increment/decrement live entirely on the caller's side rather than
   // split between here and there. persistTrial is only ever invoked from
   // that one call site.
-  //
-  // `shown` is `displayedResult(action)`, the object the capture screen was
-  // just rendered from, or null for an unscored recording.
-  async function persistTrial(shown, rawJsonl,
-                              { lateralMotion = null, provenance = null, axisFit = undefined } = {}) {
+  async function persistTrial(params, trajectory, rawJsonl, ptScore,
+                              paramsDetrended, ptScoreDetrended, lateralMotion,
+                              detrendedRefusal, scoringQuality, scoringQualityDetrended,
+                              provenance = null, axisFit = undefined) {
     // The STORED record uses the analysis convention (detrend=true) so it
     // agrees with the cohort reports it will be compared against; the live
     // screen keeps the capture app's convention. Which one produced a stored
@@ -765,10 +723,9 @@ if (typeof document !== 'undefined') {
     // pair when the analysis pair is unavailable (an older cached wasm), and
     // says so in the same field rather than storing one convention under the
     // other's name.
-    const useDetrended = shown?.convention === 'analysis';
-    const storedParams = shown?.params ?? null;
-    const storedScore = shown?.ptScore ?? null;
-    const trajectory = shown?.trajectory ?? null;
+    const useDetrended = paramsDetrended != null;
+    const storedParams = useDetrended ? paramsDetrended : params;
+    const storedScore = useDetrended ? ptScoreDetrended : ptScore;
     await ensureSessionReady();
     const record = makeTrialRecord({
       sessionId: currentSession.id,
@@ -792,11 +749,11 @@ if (typeof document !== 'undefined') {
       // (e.g. 'insufficient_samples'), or 'not_available' for a cached wasm
       // that predates the analysis convention. null when the analysis pair
       // was stored.
-      analysisRefusal: useDetrended ? null : (shown?.refusal ?? 'not_available'),
+      analysisRefusal: useDetrended ? null : (detrendedRefusal ?? 'not_available'),
       // How the STORED params were reached: which drift correction, any
       // correction dropped, and the quality flags. null = not reported (an
       // older wasm), never "no flags".
-      scoringQuality: shown?.scoringQuality ?? null,
+      scoringQuality: (useDetrended ? scoringQualityDetrended : scoringQuality) ?? null,
       // null means NOT MEASURED and is stored as such -- see makeTrialRecord.
       lateralMotion: lateralMotion ?? null,
       // The axis fit's report and flags; undefined (an older wasm) is stored
@@ -809,9 +766,6 @@ if (typeof document !== 'undefined') {
       scoringFooting: provenance?.scoringFooting ?? null,
       params: storedParams,
       trajectory,
-      // Which pass the trajectory's marks are from. Not stated for an
-      // unscored recording, which has no trajectory.
-      trajectoryConvention: shown ? shown.trajectoryConvention : undefined,
       rawJsonl,
       // NOT BUILD_ID: that is the offline shell's cache key and now changes
       // whenever any CSS/JS file changes, which has nothing to do with the
@@ -2356,9 +2310,7 @@ if (typeof document !== 'undefined') {
   function onResult(m) {
     const { latched, action } = nextOutcome(faulted, m);
     faulted = latched;
-    // One set of numbers for this screen and for the record (option A).
-    const shown = action ? displayedResult(action) : null;
-    const p = shown ? shown.params : null;
+    const p = m.params;
     // RETAIN, never overwrite (fix C1). This was an unconditional
     // `exportSession = session`, and on the normal completion path -- the
     // only completion path -- `session` is ALREADY `null` by the time this
@@ -2373,22 +2325,21 @@ if (typeof document !== 'undefined') {
     if (!action) return; // a fault already latched this trial -- ignore the bounce
     el('guide').className = '';
     el('guide').textContent = 'scored';
-    drawWaveform(shown.trajectory);
-    renderPtScore(shown.ptScore);
-    // Everything on this screen is `shown`, the pass the record persisted
-    // below holds too. The line names which.
+    drawWaveform(action.trajectory);
+    renderPtScore(action.ptScore);
+    // Everything on this screen is the LIVE pass. The record persisted below
+    // holds the analysis pass when there is one, so the line says both.
     el('pt-score-label').textContent = LIVE_SCORE_LABEL;
     showParamSelectFor(p);
     renderResult(p);
     renderConvention(captureConventionNote({
-      analysisStored: shown.convention === 'analysis',
+      analysisStored: action.paramsDetrended != null,
       refusal: action.detrendedRefusal,
       scoringQuality: action.scoringQualityDetrended,
-      analysisMarks: shown.trajectoryConvention === 'analysis',
     }));
     renderLateral(action.lateralMotion);
     renderAxisFit(action.axisFit);
-    renderMetricList(p, shown.ptScore);
+    renderMetricList(p, action.ptScore);
     showExportControls();
     resetToIdle();
 
@@ -2440,9 +2391,10 @@ if (typeof document !== 'undefined') {
       sessionBusyCount++;
       Promise.resolve()
         .then(() => capture.exportJsonl())
-        .then((rawJsonl) => persistTrial(shown, rawJsonl, {
-          lateralMotion: action.lateralMotion, provenance: action.provenance, axisFit: action.axisFit,
-        }))
+        .then((rawJsonl) => persistTrial(p, action.trajectory, rawJsonl, action.ptScore,
+                                         action.paramsDetrended, action.ptScoreDetrended, action.lateralMotion,
+                                         action.detrendedRefusal, action.scoringQuality,
+                                         action.scoringQualityDetrended, action.provenance, action.axisFit))
         .catch((err) => {
           el('session-status').textContent =
             `trial was scored but NOT saved: ${err instanceof Error ? err.message : String(err)}`;
@@ -2506,7 +2458,7 @@ if (typeof document !== 'undefined') {
         sessionBusyCount++;
         Promise.resolve()
           .then(() => capture.exportJsonl())
-          .then((rawJsonl) => persistTrial(null, rawJsonl))
+          .then((rawJsonl) => persistTrial(null, null, rawJsonl, null, null, null, null))
           .catch((err) => {
             el('session-status').textContent =
               `unscorable trial NOT saved: ${err instanceof Error ? err.message : String(err)}`;
