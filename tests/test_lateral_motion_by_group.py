@@ -339,6 +339,8 @@ def test_adjustment_leaves_out_groups_under_three_and_needs_the_reference():
 def test_period_and_day_come_from_the_date():
     assert lm.period_of("2026-07-31") == "early" and lm.period_of("2026-08-01") == "late"
     assert lm.period_of("") == "" and lm.period_of(None) == ""
+    assert lm.period_of("not a date") == "" and lm.period_of("2026-13-45") == ""
+    assert lm.period_of("2026-08-01T10:30:00") == "late"
     assert lm.day_number("2026-01-11") == 10.0 and math.isnan(lm.day_number("not a date"))
     (r,) = lm.with_dates([_row("1", "MS", "left", 1, 5.0, date="2026-09-02")])
     assert (r["period"], r["late"]) == ("late", 1.0) and r["day"] == 244.0
