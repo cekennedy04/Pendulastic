@@ -63,6 +63,16 @@ export async function createSession({ beta, emaAlpha, wasmSource }) {
       const json = inner.finish_trajectory();
       return json === undefined ? undefined : JSON.parse(json);
     },
+    // The same trace with the ANALYSIS pass's release, peaks, troughs and
+    // neutral (crate 0.5.1), so the plot beside analysis numbers marks the
+    // extrema those numbers came from. undefined on a wasm without the export
+    // or when the analysis pass does not score; the page then keeps the live
+    // marks and says so.
+    finishTrajectoryDetrended: () => {
+      if (typeof inner.finish_trajectory_detrended !== 'function') return undefined;
+      const json = inner.finish_trajectory_detrended();
+      return json === undefined ? undefined : JSON.parse(json);
+    },
     // The composite Popović PT score -- `{score, zone, breakdown}` -- derived
     // at read time from the same underlying finish() computation, never
     // persisted (mobile-imu-core/src/pt_score.rs's module doc: HEALTHY_REF is
@@ -206,6 +216,7 @@ export function createWorkerHandler() {
               // Null rather than absent when unavailable, so the far end can
               // tell "not computed" from "dropped by structured clone".
               paramsDetrended: session.finishDetrended() ?? null,
+              trajectoryDetrended: session.finishTrajectoryDetrended() ?? null,
               ptScoreDetrended: session.finishPtScoreDetrended() ?? null,
               // Why paramsDetrended is null, when it is (null when it scored).
               detrendedRefusal: session.detrendedRefusal(),
