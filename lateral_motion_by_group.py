@@ -201,10 +201,13 @@ def usable(row: dict, prefix: str) -> bool:
 
 def period_of(date: Optional[str], boundary: str = PERIOD_BOUNDARY) -> str:
     """"early" before the boundary date, "late" on or after it, "" if the
-    trial has no date. ISO dates compare as text."""
-    if not date:
+    trial has no date or one that is not an ISO date (it used to count as
+    "late")."""
+    try:
+        day = datetime.date.fromisoformat(str(date)[:10])
+    except (TypeError, ValueError):
         return ""
-    return "early" if str(date)[:10] < boundary else "late"
+    return "early" if day < datetime.date.fromisoformat(boundary) else "late"
 
 
 def day_number(date: Optional[str]) -> float:
