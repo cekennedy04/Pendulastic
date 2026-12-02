@@ -109,9 +109,7 @@ Older, still open:
 
 ### Not started
 
-- Lateral swing as a PT parameter.
 - Parameter weights.
-- Gait with two IMUs.
 
 ## 1. Tracking validation
 
@@ -167,6 +165,14 @@ Older, still open:
   the hold. Sensor rotation against shank rotation: RMSE median 3.86 deg. Gain 1.00 and
   r 0.99 are from `docs/reports/2026-11-18-imu-vs-optitrack-validation.md`. App angle after
   the axis fix (#130): RMSE median 4.79 deg, gain 0.93.
+- **Numbers for the abstract (2026-12-01):**
+  `docs/reports/2026-12-01-abstract-imu-vs-optitrack.md`, script
+  `abstract_imu_optitrack.py`. Owner's choice: shank rotation primary, knee angle
+  secondary. Sensor against shank rotation: RMSE median 3.86 deg (95 % CI 3.08 to 4.25,
+  bootstrap over participants), gain 1.00, bias -0.4 deg. App angle against the refit knee
+  angle: RMSE median 8.39 deg, bias +7.0 deg (limits -11.8 to +25.8), r 0.991; the thigh
+  moves a median of 13.9 deg and the offset rises with it (Spearman 0.56). The knee-angle claim stays unsupported. 12 of the 13
+  participants are patients. No abstract text is written beyond two supported sentences.
 - **The 2026-11-18 report's app figures** (gain 0.85, RMSE 8.7 deg) are on the axis rule
   before #130. Its sensor figures stand.
 - **Replay clock (#137):** corpus recordings are replayed on the desktop receive clock,
@@ -192,7 +198,7 @@ Older, still open:
   same 145 pairs. Four corpus trials have the optical and the phone curve both inverted.
 - **Entry points:** `imu_optitrack_validation.py`, `batch_imu_vs_optitrack_rmse.py`,
   `rmse_pipeline_common.py`, `corpus_replay_clock.py`,
-  `smoothing_filter_cost_benefit.py`.
+  `smoothing_filter_cost_benefit.py`, `abstract_imu_optitrack.py`.
 - **Next step in the supervisor's order:** people with OptiTrack, phone data and the PTs'
   MAS assessments, after 1a to 1c.
 
@@ -225,16 +231,64 @@ Older, still open:
   the encoder by the release.
 - Not played on the rig. Note: `docs/reports/2026-11-18-neuromech-lambda-1p4.md`.
 
-### 2.3 Lateral swing as a PT parameter — NOT STARTED
+### 2.3 Lateral swing as a PT parameter — ANALYSED BY GROUP (#141), INCONCLUSIVE
 
+- Report: `docs/reports/2026-11-30-lateral-motion-by-group.md`; script
+  `lateral_motion_by_group.py` (merged 2026-12-01). Analysis only; the scorer, the Rust
+  core and the web app are unchanged, and lateral swing is not a score term.
+- **OptiTrack, out-of-plane tilt RMS, participant medians:** control 2.6 deg (9
+  participants), stroke 4.3 (4), MS 5.1 (9). Control against MS: shift -1.9 deg (95 %
+  interval -2.8 to -0.1), p = 0.027. Controls read lower than MS on every variant tried;
+  the p value depends on the definition (0.009 to 0.10).
+- **Group is confounded with recording period.** Most controls were recorded before
+  August, all stroke and most MS after. Adjusted for date, the MS offset falls from +1.5
+  to +0.2 deg (-0.8 to +1.2). Within the one period with both groups (7 controls, 4 MS)
+  the direction holds, p = 0.11.
+- **Not testable:** stroke (4 participants, all recorded late); controls on the phone
+  (fewer than three with phone recordings).
+- **What would resolve it:** controls and patients recorded in the same sessions, with
+  the same marker placement, operator and release.
+- No group is labelled SCI in the metadata (Unaffected Control, Stroke, MS).
 - The 2026-11-18 validation report found lateral motion measurable by both instruments,
   in moderate agreement, and unrelated to the PT score. It recommended keeping it as a
-  reported quality signal, not a score term.
+  reported quality signal, not a score term. Nothing in #141 changes that.
+- **Taken apart (2026-12-01, `docs/reports/2026-12-01-lateral-swing-components.md`,
+  `lateral_swing_components.py`).** About nine tenths of the out-of-plane rotation is an
+  offset that comes on during the drop and stays; motion in step with the swing is 1 to
+  2 deg. Measured against the axis of the swings after the drop the total is 7.0 / 12.9
+  / 16.4 deg (control / stroke / MS), larger than the tilt above, and the phone and
+  OptiTrack agree on it (15.3 against 15.8 deg on 158 shared trials). The offset follows
+  the recording date. Two leads survive the date adjustment or the within-period
+  comparison, uncorrected for 86 tests: twist in step with the swing, and sideways
+  travel of the knee centre. No independent review yet. Not a score term.
+- **Range in controls (same report, table C7; descriptive, one agent review).** Motion
+  in step with the swing is 5 to 13 % of the flexion swing in the 9 controls; all 4
+  stroke and 7 of 9 MS participants are above the highest control. In degrees (controls
+  0.8 to 2.5) it is 3 of 4 and 4 of 9. Not a cut-off: not adjusted for recording date
+  (every stroke participant was recorded late, most controls early), the patients'
+  swings are smaller, the upper end is one control, and the measure was picked after
+  looking at six. The phone has too few controls for a range.
+- **Lateral term in the PT score, tried offline (`docs/reports/2026-12-02-lateral-pt-score-term.md`,
+  `lateral_pt_score_term.py`; read by a second agent and Codex, no human review).** On
+  the OptiTrack shank curve, 9 controls against 13 patients, the 5-term score has AUC
+  0.74 to 0.76; with motion in step with the swing added as one more term, 0.87 to 0.92.
+  The gain is 0.11 to 0.19 across two curves and two forms of the measure; its interval
+  excludes zero on the curve as recorded and includes it once dropped frames are filled.
+  The lateral measure alone does as well as the combined score. Not a reason to change
+  the scorer: it follows the recording date, was picked on the same people, is partly
+  swing size, and cannot be tested on the phone (fewer than 3 controls).
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
 
-### 2.5 Gait with two IMUs — LATER, NOT STARTED
+### 2.5 Gait with two IMUs — SEPARATE PRODUCT, ON BRANCH `gait-app`
+
+- **Not part of Pendulastic (owner, 2026-12-01).** Gait with two phones is a separate
+  product on the long-lived branch `gait-app`, which is not merged into `main`. Pendulastic
+  stays solely the pendulum test.
+- A draft plan is on that branch (`docs/plans/2026-12-01-001-plan-gait-two-phone-draft.md`):
+  both shanks first, walking, healthy controls first. No code. Do not merge `gait-app` into
+  `main` or delete it.
 
 ## 3. Live app — LIVE AT MAIN (2026-11-30), NOT VALIDATED
 
@@ -278,12 +332,32 @@ Older, still open:
   at EMA 0.3 and are withdrawn; on the reference footing the change moves 4 trials, one of
   them clearly away from its optical score. A guard finding (4 to 8 Hz clonus aliasing)
   is not fixed.
+  **Second review, 2026-12-02 (fresh agent, read-only): do not merge.** At the app's 100 Hz
+  a drop-and-hold curve with 3.75 Hz clonus goes from PT 1.79 to 0.43, because peak
+  thinning hides the fast wobble from the 2 Hz limit. The branch is 82 commits behind and
+  would set the core back to 0.4.1, and withdrawn corpus claims are still in its scorer
+  comments. **Checked on real recordings the same day, current footing, Python scorer
+  with and without the fallback:** it changes 2 of 194 phone curves on screen (one
+  towards its optical score, one away), 4 of 194 stored (two towards, two away) and 3 of
+  284 OptiTrack shank curves. So on recordings the defect is rare and the fallback is not
+  shown to be more accurate. No rewrite is planned; the PR stays on hold. A rewrite would
+  first need a guard that survives a frequency, amplitude and sample-rate sweep in all
+  three languages and a corpus run where the changed trials move towards optical.
+- **#150** `fix/lateral-review-nits`: `period_of()` no longer calls a malformed date
+  "late", and `shares()` no longer writes into its caller's rows. No number changes.
+  Waiting for the owner's word to merge.
 - **Branch cleanup 2026-11-30:** stale remote branches were deleted. `origin` now holds
-  `main`, the two open PR branches, four merged PR branches
+  `main`, the two PR branches then open (#141 has since merged, 2026-12-01), four merged PR branches
   (`analysis/control-pt-score-distribution`, `analysis/smoothing-filter-cost-benefit`,
   `feat/encoder-pendulum-validation-pipeline`, `fix/live-result-passthrough`) and
   `claude/neuromech-recentred-fast-lift`, `deck-assets`, `feat/synthetic-trial-generator`,
   `wip/research-mode-2026-09-15`.
+- **Branch cleanup 2026-12-02:** the four merged PR branches named above and nine more
+  merged ones (the December analysis and status branches, `feat/lateral-motion-by-group`,
+  `fix/encoder-validation-damped-swings`) were deleted. `origin` now holds `main`,
+  `fix/scorer-period-fallback` (#128, on hold), `gait-app` (never to be merged into
+  `main`), `claude/neuromech-recentred-fast-lift`, `deck-assets`,
+  `feat/synthetic-trial-generator` and `wip/research-mode-2026-09-15`.
 - Unmerged deleted branches are kept as local `archive/*` tags (see 5.5).
 
 ## 5. Reference
@@ -472,7 +546,10 @@ These are not interchangeable.
 
 History is in `docs/reports/` and the PRs. One line each.
 
-- **#98** AHRS gravity-seed fix (core 0.2.0). Changes every scored phone trial.
+- **#98** AHRS gravity-seed fix (core 0.2.0). Changes every scored phone trial. The "23" and
+  "24 verdict changes" quoted for it are one 2026-11-10 run counted two ways
+  (`docs/reports/2026-12-02-seed-fix-verdict-count.md`); the reports behind them are
+  local only.
 - **#105** drift-correction bound and re-derived `HEALTHY_REF` (core 0.3.0); #94 closed.
 - **#110** app on the Python reference footing (core 0.4.0); deployed 2026-11-17.
 - **#116** bench-readiness web release; build `522923b0ba75` deployed 2026-11-17.
