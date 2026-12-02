@@ -16,10 +16,13 @@ def _params(**over):
 @pytest.mark.parametrize("keys", [tuple(pt._PARAM_KEYS), tuple(pt.ALL_PT_KEYS)])
 @pytest.mark.parametrize("params", [_params(N=3.0), _params(N=1.5, f=0.05), _params(R2n=0.4)])
 def test_the_divisor_is_the_scorers(keys, params):
+    params = {**params, "area_ratio": 2 * pt.HEALTHY_REF["area_ratio"]}   # one term always non-zero
     n = lt.n_scored(params, pt.HEALTHY_REF, keys)
-    one = pt.compute_pt_score_breakdown(params, pt.HEALTHY_REF, ["N"])["N"]
-    all_ = pt.compute_pt_score_breakdown(params, pt.HEALTHY_REF, list(keys))["N"]
-    assert all_ * n == pytest.approx(one)          # each term is its deviation over n
+    whole = pt.compute_pt_score_breakdown(params, pt.HEALTHY_REF, list(keys))
+    alone = sum(pt.compute_pt_score_breakdown(params, pt.HEALTHY_REF, [k])[k] for k in keys
+                if not (k == "f" and (params["f"] < 0.1 or params["N"] < 2.0)))
+    assert sum(whole.values()) > 0
+    assert sum(whole.values()) * n == pytest.approx(alone)   # each term is its deviation over n
 
 
 def test_a_lateral_value_at_the_reference_only_dilutes():
@@ -32,6 +35,7 @@ def test_a_lateral_value_at_the_reference_only_dilutes():
     assert lt.base_and_extended(p, keys, 4.0, 8.0)[1] == pytest.approx(ext)   # below: no credit
     assert lt.base_and_extended(p, keys, 16.0, 8.0)[1] == pytest.approx(ext + 1.0 / (n + 1))
     assert math.isnan(lt.base_and_extended(p, keys, float("nan"), 8.0)[1])
+    assert lt.base_and_extended(p, keys, 80.0, 8.0, cap=1.0)[1] == pytest.approx(ext + 1.0 / (n + 1))
 
 
 def test_auc_counts_ties_half():
@@ -54,7 +58,7 @@ def test_paired_auc_reports_the_gain_and_hides_small_classes():
     assert res["auc_a"] == pytest.approx(0.5) and res["auc_b"] == 1.0
     assert res["diff"] == pytest.approx(0.5) and res["ci_diff"][0] <= 0.5 <= res["ci_diff"][1]
     small = lt.paired_auc(_people(n_pat=2), "base", "extended", lambda g: True, n_boot=10)
-    assert small == {"n_control": 4, "n_patient": 2, "suppressed": True}
+    assert small == {"suppressed": True}                     # no exact count of a small class
     assert lt.paired_auc(_people(), "base", "extended", lambda g: g == "stroke")["suppressed"]
 
 
@@ -82,9 +86,16 @@ def _rows():
     return rows
 
 
+def _rows_with_lateral():
+    rows = _rows()
+    lt.add_lateral_columns(rows)
+    return rows
+
+
 def test_people_table_and_the_tables_build(monkeypatch):
     monkeypatch.setattr(lt.lm, "select", lambda rows, prefix, registry="question", extra=None:
                         [r for r in rows if extra is None or extra(r)])
+    monkeypatch.setattr(lt, "N_BOOT", 50)
     rows = _rows()
     lt.add_lateral_columns(rows)
     people = lt.people_table(rows, "shank", "locked_pct", tuple(pt._PARAM_KEYS))
@@ -93,9 +104,17 @@ def test_people_table_and_the_tables_build(monkeypatch):
     assert res["auc_a"] == pytest.approx(0.5) and res["auc_b"] == 1.0
     rows[0]["shank_status"] = "refused: no oscillation"          # dropped from both scores
     assert lt.people_table(rows, "shank", "locked_pct", tuple(pt._PARAM_KEYS))[0]["n_trials"] == 1
-    block = lt.build_tables(_rows())
+    rows[2]["shank_R2n"] = float("nan")                          # a missing parameter is not "healthy"
+    assert len(lt.usable_trials(rows, "shank", "locked_pct", tuple(pt._PARAM_KEYS))) == len(rows) - 2
+    odd = _rows() + [dict(_rows()[0], pid="x0", group="", trial_key="x0_0", leg_key="x0_L_pre")]
+    lt.add_lateral_columns(odd)
+    people = lt.people_table(odd, "shank", "locked_pct", tuple(pt._PARAM_KEYS))
+    assert lt.paired_auc(people, "base", "extended", lt.COMPARISONS[0][1], n_boot=10)["n_patient"] == 8
+    sizes = lt.term_sizes(_rows_with_lateral(), "shank", "locked_pct", tuple(pt._PARAM_KEYS))
+    assert sizes["control"]["lateral"] < sizes["MS"]["lateral"] < sizes["stroke"]["lateral"]
+    block = lt.build_tables(_rows(), n_boot=50)
     assert "### Trials behind the tables" in block and "control0" not in block
     late = [r for r in _rows()]
     for r in late:
         r["date"] = "2026-09-10"
-    assert "| the 5 scored terms | MS, early period only | n/a | n/a | n<3 |" in lt.build_tables(late)
+    assert "| the 5 scored terms | MS, early period only | a class has n<3 |" in lt.build_tables(late, n_boot=10)

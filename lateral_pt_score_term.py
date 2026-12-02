@@ -52,9 +52,13 @@ import lateral_motion_by_group as lm
 
 CURVES = (("shank", "OptiTrack shank curve, as recorded"),
           ("shank_filled", "OptiTrack shank curve, dropped frames filled"))
-#: (key, label, columns it is built from)
+#: (key, label)
 LATERAL = (("locked_pct", "motion in step with the swing, % of the flexion swing"),
            ("locked_rms", "motion in step with the swing, RMS (deg)"))
+PATIENTS = ("stroke", "MS")
+#: Sensitivity: the lateral deviation limited to this, about the most one of
+#: the scorer's own one-sided terms can reach.
+CAP = 1.0
 N_BOOT = 4000
 SEED = 20261202
 BEGIN, END = lm.BEGIN, lm.END
@@ -81,13 +85,15 @@ def n_scored(params: dict, ref: dict, keys: Sequence[str]) -> int:
     return sum(1 for k in keys if ok(k)) or len(keys)
 
 
-def lateral_deviation(value: float, ref: float) -> float:
-    """One-sided, like area_ratio: nothing at or below the reference."""
-    return max(0.0, value - ref) / max(abs(ref), 0.1)
+def lateral_deviation(value: float, ref: float, cap: Optional[float] = None) -> float:
+    """One-sided, like area_ratio: nothing at or below the reference. The
+    denominator has the scorer's floor of 0.1. `cap` limits the deviation."""
+    dev = max(0.0, value - ref) / max(abs(ref), 0.1)
+    return dev if cap is None else min(dev, cap)
 
 
 def base_and_extended(params: dict, keys: Sequence[str], lateral: float, lateral_ref: float,
-                      pt=None) -> tuple:
+                      pt=None, cap: Optional[float] = None) -> tuple:
     """(base score, score with the lateral term). The extended score is the
     base terms re-divided by one more term plus the lateral deviation over the
     same divisor. NaN for the extended score without a lateral value."""
@@ -98,7 +104,7 @@ def base_and_extended(params: dict, keys: Sequence[str], lateral: float, lateral
     if not (isinstance(lateral, (int, float)) and math.isfinite(lateral)
             and math.isfinite(lateral_ref)):
         return base, _NAN
-    return base, (base * n + lateral_deviation(lateral, lateral_ref)) / (n + 1)
+    return base, (base * n + lateral_deviation(lateral, lateral_ref, cap)) / (n + 1)
 
 
 def auc(pos: Sequence[float], neg: Sequence[float]) -> float:
@@ -121,7 +127,7 @@ def paired_auc(people: list, a: str, b: str, positive: Callable, n_boot: int = N
     neg = [p for p in ps if p["group"] == "control"]
     pos = [p for p in ps if p["group"] != "control" and positive(p["group"])]
     if len(neg) < lm.MIN_CELL or len(pos) < lm.MIN_CELL:
-        return {"n_control": len(neg), "n_patient": len(pos), "suppressed": True}
+        return {"suppressed": True}
     def both(P, N):
         return (auc([p[a] for p in P], [p[a] for p in N]),
                 auc([p[b] for p in P], [p[b] for p in N]))
@@ -151,18 +157,25 @@ def leave_one_out_refs(parts: list) -> dict:
             if p["pid"] in ctl else everyone for p in parts}
 
 
-def people_table(rows: list, curve: str, lateral_key: str, keys: Sequence[str],
-                 extra: Optional[Callable] = None, pt=None) -> list:
-    """One dict per participant: group, base, extended, lateral. Trials are
-    set A on OptiTrack with a scored `curve` and a lateral value; the same
-    trials feed the base and the extended score."""
+def usable_trials(rows: list, curve: str, lateral_key: str, keys: Sequence[str],
+                  extra: Optional[Callable] = None) -> list:
+    """Copies of the set A trials with a scored `curve`, every parameter of
+    `keys` finite (a missing one-sided parameter would otherwise score as
+    healthy) and a lateral value."""
     rs = []
     for r in lm.select(rows, "opt", "question", extra):
-        lat = r.get(f"opt_{lateral_key}", _NAN)
-        if r.get(f"{curve}_status") != "scored" or not (isinstance(lat, (int, float))
-                                                        and math.isfinite(lat)):
-            continue
-        rs.append(dict(r))
+        vals = [r.get(f"opt_{lateral_key}"), r.get(f"{curve}_N")] + [r.get(f"{curve}_{k}") for k in keys]
+        if r.get(f"{curve}_status") == "scored" and all(
+                isinstance(x, (int, float)) and math.isfinite(x) for x in vals):
+            rs.append(dict(r))
+    return rs
+
+
+def people_table(rows: list, curve: str, lateral_key: str, keys: Sequence[str],
+                 extra: Optional[Callable] = None, pt=None, cap: Optional[float] = None) -> list:
+    """One dict per participant: group, base, extended, lateral, on
+    usable_trials; the same trials feed the base and the extended score."""
+    rs = usable_trials(rows, curve, lateral_key, keys, extra)
     refs = leave_one_out_refs(lm.participant_values(rs, f"opt_{lateral_key}"))
     if not refs:
         return []
@@ -170,7 +183,7 @@ def people_table(rows: list, curve: str, lateral_key: str, keys: Sequence[str],
         params = {k: r[f"{curve}_{k}"] for k in keys}
         params["N"] = r[f"{curve}_N"]
         r["_base"], r["_ext"] = base_and_extended(params, keys, r[f"opt_{lateral_key}"],
-                                                  refs[r["pid"]], pt)
+                                                  refs[r["pid"]], pt, cap)
     out = {}
     for field, name in (("_base", "base"), ("_ext", "extended"), (f"opt_{lateral_key}", "lateral")):
         for p in lm.participant_values(rs, field):
@@ -192,6 +205,27 @@ def add_lateral_columns(rows: list) -> None:
                                and math.isfinite(flex) and flex >= lm.MIN_FLEX_DEG else _NAN)
 
 
+def term_sizes(rows: list, curve: str, lateral_key: str, keys: Sequence[str], pt=None) -> dict:
+    """{group: n, median lateral deviation, median sum of the existing
+    deviations}, both before the division by the number of terms."""
+    if pt is None:
+        import pendulastic_pt_score as pt
+    rs = usable_trials(rows, curve, lateral_key, keys)
+    refs = leave_one_out_refs(lm.participant_values(rs, f"opt_{lateral_key}"))
+    if not refs:
+        return {}
+    for r in rs:
+        params = {k: r[f"{curve}_{k}"] for k in keys}
+        params["N"] = r[f"{curve}_N"]
+        r["_lat"] = lateral_deviation(r[f"opt_{lateral_key}"], refs[r["pid"]])
+        r["_old"] = (pt.compute_pt_score(params, pt.HEALTHY_REF, list(keys))
+                     * n_scored(params, pt.HEALTHY_REF, keys))
+    lat = lm.group_table(lm.participant_values(rs, "_lat"))
+    old = lm.group_table(lm.participant_values(rs, "_old"))
+    return {g: {"n": lat[g]["n_participants"], "lateral": lat[g].get("median", _NAN),
+                "existing": old.get(g, {}).get("median", _NAN)} for g in lat}
+
+
 # ── tables ───────────────────────────────────────────────────────────────────
 
 def _f(x, nd=2) -> str:
@@ -202,51 +236,80 @@ def _ci(c) -> str:
     return f"({_f(c[0])} to {_f(c[1])})"
 
 
-COMPARISONS = (("all patients", lambda g: True, None),
+COMPARISONS = (("all patients", lambda g: g in PATIENTS, None),
                ("stroke", lambda g: g == "stroke", None),
                ("MS", lambda g: g == "MS", None),
                ("MS, early period only", lambda g: g == "MS",
                 lambda r: lm.period_of(r.get("date")) == "early"))
 
 
-def build_tables(rows: list, pt=None) -> str:
+def build_tables(rows: list, pt=None, n_boot: int = N_BOOT) -> str:
     if pt is None:
         import pendulastic_pt_score as pt
     add_lateral_columns(rows)
     L = ["", "*Generated by `lateral_pt_score_term.py`. Aggregates only. Nothing is shown "
          f"for a class of fewer than {lm.MIN_CELL} participants. AUC is the chance that a "
          "patient scores above a control: 0.5 is a coin toss, 1.0 is perfect. Intervals are "
-         f"95 % from {N_BOOT} resamples of the participants.*", ""]
+         f"95 % from {n_boot} resamples of the participants. They are too narrow: the lateral "
+         "reference is not estimated again in each resample, and choosing the measure is not "
+         "in them. An interval cannot pass 1.00, so 1.00 (1.00 to 1.00) with 4 patients means "
+         "no overlap in this sample and nothing more, and a difference whose upper score is "
+         "1.00 cannot go below zero.*", ""]
     for curve, cname in CURVES:
         for lat, lname in LATERAL:
             L += [f"### {cname}; lateral term: {lname}", "",
                   "| Terms | Control against | Controls | Patients | AUC without | AUC with "
-                  "| With minus without | Lateral measure alone |",
-                  "|---|---|---|---|---|---|---|---|"]
+                  "| With minus without | Lateral measure alone | With minus lateral alone |",
+                  "|---|---|---|---|---|---|---|---|---|"]
             for sid, sname, keys in term_sets(pt):
                 for cmp_name, positive, extra in COMPARISONS:
                     people = people_table(rows, curve, lat, keys, extra, pt)
-                    res = paired_auc(people, "base", "extended", positive) if people else None
+                    res = (paired_auc(people, "base", "extended", positive, n_boot)
+                           if people else None)
                     if not res or res["suppressed"]:
-                        n = (res or {}).get
-                        L.append(f"| {sname} | {cmp_name} | "
-                                 + (f"{n('n_control')} | {n('n_patient')}" if res else "n/a | n/a")
-                                 + f" | n<{lm.MIN_CELL} | | | |")
+                        L.append(f"| {sname} | {cmp_name} | a class has n<{lm.MIN_CELL} | | | | | | |")
                         continue
-                    alone = paired_auc(people, "base", "lateral", positive)
+                    alone = paired_auc(people, "lateral", "extended", positive, n_boot)
                     L.append(f"| {sname} | {cmp_name} | {res['n_control']} | {res['n_patient']} | "
                              f"{_f(res['auc_a'])} {_ci(res['ci_a'])} | "
                              f"{_f(res['auc_b'])} {_ci(res['ci_b'])} | "
                              f"{res['diff']:+.2f} {_ci(res['ci_diff'])} | "
-                             f"{_f(alone['auc_b'])} {_ci(alone['ci_b'])} |")
+                             f"{_f(alone['auc_a'])} {_ci(alone['ci_a'])} | "
+                             f"{alone['diff']:+.2f} {_ci(alone['ci_diff'])} |")
             L.append("")
-    L += ["### Trials behind the tables", "",
-          "| Curve | Trials in set A with a lateral value | of them scored |", "|---|---|---|"]
+    L += [f"### Sensitivity: the lateral deviation limited to {CAP:g}", "",
+          "Without a limit the lateral term can outweigh the other terms together. Control "
+          "against all patients.", "",
+          "| Curve | Lateral term | Terms | AUC without | AUC with, limited | With minus without |",
+          "|---|---|---|---|---|---|"]
+    for curve, cname in CURVES:
+        for lat, lname in LATERAL:
+            for sid, sname, keys in term_sets(pt):
+                people = people_table(rows, curve, lat, keys, None, pt, CAP)
+                res = (paired_auc(people, "base", "extended", COMPARISONS[0][1], n_boot)
+                       if people else None)
+                if res and not res["suppressed"]:
+                    L.append(f"| {cname} | {lname} | {sname} | {_f(res['auc_a'])} | "
+                             f"{_f(res['auc_b'])} {_ci(res['ci_b'])} | "
+                             f"{res['diff']:+.2f} {_ci(res['ci_diff'])} |")
+    L += ["", "### How large the lateral term is beside the others", "",
+          "Median over participants of the deviations before they are divided by the number "
+          "of terms; 5 scored terms, curve as recorded.", "",
+          "| Lateral term | Group | Participants | Lateral deviation | Sum of the 5 existing deviations |",
+          "|---|---|---|---|---|"]
+    for lat, lname in LATERAL:
+        for g, cell in term_sizes(rows, CURVES[0][0], lat, term_sets(pt)[0][2], pt).items():
+            L.append(f"| {lname} | {g} | "
+                     + (f"n<{lm.MIN_CELL} | | |" if cell["n"] < lm.MIN_CELL else
+                        f"{cell['n']} | {_f(cell['lateral'])} | {_f(cell['existing'])} |"))
+    L += ["", "### Trials behind the tables", "",
+          "| Curve | Trials in set A with a lateral value | of them scored and used |",
+          "|---|---|---|"]
     setA = [r for r in lm.select(rows, "opt", "question")
             if math.isfinite(r.get("opt_locked_pct", _NAN))]
     for curve, cname in CURVES:
         L.append(f"| {cname} | {len(setA)} | "
-                 f"{sum(r.get(f'{curve}_status') == 'scored' for r in setA)} |")
+                 f"{len(usable_trials(rows, curve, 'locked_pct', term_sets(pt)[1][2]))} |")
     L.append("")
     return "\n".join(L)
 
