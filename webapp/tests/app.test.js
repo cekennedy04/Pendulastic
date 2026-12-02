@@ -946,3 +946,37 @@ test('snapshots without an excluded field still compare, for older callers', () 
     true,
   );
 });
+
+// ---- displayedResult: one result for the screen and the record (option A) ---
+
+test('displayedResult picks the analysis pass whenever it scored', async () => {
+  const { displayedResult } = await import('../src/app.js');
+  const action = {
+    params: { a0_deg: 61 }, ptScore: { score: 0.9 }, trajectory: { neutral_deg: 120 }, scoringQuality: { q: 'live' },
+    paramsDetrended: { a0_deg: 57 }, ptScoreDetrended: { score: 0.4 }, trajectoryDetrended: { neutral_deg: 118 },
+    scoringQualityDetrended: { q: 'analysis' }, detrendedRefusal: null,
+  };
+  assert.deepEqual(displayedResult(action), {
+    convention: 'analysis', refusal: null, params: { a0_deg: 57 }, ptScore: { score: 0.4 },
+    trajectory: { neutral_deg: 118 }, trajectoryConvention: 'analysis', scoringQuality: { q: 'analysis' },
+  });
+  // No analysis trajectory (a wasm before 0.5.1): the live marks, recorded as such.
+  const noTraj = displayedResult({ ...action, trajectoryDetrended: null });
+  assert.equal(noTraj.convention, 'analysis');
+  assert.deepEqual(noTraj.trajectory, { neutral_deg: 120 });
+  assert.equal(noTraj.trajectoryConvention, 'live');
+});
+
+test('displayedResult falls back to the live pass, with the reason', async () => {
+  const { displayedResult } = await import('../src/app.js');
+  const live = { params: { a0_deg: 61 }, ptScore: { score: 0.9 }, trajectory: { neutral_deg: 120 }, scoringQuality: { q: 'live' } };
+  const refused = displayedResult({ ...live, paramsDetrended: null, ptScoreDetrended: null,
+    trajectoryDetrended: { neutral_deg: 1 }, detrendedRefusal: 'insufficient_samples' });
+  assert.deepEqual(refused, {
+    convention: 'live', refusal: 'insufficient_samples', params: { a0_deg: 61 }, ptScore: { score: 0.9 },
+    trajectory: { neutral_deg: 120 }, trajectoryConvention: 'live', scoringQuality: { q: 'live' },
+  });
+  // A message from a cached older worker carries none of the analysis fields.
+  assert.equal(displayedResult(live).refusal, 'not_available');
+  assert.equal(displayedResult(live).convention, 'live');
+});

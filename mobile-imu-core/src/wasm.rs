@@ -128,6 +128,15 @@ impl WasmSession {
     /// convention so the on-screen number matches the desktop capture app;
     /// these two deliberately differ, and `TrialSession::finish_with` explains
     /// why picking one globally is not available.
+    /// The waveform payload for the ANALYSIS convention: the same trace as
+    /// `finish_trajectory`, with the extrema and neutral of the detrended
+    /// pass (`trajectory_json::trajectory_to_json_analysis`). `undefined`
+    /// when that pass does not score.
+    pub fn finish_trajectory_detrended(&self) -> Option<String> {
+        let (r, p) = self.inner.finish_with(None, true).ok()?;
+        Some(trajectory_json::trajectory_to_json_analysis(&r, &p))
+    }
+
     pub fn finish_detrended(&self) -> Option<String> {
         let (_, p) = self.inner.finish_with(None, true).ok()?;
         Some(params_json::params_to_json(&p))
