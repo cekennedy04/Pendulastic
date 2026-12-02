@@ -251,9 +251,14 @@ Older, still open:
 - **Option B is in as the interim:** every screen names the convention it shows. The
   capture screen shows the live convention; Trials, a reopened trial, trends and export
   show the stored one. Trends key a series on leg, footing and `drift_correction`.
-- **Option A is the end state and is not built** (owner): the analysis convention on
-  every screen. It needs a detrended-trajectory export from the Rust core. Tracked in
-  `TODOS.md`, "Webapp drift convention".
+- **Option A is built as a PROPOSAL, not merged** (PR #142, the owner's call; core 0.5.1):
+  the capture screen shows what the record stores, the analysis convention when that pass
+  scored and the live one, named, when it did not. The waveform marks come from the same
+  pass (new `finish_trajectory_detrended`; the trace and angle are unchanged). Records carry
+  `trajectory_convention`; a record without it holds live marks. On 163 corpus logs through
+  the app's worker and wasm, PT score changes by more than 0.05 on 16, more than 0.1 on 9,
+  more than 0.3 on 3; A0 by more than 2 deg on 83; the zone shown on 12. Needs a redeploy
+  to reach anyone. Rejecting it means closing the PR; B stays as it is.
 - **Trials stored before #133 are not migrated.** They hold live numbers with a null
   footing and are labelled "footing not recorded". Each carries its raw log.
 - **Not verified for #133:** on a real phone; that the deployed build has the fault
@@ -321,7 +326,8 @@ Older, still open:
 
 These are not interchangeable.
 
-- **App on screen (capture):** `detrend=False`, the live convention.
+- **App on screen (capture):** `detrend=False`, the live convention. (Option A, PR #142,
+  unmerged, would show the analysis convention here too.)
 - **App stored record:** `detrend=True` (`finish_detrended` in `wasm.rs`, `persistTrial`
   in `webapp/src/app.js`), the analysis convention.
 - **`neuromech.build.score_angle`:** 100 Hz, release given, `detrend=False`.
