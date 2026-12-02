@@ -130,6 +130,10 @@ if (fin.type === 'result') {
   out.pt_score = fin.ptScore;
   out.params_detrended = fin.paramsDetrended;
   out.pt_score_detrended = fin.ptScoreDetrended;
+  // Why the analysis pass did not score, when it did not; and whether the
+  // analysis trajectory (crate 0.5.1) came back.
+  out.detrended_refusal = fin.detrendedRefusal ?? null;
+  out.has_trajectory_detrended = fin.trajectoryDetrended != null;
   out.lateral_motion = fin.lateralMotion;
   // The release the SCORER settled on, on the trial's own clock (seconds from
   // the first sample). The live detector's release is the `released`

@@ -8,7 +8,7 @@ mod golden;
 use mobile_imu_core::ahrs::Quat;
 use mobile_imu_core::replay::{replay, Method, RawSample, ReplayConfig, Sensor, TrialResult};
 use mobile_imu_core::scoring::{compute_pt_params, PtParams, SpasticityType};
-use mobile_imu_core::trajectory_json::trajectory_to_json;
+use mobile_imu_core::trajectory_json::{trajectory_to_json, trajectory_to_json_analysis};
 
 const IDENTITY_QUAT: Quat = [1.0, 0.0, 0.0, 0.0];
 
@@ -211,4 +211,77 @@ fn real_pipeline_peak_and_trough_indices_land_on_the_scored_tick() {
         json.contains(&want_troughs_str),
         "expected {want_troughs_str} in {json}"
     );
+}
+
+// ---- the analysis-convention payload (crate 0.5.1) -------------------------
+
+fn field<'a>(json: &'a str, key: &str) -> &'a str {
+    let start = json.find(&format!("\"{key}\":")).expect("key present") + key.len() + 3;
+    let rest = &json[start..];
+    let end = if rest.starts_with('[') {
+        rest.find(']').expect("array closes") + 1
+    } else {
+        rest.find([',', '}']).expect("scalar ends")
+    };
+    &rest[..end]
+}
+
+#[test]
+fn the_analysis_payload_takes_the_neutral_from_the_drawn_trace() {
+    let (r, mut p) = synthetic();
+    p.neutral_deg = 171.5; // drift-corrected space
+    p.neutral_deg_raw = 176.25; // the space of the trace that is drawn
+    let live = trajectory_to_json(&r, &p);
+    let analysis = trajectory_to_json_analysis(&r, &p);
+    assert_eq!(field(&live, "neutral_deg"), "171.5");
+    assert_eq!(field(&analysis, "neutral_deg"), "176.25");
+    for key in ["t", "angle_deg", "release_idx", "peak_idx", "trough_idx"] {
+        assert_eq!(field(&live, key), field(&analysis, key), "{key}");
+    }
+}
+
+/// On a drifting trial the two conventions accept different extrema. The
+/// analysis payload must draw the SAME trace and mark the analysis pass's
+/// extrema, each on the tick it was scored at.
+#[test]
+fn the_analysis_payload_is_the_same_trace_with_the_detrended_marks() {
+    let t: Vec<f64> = golden::TRIAL_LIFT_RING_T.to_vec();
+    let angle_deg: Vec<f64> = golden::TRIAL_LIFT_RING_ANG.to_vec();
+    let r = TrialResult {
+        t: t.clone(),
+        angle_deg: angle_deg.clone(),
+        release_quat: IDENTITY_QUAT,
+        release_idx: 0,
+        flex_axis: None,
+        axis_fit: None,
+    };
+    let live = compute_pt_params(&t, &angle_deg, None, false).expect("scorable (live)");
+    let ana = compute_pt_params(&t, &angle_deg, None, true).expect("scorable (analysis)");
+    assert!(
+        (ana.a0_deg - golden::TRIAL_LIFT_RING_DETREND_A0_DEG).abs() < 1e-6,
+        "the fixture's detrended pass is the reference's"
+    );
+    assert!(
+        (live.neutral_deg - ana.neutral_deg).abs() > 1.0,
+        "the fixture must be one where the conventions differ"
+    );
+    // With no drift correction the two neutrals differ only by the smoothing.
+    assert!((live.neutral_deg - live.neutral_deg_raw).abs() < 0.05);
+
+    let lj = trajectory_to_json(&r, &live);
+    let aj = trajectory_to_json_analysis(&r, &ana);
+    assert_eq!(field(&lj, "t"), field(&aj, "t"));
+    assert_eq!(field(&lj, "angle_deg"), field(&aj, "angle_deg"));
+
+    let map = |idxs: &[usize]| -> String {
+        let v: Vec<String> = idxs
+            .iter()
+            .map(|&i| r.t.iter().position(|&x| x == ana.t_r[i]).expect("tick exists").to_string())
+            .collect();
+        format!("[{}]", v.join(","))
+    };
+    assert_eq!(field(&aj, "peak_idx"), map(&ana.pk_i));
+    assert_eq!(field(&aj, "trough_idx"), map(&ana.tr_i));
+    let n: f64 = field(&aj, "neutral_deg").parse().expect("number");
+    assert!((n - ana.neutral_deg_raw).abs() < 1e-9);
 }

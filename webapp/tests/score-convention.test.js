@@ -40,35 +40,49 @@ test('a record without the field is live, as the export already reads it', () =>
   assert.equal(conventionOf({ params: {} }), 'live');
 });
 
-test('the capture screen names the live convention and what the saved record holds', () => {
+test('the capture screen names the one convention it shows and saves', () => {
+  assert.equal(captureConventionNote({ analysisStored: true }), 'Shown and saved: analysis (drift-corrected).');
+  // A wasm without the analysis trajectory: the numbers are analysis, the
+  // waveform's marks are not.
   assert.equal(
-    captureConventionNote({ analysisStored: true }),
-    'Shown here: live (no drift correction). Saved record: analysis (drift-corrected), so its numbers can differ.',
+    captureConventionNote({ analysisStored: true, analysisMarks: false }),
+    'Shown and saved: analysis (drift-corrected). Waveform marks, neutral line and angle scale: live.',
   );
+});
+
+test('a record that holds the analysis trajectory makes no claim about live marks', () => {
+  assert.equal(
+    storedConventionNote({ ...analysisTrial, trajectory_convention: 'analysis' }),
+    'Stored record: analysis (drift-corrected).',
+  );
+  // Stored by PR #133 before the field existed, or by a wasm before 0.5.1.
+  for (const t of [analysisTrial, { ...analysisTrial, trajectory_convention: 'live' }]) {
+    assert.match(storedConventionNote(t), /Waveform marks, neutral line and angle scale: live\.$/);
+  }
 });
 
 test('the capture screen says so when the analysis pass was refused', () => {
   assert.equal(
     captureConventionNote({ analysisStored: false, refusal: 'insufficient_samples' }),
-    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis pass was refused (too few samples).',
+    'Shown and saved: live (no drift correction); the analysis pass was refused (too few samples). Not comparable with drift-corrected trials.',
   );
   assert.equal(
     captureConventionNote({ analysisStored: false, refusal: 'release_never_detected' }),
-    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis pass was refused (no release found).',
+    'Shown and saved: live (no drift correction); the analysis pass was refused (no release found). Not comparable with drift-corrected trials.',
   );
   // A cached wasm from before the analysis convention: nothing was refused.
   assert.equal(
     captureConventionNote({ analysisStored: false, refusal: 'not_available' }),
-    'Shown here: live (no drift correction). Saved record: the same live numbers; this build has no analysis pass.',
+    'Shown and saved: live (no drift correction); this build has no analysis pass. Not comparable with drift-corrected trials.',
   );
   // No analysis numbers and no reason given: say only that, not why.
   assert.equal(
     captureConventionNote({ analysisStored: false, refusal: null }),
-    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis numbers are not available.',
+    'Shown and saved: live (no drift correction); the analysis numbers are not available. Not comparable with drift-corrected trials.',
   );
   assert.equal(
     captureConventionNote({ analysisStored: false }),
-    'Shown here: live (no drift correction). Saved record: the same live numbers; the analysis numbers are not available.',
+    'Shown and saved: live (no drift correction); the analysis numbers are not available. Not comparable with drift-corrected trials.',
   );
   // An unknown code is shown as it came, never dropped.
   assert.match(captureConventionNote({ analysisStored: false, refusal: 'new_code' }), /refused \(new_code\)/);
@@ -104,7 +118,7 @@ test('an analysis record whose correction was rejected is not called drift-corre
   assert.equal(storedConventionNote(rejected), `Stored record: ${label}. Waveform marks, neutral line and angle scale: live.`);
   assert.equal(
     captureConventionNote({ analysisStored: true, scoringQuality: rejected.scoring_quality }),
-    `Shown here: live (no drift correction). Saved record: ${label}, so its numbers can differ.`,
+    `Shown and saved: ${label}.`,
   );
   // Not rejected: the ordinary label.
   const kept = { ...analysisTrial,
