@@ -103,7 +103,11 @@ Older, still open:
   bench.
 - **Frequency reads 3 to 6% high on two-cycle swings** in the same analysis. Unexplained.
 - **Whether filling OptiTrack gaps of 0.25 to 0.5 s reflects the true motion.** The
-  control result under 0.2 depends on it (see 2.1).
+  control result under 0.2 depends on it (see 2.1). Punch-out test on 27 nearly whole takes
+  from 5 participants (`docs/reports/2026-12-02-optitrack-gap-fill-validation.md`): up to
+  0.25 s the PT score moves by 0.006 or less on 90% of positions and crosses no line; at
+  0.5 s by 0.029 or less on 90%, with 2 of 324 positions crossing 0.2. Few, clean donors;
+  not re-run on the paired IMU validation. The loader and scorer stay unchanged.
 - Both #138 questions are on the Python reference replay. Whether the shipped app does
   the same is not checked.
 
