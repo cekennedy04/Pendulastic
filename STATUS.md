@@ -268,6 +268,13 @@ Older, still open:
   (every stroke participant was recorded late, most controls early), the patients'
   swings are smaller, the upper end is one control, and the measure was picked after
   looking at six. The phone has too few controls for a range.
+- **Lateral term in the PT score, tried offline (`docs/reports/2026-12-02-lateral-pt-score-term.md`,
+  `lateral_pt_score_term.py`; not reviewed).** On the OptiTrack shank curve the 5-term
+  score separates controls from patients with AUC 0.74; with motion in step with the
+  swing added as one more term, 0.92 (gain 0.19, 0.05 to 0.36; 9 controls, 13 patients).
+  The lateral measure alone is 0.95, so the gain is that measure, not the sum. Not a
+  reason to change the scorer: it follows the recording date, was picked on the same
+  people, and cannot be tested on the phone (fewer than 3 controls).
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
