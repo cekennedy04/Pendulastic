@@ -28,7 +28,8 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 4. **Run pilot P0, then S1**, on the free pendulum
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
-5. **No further redeploy** without the owner's separate yes.
+5. **No further redeploy** without the owner's separate yes. `main` is ahead of the live
+   build by #151 (one drift convention on every screen, core 0.5.1).
 
 ## Quality bar (owner, 2026-11-11)
 
@@ -302,17 +303,25 @@ Older, still open:
   `trajectory` and `ptScore` from the worker's result, so a live trial stored the live
   drift convention with footing, formula id, quality and `lateral_motion` null. The fix
   passes the whole message through. A new trial now stores analysis-convention numbers.
-- **Option B is in as the interim:** every screen names the convention it shows. The
-  capture screen shows the live convention; Trials, a reopened trial, trends and export
+- **Option B is what the live build shows:** every screen names the convention it shows.
+  The capture screen shows the live convention; Trials, a reopened trial, trends and export
   show the stored one. Trends key a series on leg, footing and `drift_correction`.
-- **Option A is built as a PROPOSAL, not merged** (PR #151, the owner's call; core 0.5.1):
-  the capture screen shows what the record stores, the analysis convention when that pass
-  scored and the live one, named, when it did not. The waveform marks come from the same
-  pass (new `finish_trajectory_detrended`; the trace and angle are unchanged). Records carry
-  `trajectory_convention`; a record without it holds live marks. On 163 corpus logs through
-  the app's worker and wasm, PT score changes by more than 0.05 on 16, more than 0.1 on 9,
-  more than 0.3 on 3; A0 by more than 2 deg on 83; the zone shown on 12. Needs a redeploy
-  to reach anyone. Rejecting it means closing the PR; B stays as it is.
+- **Option A is merged to `main` and NOT DEPLOYED** (PR #151, merged by the owner
+  2026-12-02; core 0.5.1): the capture screen shows what the record stores, the analysis
+  convention when that pass scored and the live one, named, when it did not. The waveform
+  marks come from the same pass (new `finish_trajectory_detrended`; the trace and angle
+  are unchanged). Records carry `trajectory_convention`; a record without it holds live
+  marks. On 163 corpus logs through the app's worker and wasm, PT score changes by more
+  than 0.05 on 16, more than 0.1 on 9, more than 0.3 on 3; A0 by more than 2 deg on 83;
+  the zone shown on 12. It reaches a phone only with a redeploy, which needs the owner's
+  yes.
+- **Review of #151 after the merge (2026-12-02, an agent that did not write it; diff read,
+  tests not re-run locally, CI green on the same tree):** no blocking defect. Open points:
+  the plotted curve is not drift-corrected, so A0 read off the plot can differ from the A0
+  shown and the screen does not say so; the worker still reports "unscorable" when the
+  live pass refuses, without trying the analysis pass (older than #151; not checked on
+  recordings); the Rust tests do not assert that the two passes' marks differ on the
+  fixture. Not checked on a real phone.
 - **Trials stored before #133 are not migrated.** They hold live numbers with a null
   footing and are labelled "footing not recorded". Each carries its raw log.
 - **Not verified for #133:** on a real phone; that the deployed build has the fault
@@ -345,7 +354,7 @@ Older, still open:
   three languages and a corpus run where the changed trials move towards optical.
 - **#150** `fix/lateral-review-nits`: `period_of()` no longer calls a malformed date
   "late", and `shares()` no longer writes into its caller's rows. No number changes.
-  Waiting for the owner's word to merge.
+  Merged 2026-12-02.
 - **Branch cleanup 2026-11-30:** stale remote branches were deleted. `origin` now holds
   `main`, the two PR branches then open (#141 has since merged, 2026-12-01), four merged PR branches
   (`analysis/control-pt-score-distribution`, `analysis/smoothing-filter-cost-benefit`,
@@ -400,8 +409,10 @@ Older, still open:
 
 These are not interchangeable.
 
-- **App on screen (capture):** `detrend=False`, the live convention. (Option A, PR #151,
-  unmerged, would show the analysis convention here too.)
+- **App on screen (capture), live build 0.5.0:** `detrend=False`, the live convention.
+- **App on screen (capture), `main` (core 0.5.1, #151, not deployed):** what the record
+  stores, so `detrend=True` when that pass scored and the live pass, named, when it did
+  not.
 - **App stored record:** `detrend=True` (`finish_detrended` in `wasm.rs`, `persistTrial`
   in `webapp/src/app.js`), the analysis convention.
 - **`neuromech.build.score_angle`:** 100 Hz, release given, `detrend=False`.
