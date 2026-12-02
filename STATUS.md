@@ -251,7 +251,7 @@ Older, still open:
 - **Option B is in as the interim:** every screen names the convention it shows. The
   capture screen shows the live convention; Trials, a reopened trial, trends and export
   show the stored one. Trends key a series on leg, footing and `drift_correction`.
-- **Option A is built as a PROPOSAL, not merged** (PR #142, the owner's call; core 0.5.1):
+- **Option A is built as a PROPOSAL, not merged** (PR #151, the owner's call; core 0.5.1):
   the capture screen shows what the record stores, the analysis convention when that pass
   scored and the live one, named, when it did not. The waveform marks come from the same
   pass (new `finish_trajectory_detrended`; the trace and angle are unchanged). Records carry
@@ -326,7 +326,7 @@ Older, still open:
 
 These are not interchangeable.
 
-- **App on screen (capture):** `detrend=False`, the live convention. (Option A, PR #142,
+- **App on screen (capture):** `detrend=False`, the live convention. (Option A, PR #151,
   unmerged, would show the analysis convention here too.)
 - **App stored record:** `detrend=True` (`finish_detrended` in `wasm.rs`, `persistTrial`
   in `webapp/src/app.js`), the analysis convention.

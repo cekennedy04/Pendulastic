@@ -149,4 +149,4 @@ never been tested. `webapp/docs/eviction-soak-test.md` is the protocol; its resu
 - **Option A: show the analysis convention on every screen.**
   - **What:** the capture screen shows the live convention (no drift correction); the stored record, Trials, a reopened trial, trends and the export hold the analysis convention (drift-corrected). PR #133 labels both (option B, interim). The end state is one convention everywhere.
   - **Needs:** a detrended-trajectory export from `mobile-imu-core` (the stored trajectory's peak marks and neutral line are the live pass's), then `onResult` rendering and the waveform markers moved to the analysis pass. The capture screen's numbers change. Remove the labels' "Shown here / Saved record" split when done.
-  - **Depends on:** a Rust core change. Built as a proposal in PR #142 (core 0.5.1); not merged.
+  - **Depends on:** a Rust core change. Built as a proposal in PR #151 (core 0.5.1); not merged.
