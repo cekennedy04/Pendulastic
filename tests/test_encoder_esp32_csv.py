@@ -146,3 +146,73 @@ def test_same_swing_gives_the_same_tracking_as_the_labview_file(tmp_path):
     for k in num:
         # 0.045 deg quantisation: RMSE may move by a few hundredths of a degree, not more
         assert got[k] == pytest.approx(ref[k], abs=0.05), k
+
+
+# ── found in independent review, 2026-12-04 ──
+def _file(tmp_path, **kw):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, **kw)
+    return p
+
+
+def test_header_rate_must_match_the_time_stamps(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t[0] + (t - t[0]) * 2, c, counts_per_rev=CPR)      # 500 Hz stamps, header says 1000
+    with pytest.raises(ValidationError, match="sample_rate_hz"):
+        read_esp32_csv(p)
+
+
+def test_time_going_backwards_is_refused_by_the_reader_itself(tmp_path):
+    t, c = swing()
+    t = t.copy()
+    t[1500:] -= 2_000_000                                                  # a clock wrap
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    with pytest.raises(ValidationError, match="backwards"):
+        read_esp32_csv(p)
+
+
+def test_byte_order_mark_and_blank_header_line_are_read(tmp_path):
+    p = _file(tmp_path)
+    lines = p.read_text().splitlines()
+    p.write_bytes(b"\xef\xbb\xbf" + ("\r\n".join(lines[:3] + [""] + lines[3:]) + "\r\n").encode())
+    assert abs(read_esp32_csv(p).angle_deg.max() - 40) < 0.05
+
+
+def test_power_cut_partial_last_row_is_dropped_and_reported(tmp_path):
+    p = _file(tmp_path)
+    p.write_text(p.read_text() + "8000000,")
+    tr = read_esp32_csv(p)
+    assert tr.meta["partial_last_row"] is True and len(tr.t_s) == 3000
+
+
+def test_bad_row_in_the_middle_is_refused_with_its_number(tmp_path):
+    p = _file(tmp_path)
+    lines = p.read_text().splitlines()
+    lines[500] = lines[500] + ",7"
+    p.write_text("\n".join(lines) + "\n")
+    with pytest.raises(ValidationError, match="3 columns"):
+        read_esp32_csv(p)
+
+
+def test_truncated_false_is_not_truncated(tmp_path):
+    p = _file(tmp_path)
+    p.write_text(p.read_text().replace("# truncated=0", "# truncated=false"))
+    assert read_esp32_csv(p).meta["truncated"] is False
+
+
+def test_trial_command_line_reads_esp32_csv(tmp_path):
+    import encoder_pendulum_synth as S
+    import encoder_pendulum_validation as V
+
+    tr = S.synthesize(name="cli", release_deg=40.0)
+    phone = S.write(tr, str(tmp_path), str(tmp_path / "cli.bin"))
+    counts = np.round(np.asarray(tr.enc_deg) * CPR / 360.0).astype(int)
+    write_esp32_csv(tmp_path / "cli.csv", np.round(np.asarray(tr.enc_t) * 1e6).astype(np.int64), counts,
+                    counts_per_rev=CPR)
+    rc = V.main(["trial", "--phone", phone, "--encoder", str(tmp_path / "cli.csv"), "--encoder-format", "esp32_csv",
+                 "--encoder-fs", "1000", "--radius-m", "0.30", "--out", str(tmp_path / "rep")])
+    assert rc == 0 and (tmp_path / "rep" / "trial.csv").exists()
+    assert "esp32_csv" in (tmp_path / "rep" / "trial.csv").read_text()
