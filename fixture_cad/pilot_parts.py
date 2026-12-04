@@ -16,10 +16,10 @@ import cadquery as cq
 from cadquery import exporters
 
 # ── encoder (Orange 3806-OPTI-600-AB-OC) ──
-ENC_BODY_D = 38.0          # GUESS from the "3806" name; measure
+ENC_BODY_D = 38.0          # the "3806" name says 38; the owner's ruler says about 35. Settle with the gauge.
 ENC_BOSS_D = 20.0          # GUESS
-FLANGE_HOLES = 4           # GUESS: count the holes in the metal disc
-FLANGE_PCD = 22.0          # GUESS: centre-to-centre of opposite holes
+FLANGE_HOLES = 4           # owner, 2026-12-04
+FLANGE_PCD = 20.0          # owner, 2026-12-04: "2 cm apart", taken as opposite holes; ruler, check with the gauge
 FLANGE_HOLE_D = 3.4        # M3 clearance, GUESS
 FIT = 0.4                  # printing clearance on bores
 
@@ -154,7 +154,27 @@ def peg_plate():
     return p
 
 
-PARTS = {"bracket": bracket, "arm": arm, "cradle": cradle, "moving_jaw": moving_jaw, "peg_plate": peg_plate}
+def fit_gauge():
+    """Ten-minute print to settle the guesses before the real parts: three bores for the encoder
+    body (the one it just slides into is the size) and the flange bolt pattern."""
+    bores = (35.4, 36.4, 38.4)
+    g = cq.Workplane("XY").box(172.0, 48.0, 3.0, centered=(False, True, False))
+    x = 5.0
+    for d in bores:
+        x += d / 2
+        g = g.cut(cq.Workplane("XY").center(x, 0).circle(d / 2).extrude(3.0))
+        g = g.cut(cq.Workplane("XY").center(x, 21.5).rect(1.0, (d - 34.0) * 1.5).extrude(0.6).translate((0, 0, 2.4)))
+        x += d / 2 + 5.0
+    cx = x + 17.0
+    g = g.cut(cq.Workplane("XY").center(cx, 0).circle(3.3).extrude(3.0))
+    for k in range(FLANGE_HOLES):
+        t = 2 * math.pi * k / FLANGE_HOLES + math.pi / 4
+        g = g.cut(cq.Workplane("XY").center(cx + FLANGE_PCD / 2 * math.cos(t), FLANGE_PCD / 2 * math.sin(t))
+                  .circle(FLANGE_HOLE_D / 2).extrude(3.0))
+    return g
+
+
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "cradle": cradle, "moving_jaw": moving_jaw, "peg_plate": peg_plate}
 
 
 def main(out=None):
