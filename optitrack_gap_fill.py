@@ -14,18 +14,25 @@ from two tests. The punch-out test (docs/reports/2026-12-02-optitrack-gap-fill-v
 #154) says a fill up to 0.25 s is the cleanest, and at 0.5 s costs a p90 |dPT| of 0.029 with
 2 of 324 positions crossing the 0.2 line (max 0.64). The limit sweep on real paired takes
 (docs/reports/2026-12-04-paired-validation-gap-limit.md) says phone and optics only agree
-on the verdict at 0.5 s (kappa 0.91) and not at 0.25 s (0.73), because 77 of 281 takes
+on the verdict at 0.5 s (kappa 0.91) and not at 0.25 s (0.76), because 77 of 281 takes
 keep an in-swing gap above 0.25 s and 7 keep one above 0.5 s.
 
-Used by imu_optitrack_validation.py (_on_grid) and pt_disagreement_diag.py. The
-limit-sweep in paired_validation_fill_limit.py varies it on purpose and does not
-use this value as its only setting.
+Two limits, because the two jobs differ. MAX_FILL_GAP_S (0.5 s) is for scoring
+PT and the parameters from the optical curve (pt_disagreement_diag.py, the default
+of the sweep in paired_validation_fill_limit.py): a gap inside the swing distorts
+the score, and a straight line across it costs little. TRACKING_MAX_DIST_TO_FRAME_S
+(0.05 s) is for imu_optitrack_validation._on_grid, which compares the phone's
+waveform with the optical one sample by sample: scoring that against a straight
+line across a long gap would measure the interpolation, not the phone, so the
+tracking comparison only bridges to a frame 0.05 s away (about a 0.1 s gap). That
+is exactly what main did before this change and it is deliberately not moved.
 """
 from __future__ import annotations
 
 import numpy as np
 
 MAX_FILL_GAP_S = 0.5
+TRACKING_MAX_DIST_TO_FRAME_S = 0.05
 
 
 def on_grid(grid: np.ndarray, t: np.ndarray, y: np.ndarray,

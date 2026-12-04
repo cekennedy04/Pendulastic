@@ -54,15 +54,13 @@ import participant_paths
 import pendulastic_pt_score as pt
 import reliability_stats
 import workbench_engine as engine
-from optitrack_gap_fill import MAX_FILL_GAP_S, on_grid as _bounded_on_grid
 
 GRID_HZ = 60.0
 # The loader's quality flags the sensitivity rows are cut on.
 QUALITY_FLAGS = ("low_marker_coverage", "knee_curve_disagrees_with_plate")
-# An optical gap longer than this is left out rather than scored against an
-# interpolated line (was 0.05 s from the nearest tracked frame, about a 0.1 s
-# gap; now the shared gap limit in optitrack_gap_fill.py, 0.5 s since 2026-12-04).
-MAX_GAP_BRIDGE_S = MAX_FILL_GAP_S
+# A grid point further than this from any tracked optical frame is in a gap;
+# it is left out rather than scored against an interpolated line.
+MAX_GAP_BRIDGE_S = 0.05
 # The lag search: this far either side of the starting estimates, coarsely,
 # then finely around the best. Wide enough to recover a start that is a swing
 # period or two out.
@@ -309,9 +307,14 @@ def _swing_window(t: np.ndarray, y: np.ndarray):
 
 
 def _on_grid(grid: np.ndarray, t: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """y on the grid, NaN inside a gap longer than MAX_GAP_BRIDGE_S (the shared
-    limit in optitrack_gap_fill.py) and outside the span of the valid samples."""
-    return _bounded_on_grid(grid, t, y, MAX_GAP_BRIDGE_S)
+    """y on the grid, NaN where the nearest real sample is too far away."""
+    tf, yf = _finite(t, y)
+    out = np.interp(grid, tf, yf)
+    right = np.clip(np.searchsorted(tf, grid), 0, len(tf) - 1)
+    left = np.clip(right - 1, 0, len(tf) - 1)
+    gap = np.minimum(np.abs(grid - tf[left]), np.abs(tf[right] - grid))
+    out[gap > MAX_GAP_BRIDGE_S] = np.nan
+    return out
 
 
 def find_lag(ref_t, ref_flex, imu_t, imu_flex) -> dict:
