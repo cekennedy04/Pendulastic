@@ -337,8 +337,17 @@ def read_unknown_daq(path, **opts) -> EncoderTrace:
         "If the new VI writes the motor rig's layout, use format 'labview_bin'.")
 
 
+def read_esp32_csv_encoder(path, **opts) -> EncoderTrace:
+    """The pendulum fixture's ESP32 logger (`encoder_esp32_csv`): a CSV of board time and
+    quadrature count whose header carries the counts per turn, the sample rate and the zero.
+    Imported here, not at the top, because that module imports this one."""
+    from encoder_esp32_csv import read_esp32_csv
+    return read_esp32_csv(path, **opts)
+
+
 ENCODER_READERS: dict[str, Callable[..., EncoderTrace]] = {
     "labview_bin": read_labview_bin_encoder,
+    "esp32_csv": read_esp32_csv_encoder,
     "daq_tbd": read_unknown_daq,
 }
 

@@ -1,0 +1,148 @@
+"""The fixture logger's CSV (format `esp32_csv`) read through the free-pendulum analysis."""
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from encoder_esp32_csv import read_esp32_csv, write_esp32_csv  # noqa: E402
+from encoder_pendulum_validation import ValidationError, read_encoder  # noqa: E402
+
+CPR = 8000
+
+
+def swing(n=3000, t0_us=5_000_000, amp_deg=40.0, f_hz=0.9):
+    t = t0_us + np.arange(n) * 1000
+    c = np.round(CPR / 360 * amp_deg * np.cos(2 * np.pi * f_hz * (t - t[0]) / 1e6)).astype(int)
+    return t, c
+
+
+def test_round_trip_gives_degrees_and_seconds(tmp_path):
+    t, c = swing()
+    p = tmp_path / "pf1204_001.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    tr = read_encoder(p, "esp32_csv")
+    assert tr.fs_hz == 1000 and tr.t_s[0] == 0
+    assert abs(tr.angle_deg.max() - 40) < 0.05
+    assert tr.meta["t0_us"] == 5_000_000
+    assert tr.meta["format"] == "esp32_csv" and tr.meta["counts_per_rev"] == CPR
+
+
+def test_zero_count_is_subtracted(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c + 123, counts_per_rev=CPR, zero_count=123)
+    assert abs(read_esp32_csv(p).angle_deg.max() - 40) < 0.05
+
+
+@pytest.mark.parametrize("opt, value", [("counts_per_rev", 2400), ("sample_rate_hz", 500)])
+def test_option_disagreeing_with_header_is_refused(tmp_path, opt, value):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    with pytest.raises(ValidationError, match=opt):
+        read_encoder(p, "esp32_csv", **{opt: value})
+
+
+def test_matching_options_are_accepted(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    read_encoder(p, "esp32_csv", counts_per_rev=CPR, sample_rate_hz=1000)
+
+
+def test_truncated_file_is_refused_unless_allowed(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, truncated=True)
+    with pytest.raises(ValidationError, match="truncated"):
+        read_encoder(p, "esp32_csv")
+    assert len(read_encoder(p, "esp32_csv", allow_truncated=True).t_s) == len(t)
+
+
+def test_gap_longer_than_20_ms_is_refused(tmp_path):
+    t, c = swing()
+    keep = np.r_[0:1000, 1030:len(t)]
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t[keep], c[keep], counts_per_rev=CPR)
+    with pytest.raises(ValidationError, match="gap"):
+        read_encoder(p, "esp32_csv")
+
+
+def test_short_gap_is_read_and_reported(tmp_path):
+    t, c = swing()
+    keep = np.r_[0:1000, 1005:len(t)]
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t[keep], c[keep], counts_per_rev=CPR)
+    assert read_encoder(p, "esp32_csv").meta["max_dt_ms"] == pytest.approx(6.0)
+
+
+def test_missing_header_key_is_refused(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    text = "\n".join(ln for ln in p.read_text().splitlines() if not ln.startswith("# zero_count"))
+    p.write_text(text + "\n")
+    with pytest.raises(ValidationError, match="zero_count"):
+        read_encoder(p, "esp32_csv")
+
+
+def test_not_a_logger_file_is_refused(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text("time_s,position_deg\n0,0\n")
+    with pytest.raises(ValidationError, match="pendulastic-encoder"):
+        read_encoder(p, "esp32_csv")
+
+
+def test_reversed_sign_is_read(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, -c, counts_per_rev=CPR)
+    assert abs(read_encoder(p, "esp32_csv").angle_deg.min() + 40) < 0.05
+
+
+def test_rest_drift_is_reported_not_refused(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, rest_count_end=5)
+    assert read_encoder(p, "esp32_csv").meta["rest_drift_counts"] == 5
+
+
+def test_a_labview_option_is_refused_by_name(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)
+    with pytest.raises(ValidationError, match="n_channels"):
+        read_encoder(p, "esp32_csv", n_channels=7)
+
+
+@pytest.mark.skipif(not os.environ.get("PENDULUM_FIXTURE_SAMPLE"), reason="needs a file from the board")
+def test_real_board_file_reads():
+    tr = read_encoder(os.environ["PENDULUM_FIXTURE_SAMPLE"], "esp32_csv")
+    assert tr.meta["max_dt_ms"] < 2.0
+
+
+def test_same_swing_gives_the_same_tracking_as_the_labview_file(tmp_path):
+    """The analysis must not care which file the encoder angle came from: one synthetic
+    swing, written as the motor rig's .bin and as the logger's CSV at 8000 counts per turn."""
+    import encoder_pendulum_synth as S
+    import encoder_pendulum_validation as V
+
+    tr = S.synthesize(name="e2e", release_deg=40.0)
+    phone = S.write(tr, str(tmp_path), str(tmp_path / "e2e.bin"))
+    counts = np.round(np.asarray(tr.enc_deg) * CPR / 360.0).astype(int)
+    t_us = 7_000_000 + np.round(np.asarray(tr.enc_t) * 1e6).astype(np.int64)
+    write_esp32_csv(tmp_path / "e2e.csv", t_us, counts, counts_per_rev=CPR)
+
+    ref = V.analyse_trial(phone, str(tmp_path / "e2e.bin"), radius_m=0.30,
+                          encoder_opts=dict(sample_rate_hz=1000.0, n_channels=7))
+    got = V.analyse_trial(phone, str(tmp_path / "e2e.csv"), radius_m=0.30, encoder_format="esp32_csv",
+                          encoder_opts=dict(sample_rate_hz=1000.0, counts_per_rev=CPR))
+    assert got["encoder_format"] == "esp32_csv"
+    num = [k for k in ref if isinstance(ref[k], float) and np.isfinite(ref[k]) and "rmse" in k]
+    assert num, "the reference analysis reported no RMSE column"
+    for k in num:
+        # 0.045 deg quantisation: RMSE may move by a few hundredths of a degree, not more
+        assert got[k] == pytest.approx(ref[k], abs=0.05), k
