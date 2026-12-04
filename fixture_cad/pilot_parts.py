@@ -1,5 +1,8 @@
 """Printed parts for the encoder-pendulum PILOT (phone only, no weights).
 
+No part is longer than 250 mm (the printer's limit). The arm is two 250 mm pieces that overlap
+and bolt together, so its length can be changed in 25 mm steps.
+
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
 and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
 (docs/plans/2026-12-04-001-design-encoder-pendulum-fixture-hardware.md) keeps the load off the
@@ -30,9 +33,16 @@ AXIS_Z = BASE[2] + 6.0 + ENC_BODY_D / 2          # shaft height above the bench 
 
 # ── arm ──
 ARM_W, ARM_T = 24.0, 10.0
-ARM_TIP_R = 245.0          # longest that prints diagonally on a 220 mm bed
+MAX_PRINT = 250.0          # owner, 2026-12-04: the longest part the printer can make
 HUB_D = 40.0
-CRADLE_HOLES_R = (75.0, 125.0, 175.0, 225.0)     # phone centre sits at 100, 150 or 200 mm
+ARM_TIP_R = MAX_PRINT - HUB_D / 2                # upper piece: hub plus bar is exactly 250 mm
+HOLE_PITCH = 25.0
+ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(7))      # 50 .. 200 mm from the pivot
+EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the upper one
+EXT_HOLES = tuple(25.0 + HOLE_PITCH * k for k in range(9))        # 25 .. 225 mm from its top end
+# The two pieces overlap and are joined by two or three M4 bolts through matching holes.
+# Sliding the lower piece one hole changes the arm length by 25 mm: tip at 275 to 375 mm.
+# The cradle bolts to either piece through any two holes 50 mm apart.
 
 # ── phone cradle ──
 PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
@@ -68,21 +78,35 @@ def bracket():
 
 
 def arm():
+    """Upper piece: hub for the encoder flange and a bar with a hole every 25 mm."""
     a = cq.Workplane("XY").circle(HUB_D / 2).extrude(ARM_T)
-    bar = cq.Workplane("XY").center(0, -ARM_TIP_R / 2).rect(ARM_W, ARM_TIP_R).extrude(ARM_T)
-    tip = cq.Workplane("XY").center(0, -ARM_TIP_R).circle(ARM_W / 2).extrude(ARM_T)
+    reach = ARM_TIP_R - ARM_W / 2
+    bar = cq.Workplane("XY").center(0, -reach / 2).rect(ARM_W, reach).extrude(ARM_T)
+    tip = cq.Workplane("XY").center(0, -reach).circle(ARM_W / 2).extrude(ARM_T)
     a = a.union(bar).union(tip)
     a = a.cut(cq.Workplane("XY").circle(3.3).extrude(ARM_T))            # shaft tip clearance
     for k in range(FLANGE_HOLES):
         t = 2 * math.pi * k / FLANGE_HOLES + math.pi / 4
         a = a.cut(cq.Workplane("XY").center(FLANGE_PCD / 2 * math.cos(t), FLANGE_PCD / 2 * math.sin(t))
                   .circle(FLANGE_HOLE_D / 2).extrude(ARM_T))
-    for r in CRADLE_HOLES_R:
+    for r in ARM_HOLES_R:
         a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
-    for r in range(50, int(ARM_TIP_R), 50):                              # radius marks every 50 mm
+    for r in (100, 200):                                                 # marks at 100 and 200 mm
         a = a.cut(cq.Workplane("XY").center(ARM_W / 2 - 2, -r).rect(4, 0.8).extrude(0.6)
                   .translate((0, 0, ARM_T - 0.6)))
     return a
+
+
+def arm_extension():
+    """Lower piece: a plain bar, its top end at y = 0, a hole every 25 mm."""
+    half = ARM_W / 2
+    e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
+    for y in (-half, -(EXT_LEN - half)):
+        e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
+    for y in EXT_HOLES:
+        e = e.cut(cq.Workplane("XY").center(0, -y).circle(M4 / 2).extrude(ARM_T))
+    e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6).translate((0, 0, ARM_T - 0.6)))  # top mark
+    return e
 
 
 def _jaw_profile(width, inner_at_left):
@@ -174,7 +198,7 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "cradle": cradle, "moving_jaw": moving_jaw, "peg_plate": peg_plate}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "peg_plate": peg_plate}
 
 
 def main(out=None):
