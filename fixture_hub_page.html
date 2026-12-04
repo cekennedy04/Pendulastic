@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encoder pendulum</title>
+<style>
+  body { font: 17px/1.4 -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #f4f6f8; color: #1b1f23; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; }
+  .row span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+  button { font: inherit; font-weight: 600; width: 100%; padding: 14px; margin-top: 8px; border: 0; border-radius: 10px;
+           background: #1f6feb; color: #fff; }
+  button:disabled { background: #b8c0cc; }
+  button.stop { background: #cf222e; }
+  button.plain { background: #e6eaef; color: #1b1f23; }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #c9d1d9; border-radius: 8px; }
+  #msg { white-space: pre-wrap; }
+  .bad { color: #cf222e; } .good { color: #1a7f37; }
+</style>
+</head>
+<body>
+<h1>Encoder pendulum</h1>
+
+<div class="card">
+  <div class="row"><span>Board</span><span id="board">…</span></div>
+  <div class="row"><span>Encoder angle</span><span id="angle">…</span></div>
+  <div class="row"><span>Clock exchanges</span><span id="nx">0</span></div>
+  <div class="row"><span>Round trip (shortest)</span><span id="rtt">…</span></div>
+  <div class="row"><span>Motion samples</span><span id="nm">0</span></div>
+</div>
+
+<div class="card">
+  <label for="model">Phone (model, case on or off)</label>
+  <input id="model" placeholder="e.g. iPhone 14, case on">
+  <button id="enable">Enable motion</button>
+  <button id="zero" class="plain">Zero encoder (arm hanging still)</button>
+  <button id="start" disabled>Start</button>
+  <button id="stop" class="stop" disabled>Stop</button>
+</div>
+
+<div class="card"><div id="msg">Hold the arm still on the release peg, press Start, wait two seconds, let go. Press Stop when it has come to rest.</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ws, recording = false, motionOn = false, trial = null, wake = null;
+let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
+
+function say(text, cls) { $("msg").textContent = text; $("msg").className = cls || ""; }
+
+function connect() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => { $("start").disabled = false; };
+  ws.onclose = () => { $("start").disabled = true; setTimeout(connect, 1000); };
+  ws.onmessage = ev => {
+    const recv = performance.now();
+    const m = JSON.parse(ev.data);
+    if (m.k === "x") {
+      const rtt = recv - m.s;
+      if (rtt < bestRtt) { bestRtt = rtt; $("rtt").textContent = rtt.toFixed(1) + " ms"; }
+      if (recording) { exchanges.push([m.s, m.rx, m.tx, recv]); $("nx").textContent = exchanges.length; }
+    } else if (m.k === "started") {
+      trial = m.trial; recording = true; motion = []; hme = []; exchanges = [];
+      $("start").disabled = true; $("stop").disabled = false;
+      say("Recording " + trial + ". Wait two seconds, then release.");
+    } else if (m.k === "stopped") {
+      recording = false; $("stop").disabled = true; $("start").disabled = false;
+      finish(m);
+    } else if (m.k === "zeroed") { say("Encoder zeroed."); }
+    else if (m.k === "error") { say(m.text, "bad"); }
+  };
+}
+
+// The exchange runs all the time the page is open: it also keeps the phone's radio awake.
+setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: "x", s: performance.now()})); }, 20);
+
+setInterval(async () => {
+  try {
+    const s = await (await fetch("/status")).json();
+    $("board").textContent = s.connected ? s.firmware : "not connected";
+    $("angle").textContent = s.angle_deg.toFixed(1) + "°";
+  } catch (e) { $("board").textContent = "hub not reachable"; }
+}, 300);
+
+function onMotion(e) {
+  if (!recording) return;
+  const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+  motion.push([e.timeStamp, a.x, a.y, a.z, r.beta, r.gamma, r.alpha]);
+  hme.push(performance.now() - e.timeStamp);
+  if (motion.length % 30 === 0) $("nm").textContent = motion.length;
+}
+
+$("enable").onclick = async () => {
+  try {
+    if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) {
+      if (await DeviceMotionEvent.requestPermission() !== "granted") { say("Motion permission was refused.", "bad"); return; }
+    }
+    window.addEventListener("devicemotion", onMotion);
+    motionOn = true; $("enable").disabled = true; $("enable").textContent = "Motion enabled";
+    if (navigator.wakeLock) { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
+  } catch (e) { say("Could not enable motion: " + e, "bad"); }
+};
+
+$("zero").onclick = () => ws.send(JSON.stringify({k: "zero"}));
+$("start").onclick = () => ws.send(JSON.stringify({k: "start"}));
+$("stop").onclick = () => ws.send(JSON.stringify({k: "stop"}));
+
+async function finish(m) {
+  $("nm").textContent = motion.length;
+  if (!motionOn || motion.length < 100) {
+    say("Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page.");
+    return;
+  }
+  say("Saved " + m.encoder_file + ". Sending the phone recording…");
+  const body = {version: 1, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
+                motion: motion, handler_minus_event_ms: hme, exchanges: exchanges};
+  try {
+    const r = await (await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},
+                                              body: JSON.stringify(body)})).json();
+    if (r.delay) {
+      say(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
+          " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : ""), "good");
+    } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused, "bad"); }
+    else { say(m.trial + " saved."); }
+  } catch (e) { say("The phone recording could not be sent: " + e, "bad"); }
+}
+
+connect();
+</script>
+</body>
+</html>
