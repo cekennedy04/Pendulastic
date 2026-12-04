@@ -62,7 +62,14 @@ Validation:
   (`docs/reports/2026-11-18-pt-score-disagreement-diagnosis.md`). Options: fill short gaps
   in the analysis layer, make the scorer indifferent to them (Python, Rust and C# with
   parity), or use low-gap takes only. #135 fills gaps in its own analysis only; nothing
-  is adopted in the loader or scorer.
+  is adopted in the loader or scorer. **Fill limit for the paired comparison (owner,
+  2026-12-04: choose):** the comparison is now capped at 0.25 s
+  (`optitrack_gap_fill.MAX_FILL_GAP_S`; `docs/reports/2026-12-04-paired-validation-gap-limit.md`).
+  0.25 s is what the punch-out test supports; verdict kappa against the phone is 0.73 there,
+  0.91 at 0.5 s and 0.92 with every gap filled (132 trials). The 0.25 s cap moves the
+  deck's tracking figures by 0.1 to 0.6 deg (bias -0.42 to -0.29; limits -9.95/+9.10 to
+  -10.31/+9.73); its PT figures do not move, because `imu_optitrack_validation.py` never
+  filled gaps for PT.
 - **`HEALTHY_REF` derivation no longer reproduces** (side finding of #135):
   `derive_healthy_ref.py` on `main` gives 55 trials from 8 participants and different
   medians. The shipped reference is 37 trials, 11 legs, 7 people, derived before the
@@ -106,8 +113,9 @@ Older, still open:
   control result under 0.2 depends on it (see 2.1). Punch-out test on 27 nearly whole takes
   from 5 participants (`docs/reports/2026-12-02-optitrack-gap-fill-validation.md`): up to
   0.25 s the PT score moves by 0.006 or less on 90% of positions and crosses no line; at
-  0.5 s by 0.029 or less on 90%, with 2 of 324 positions crossing 0.2. Few, clean donors;
-  not re-run on the paired IMU validation. The loader and scorer stay unchanged.
+  0.5 s by 0.029 or less on 90%, with 2 of 324 positions crossing 0.2. Few, clean donors.
+  Paired IMU validation re-run with the limit swept: see "Dropped OptiTrack frames" above.
+  The loader and scorer stay unchanged.
 - Both #138 questions are on the Python reference replay. Whether the shipped app does
   the same is not checked.
 
