@@ -62,7 +62,17 @@ Validation:
   (`docs/reports/2026-11-18-pt-score-disagreement-diagnosis.md`). Options: fill short gaps
   in the analysis layer, make the scorer indifferent to them (Python, Rust and C# with
   parity), or use low-gap takes only. #135 fills gaps in its own analysis only; nothing
-  is adopted in the loader or scorer.
+  is adopted in the loader or scorer. **Fill limits for the paired comparison (owner,
+  2026-12-04: proceed with the recommendation):** two named limits in
+  `optitrack_gap_fill.py` (`docs/reports/2026-12-04-paired-validation-gap-limit.md`). PT and
+  parameters from the optical curve: `MAX_FILL_GAP_S` = 0.5 s. Waveform tracking: unchanged from
+  main (a grid point is bridged only within 0.05 s of a tracked frame); the tracking figures do
+  not move (sensor median RMSE 3.86 deg, bias -0.42, limits -9.95/+9.10, hold 132 of 145; app 4.79,
+  -3.44), because scoring tracking against a line across a long gap measures the
+  interpolation. Verdict kappa against the phone on the same 130 well-tracked trials: 0.61 as
+  recorded, 0.76 at 0.25 s, 0.91 at 0.5 s, 0.92 with every gap filled. Cost: punch-out at 0.5 s
+  gives p90 |dPT| 0.029 and 2 of 324 positions crossing the 0.2 line (max 0.64); 7 of 281 takes
+  still keep an in-swing gap above 0.5 s.
 - **`HEALTHY_REF` derivation no longer reproduces** (side finding of #135):
   `derive_healthy_ref.py` on `main` gives 55 trials from 8 participants and different
   medians. The shipped reference is 37 trials, 11 legs, 7 people, derived before the
@@ -106,8 +116,9 @@ Older, still open:
   control result under 0.2 depends on it (see 2.1). Punch-out test on 27 nearly whole takes
   from 5 participants (`docs/reports/2026-12-02-optitrack-gap-fill-validation.md`): up to
   0.25 s the PT score moves by 0.006 or less on 90% of positions and crosses no line; at
-  0.5 s by 0.029 or less on 90%, with 2 of 324 positions crossing 0.2. Few, clean donors;
-  not re-run on the paired IMU validation. The loader and scorer stay unchanged.
+  0.5 s by 0.029 or less on 90%, with 2 of 324 positions crossing 0.2. Few, clean donors.
+  Paired IMU validation re-run at 0.5 s with the limit swept: see "Dropped OptiTrack frames" above.
+  The loader and scorer stay unchanged.
 - Both #138 questions are on the Python reference replay. Whether the shipped app does
   the same is not checked.
 
