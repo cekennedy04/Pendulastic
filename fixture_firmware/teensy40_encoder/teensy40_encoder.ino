@@ -1,6 +1,6 @@
 // Encoder pendulum logger for a Teensy 4.0. Talks to encoder_fixture_hub.py over USB.
 //
-// NOT YET COMPILED OR RUN ON A BOARD (2026-12-04). Set the two pins below to where the
+// Compiles for Teensy 4.0 (Teensyduino 1.62, 2026-12-04). NOT YET RUN ON A BOARD. Set the two pins below to where the
 // carrier board routes encoder A and B before uploading.
 //
 // Wiring: encoder red -> 5V, black -> GND, green (A) and white (B) -> PIN_A and PIN_B.
