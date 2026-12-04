@@ -76,6 +76,10 @@ report and listed there as TO FILL until supplied.
 - [ ] **required** `encoder.format`: `labview_bin` if the new VI writes the motor rig's layout
       (headerless big-endian float64, interleaved, position first). Anything else needs a
       reader first (below): send one sample file and its channel list before the session.
+      `esp32_csv` for the fixture's ESP32 logger (`encoder_esp32_csv.py`): the file carries its
+      own counts per turn, sample rate and zero, and `encoder.counts_per_rev` and
+      `encoder.sample_rate_hz` in `session.json` must agree with it or the session is refused.
+      Do not give `n_channels`, `position_units`, `sign` or `zero_deg` for this format.
 - [ ] **required** `encoder.sample_rate_hz`: the logged rate. The `.bin` holds no time
       column, so a wrong rate silently stretches the encoder's time.
 - [ ] **required** (for `labview_bin`) `encoder.n_channels`: channels per sample. The file
