@@ -40,7 +40,7 @@
 **Files:** scratch only, outside the repo. Results are written into the design's section 6 as one dated line each.
 
 - [ ] **S1.** Join each test iPhone to a Wi-Fi network with no internet (any spare router, or a second phone's hotspot with mobile data off). Open the installed Pendulastic app, run one Quick Test swing by hand, save and export. Pass: the trial saves and exports with no error.
-- [ ] **S2.** Flash an ESP32-S3 with a minimal sketch: Wi-Fi access point, `esp_https_server` with a self-signed certificate, one page that requests motion permission, logs `performance.now() - event.timeStamp` for 30 s, and runs 500 timestamp exchanges over a secure WebSocket (board replies with its receive and send times in microseconds). Pass: Safari opens the page after the certificate warning; motion events arrive; the offset from the 5% shortest round trips repeats within 3 ms over five runs; `performance.now() - event.timeStamp` stays within a 5 ms band. Record the shortest round trip seen.
+- [ ] **S2.** Flash an ESP32-S3 with a minimal sketch: Wi-Fi access point, `esp_https_server` with a self-signed certificate, one page that requests motion permission, logs `performance.now() - event.timeStamp` for 30 s, and runs 500 timestamp exchanges over a secure WebSocket (board replies with its receive and send times in microseconds). Pass: Safari opens the page after the certificate warning; motion events arrive; the clock offset repeats within 3 ms over five runs; `performance.now() - event.timeStamp` stays within a 5 ms band. Record the shortest round trip seen.
 - [ ] **Decision.** S1 fail: stop and tell the owner. S2 fail: Task 3 uses fallback 3 of the design (page served by `pendulastic_phone_server.py` on a laptop, board on USB); note it at the top of this plan before starting Task 2.
 
 ### Task 1: Encoder file format and Python reader
@@ -149,11 +149,11 @@ def test_session_json_with_esp32_csv_needs_no_n_channels(tmp_path): ...
 ```
 
   `event_ts_ms`, `t_send_ms` and `t_recv_ms` are on the page's `performance` timeline. The exchange runs at about 50 per second for the whole recording.
-- Produces: `clock_offset(exchanges) -> ClockFit(offset_ms, drift_ppm, bound_ms, n_used, rtt_min_ms)` where `offset_ms` maps phone time to board time (`board_ms = phone_ms + offset_ms + drift`), fitted on the 5% of exchanges with the shortest round trip (round trip excludes `board_tx_us - board_rx_us`), and `bound_ms = rtt_min_ms / 2`.
-- Produces: `delay_ms(phone_json, encoder_trace) -> DelayResult(delay_ms, bound_ms, lag_ms, clock, swing_axis, n_cycles)`. Positive delay means the phone's time stamps are late against the encoder. Lag is the cross-correlation of the phone's swing-axis rate (the rotation axis with the largest variance) against the encoder's rate, refined below one sample.
+- Produces: `clock_offset(exchanges, span_ms=None) -> ClockFit`, mapping phone time to board time with an offset and a rate. Each exchange confines the offset to an interval; a linear programme over all of them gives the range still possible, and `bound_ms` is its half-width. (Revised after independent review, 2026-12-04; the first version used the 5% shortest round trips and `rtt_min_ms / 2`, which was not a true bound.)
+- Produces: `delay_ms(phone_json, encoder_trace) -> DelayResult(delay_ms, bound_ms, lag_ms, clock, swing_axis, polarity, corr, n_cycles, flags)`. Positive delay means the phone's time stamps are late against the encoder. Lag is the per-lag-normalised cross-correlation of the phone's swing-axis rate against the encoder's rate, searched from -50 to 250 ms. Refuses: correlation under 0.9, a rival peak, phone and encoder starting to move more than 150 ms apart after the delay is applied.
 - CLI: `python encoder_delay_test.py <phone.json> <encoder.csv> [--out report_dir]` prints one line per swing and writes `delay.csv`.
 
-- [ ] **Step 1: Write the failing tests.** Synthetic swing: 0.9 Hz, 40 deg, decay time 8 s, encoder at 1 kHz, phone at 60 Hz with 1 ms time rounding.
+- [ ] **Step 1: Write the failing tests.** (As first planned; `tests/test_encoder_delay_test.py` is the current set, and its bound limit is 2.5 ms.) Synthetic swing: 0.9 Hz, 40 deg, decay time 8 s, encoder at 1 kHz, phone at 60 Hz with 1 ms time rounding.
 
 ```python
 def test_recovers_known_delay_with_symmetric_jitter():

@@ -137,15 +137,17 @@ Two timing products, kept separate
    `event.timeStamp` exactly as the app does, and in the same page exchanges time stamps with
    the board about 100 times before and after each swing, on one kept-open connection. The
    board stamps the time it receives each request and the time it sends each reply, so its own
-   handling time is removed. The clock offset is taken from the exchanges with the shortest
-   round trip. The page also logs `performance.now() - event.timeStamp` in the motion handler,
+   handling time is removed. Each exchange confines the clock offset to an interval (a request
+   cannot arrive before it is sent, a reply cannot be received before it is sent); the offset
+   and clock rate are fitted through all of them. The page also logs `performance.now() - event.timeStamp` in the motion handler,
    to show the two share one timeline; the phone stays awake and the page in front throughout.
-   **Accuracy (owner, 2026-12-04: as accurate as possible).** The error in the clock offset
-   cannot exceed half the shortest round trip, so that half is reported with every delay figure
-   as its bound. To make it small: the phone is joined to the board's own network (one radio
+   **Accuracy (owner, 2026-12-04: as accurate as possible).** The half-width of the clock
+   offsets that every exchange still allows is reported with every delay figure as its bound
+   (revised after independent review, 2026-12-04: "half the shortest round trip" was not a
+   true bound for the first estimator). To make it small: the phone is joined to the board's own network (one radio
    hop); the exchange runs on a WebSocket at about 50 per second for the whole recording, which
-   also keeps the phone's radio from sleeping; several hundred exchanges are taken and the
-   shortest few used. The target is a bound of +/-2 ms or better; the measured bound is what is
+   also keeps the phone's radio from sleeping; several hundred exchanges are taken. The target is a bound of +/-2 ms or better (about
+   +/-2.5 ms in simulation with a 1 ms allowance for time-stamp rounding); the measured bound is what is
    reported, whatever it is. Browser clocks are rounded to 1 ms, which averages out over a
    swing. Optional cross-check by a second physical route: the board sounds a click at a time it
    records and the page records the phone's microphone. Agreement between the two routes is the
