@@ -9,7 +9,7 @@ conditions, so the step at which the disagreement goes away names the cause:
   v0_as_is            each curve as recorded
   v0_app              the app's angle in place of the phone's own-axis rotation
   v1_same_window      both cut to the time they share
-  v1b_gaps_filled     v1, optical gaps up to 0.25 s linearly interpolated (was: every gap)
+  v1b_gaps_filled     v1, optical gaps up to 0.5 s linearly interpolated (was: every gap)
   v2_same_grid        v1b, both on one 60 Hz grid
   v3_same_release     v2, the phone scored from the optical release instant
   v4_no_detrend       v2, drift correction off on both
@@ -62,7 +62,7 @@ def score(t, flex, release_t=None, detrend=True):
 
 def fill(t, y):
     """Optical gaps filled up to the shared limit (optitrack_gap_fill.MAX_FILL_GAP_S,
-    0.25 s since 2026-12-02; it was unlimited). Longer gaps stay missing."""
+    0.5 s since 2026-12-04; it was unlimited). Longer gaps stay missing."""
     return fill_gaps(t, y, MAX_FILL_GAP_S)
 
 

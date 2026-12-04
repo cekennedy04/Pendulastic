@@ -13,19 +13,19 @@ T = np.arange(0, 6, 0.01)
 def curve():
     y = 30 * np.cos(2 * np.pi * 0.8 * T)
     y[100:112] = np.nan        # 0.13 s between valid samples: filled
-    y[300:340] = np.nan        # 0.41 s: left out
+    y[300:360] = np.nan        # 0.61 s: left out
     return y
 
 
-def test_the_limit_is_the_owners_quarter_second():
-    assert gf.MAX_FILL_GAP_S == 0.25
+def test_the_limit_is_half_a_second():
+    assert gf.MAX_FILL_GAP_S == 0.5
 
 
 def test_short_gap_is_bridged_long_gap_is_left_missing():
     g = np.arange(0.5, 5.5, 1 / 60.0)
     out = gf.on_grid(g, T, curve())
     short = (g > 1.0) & (g < 1.13)
-    long_ = (g > 3.0) & (g < 3.4)
+    long_ = (g > 2.99) & (g < 3.6)
     assert np.isfinite(out[short]).all()
     assert np.isnan(out[long_]).all()
     ok = ~(long_)
@@ -50,11 +50,11 @@ def test_outside_the_span_of_valid_samples_is_missing():
 def test_a_gap_just_over_the_limit_is_not_filled_and_one_at_the_limit_is():
     t = np.arange(0, 3, 0.01)
     y = np.sin(t)
-    y[100:125] = np.nan                  # valid samples 0.26 s apart
-    assert np.isnan(gf.on_grid(np.array([1.12]), t, y)).all()
+    y[100:150] = np.nan                  # valid samples 0.51 s apart
+    assert np.isnan(gf.on_grid(np.array([1.25]), t, y)).all()
     y2 = np.sin(t)
-    y2[100:124] = np.nan                 # 0.25 s apart
-    assert np.isfinite(gf.on_grid(np.array([1.12]), t, y2)).all()
+    y2[100:149] = np.nan                 # 0.5 s apart
+    assert np.isfinite(gf.on_grid(np.array([1.25]), t, y2)).all()
 
 
 def test_a_curve_with_no_valid_sample_gives_all_missing():
