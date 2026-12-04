@@ -49,14 +49,16 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
 
     name = os.path.basename(str(path))
     header: dict[str, str] = {}
-    with open(path, encoding="utf-8") as f:
-        first = f.readline().rstrip("\r\n")
+    with open(path, encoding="utf-8-sig") as f:      # a byte-order mark, if an editor added one, is dropped
+        first = f.readline().strip()
         if first != MAGIC:
             raise ValidationError(f"{name}: not a fixture logger file (first line is not '{MAGIC}')")
         n_head = 1
         for line in f:
             n_head += 1
             line = line.strip()
+            if not line:
+                continue
             if not line.startswith("#"):
                 break
             key, _, value = line[1:].partition("=")
@@ -80,24 +82,47 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
         if given is not None and float(given) != float(own):
             raise ValidationError(f"{name}: {label} is {own:g} in the file but {given:g} was given "
                                   f"(session.json disagrees with the logger)")
-    if header.get("truncated", "0") != "0" and not allow_truncated:
+    truncated = header.get("truncated", "0").lower() not in ("0", "false", "")
+    if truncated and not allow_truncated:
         raise ValidationError(f"{name}: the recording is marked truncated (it ran to the logger's limit); "
                               f"pass allow_truncated to read it anyway")
-    try:
-        data = np.loadtxt(path, delimiter=",", skiprows=n_head, dtype=np.int64, ndmin=2)
-    except ValueError as ex:
-        raise ValidationError(f"{name}: a data row is not two whole numbers ({ex})") from ex
-    if data.shape[0] < 2 or data.shape[1] != 2:
+    rows, partial = [], False
+    with open(path, encoding="utf-8-sig") as f:
+        lines = f.read().splitlines()[n_head:]
+    for k, raw in enumerate(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        parts = raw.split(",")
+        try:
+            if len(parts) != 2:
+                raise ValueError(f"{len(parts)} columns")
+            rows.append((int(parts[0]), int(parts[1])))
+        except ValueError as ex:
+            if k == len(lines) - 1:          # power was cut mid-row: keep the rest, say so
+                partial = True
+                break
+            raise ValidationError(f"{name}: data row {k + 1} is not 't_us,count' ({ex}): {raw[:40]!r}") from ex
+    if len(rows) < 2:
         raise ValidationError(f"{name}: no samples")
+    data = np.asarray(rows, dtype=np.int64)
     t_us, count = data[:, 0], data[:, 1]
     dt_ms = np.diff(t_us) / 1000.0
-    if len(dt_ms) and dt_ms.max() > MAX_GAP_MS:
+    if dt_ms.min() <= 0:
+        i = int(np.argmin(dt_ms))
+        raise ValidationError(f"{name}: board time goes backwards or repeats at row {i + 2} "
+                              f"({t_us[i]} then {t_us[i + 1]}): a clock wrap or a corrupt file")
+    if dt_ms.max() > MAX_GAP_MS:
         i = int(np.argmax(dt_ms))
         raise ValidationError(f"{name}: a gap of {dt_ms[i]:.0f} ms in the samples at "
                               f"{(t_us[i] - t_us[0]) / 1e6:.2f} s (limit {MAX_GAP_MS:g} ms): the logger dropped data")
+    measured_fs = 1000.0 / float(np.median(dt_ms))
+    if abs(measured_fs - fs) > 0.02 * fs:
+        raise ValidationError(f"{name}: the header says sample_rate_hz={fs:g} but the time stamps run at "
+                              f"{measured_fs:.1f} Hz")
     return EncoderTrace(
         t_s=(t_us - t_us[0]) / 1e6, angle_deg=(count - zero) * 360.0 / cpr, fs_hz=fs, source=str(path),
         meta={"format": "esp32_csv", "firmware": header.get("firmware", ""), "counts_per_rev": cpr,
               "zero_count": zero, "rest_drift_counts": rest - zero,
-              "max_dt_ms": float(dt_ms.max()) if len(dt_ms) else 0.0, "index_counts": index,
-              "t0_us": int(t_us[0]), "truncated": header.get("truncated", "0") != "0"})
+              "max_dt_ms": float(dt_ms.max()), "index_counts": index,
+              "t0_us": int(t_us[0]), "truncated": truncated, "partial_last_row": partial})
