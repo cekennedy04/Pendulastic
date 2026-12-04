@@ -61,7 +61,7 @@ GRID_HZ = 60.0
 QUALITY_FLAGS = ("low_marker_coverage", "knee_curve_disagrees_with_plate")
 # An optical gap longer than this is left out rather than scored against an
 # interpolated line (was 0.05 s from the nearest tracked frame, about a 0.1 s
-# gap; now the owner's 0.25 s gap limit, 2026-12-02).
+# gap; now the shared gap limit in optitrack_gap_fill.py, 0.5 s since 2026-12-04).
 MAX_GAP_BRIDGE_S = MAX_FILL_GAP_S
 # The lag search: this far either side of the starting estimates, coarsely,
 # then finely around the best. Wide enough to recover a start that is a swing
