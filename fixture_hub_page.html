@@ -50,7 +50,7 @@ let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
 function say(text, cls) { $("msg").textContent = text; $("msg").className = cls || ""; }
 
 function connect() {
-  ws = new WebSocket("wss://" + location.host + "/ws");
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
   ws.onopen = () => { $("start").disabled = false; };
   ws.onclose = () => { $("start").disabled = true; setTimeout(connect, 1000); };
   ws.onmessage = ev => {

@@ -24,7 +24,16 @@ Protocol with the firmware (fixture_firmware/teensy40_encoder), text lines at 1 
     board -> hub   "# pendulastic-teensy fw=0.1.0 cpr=2400 rate=1000"   once, and on "i"
                    "S,<t_us>,<count>"                                    every sample
                    "P,<id>,<t_us>"                                       reply to a ping
+                   "F,<pin>,<changes>" ... "F,done"                      reply to "f"
     hub -> board   "p<id>"  ping     "z"  zero the count     "i"  send the header again
+                   "f"  watch every pin for 5 s     "a<A>,<B>"  store the encoder pins, restart
+
+Setting up a board whose wiring is not known:
+    python encoder_fixture_hub.py --upload        # put the firmware on the Teensy (erases what is there)
+    python encoder_fixture_hub.py --find-pins     # turn the encoder by hand when asked
+    python encoder_fixture_hub.py --set-pins 2,3  # the two pins it reported
+After a session:
+    python encoder_fixture_hub.py --summarise     # delay by phone model, from the saved files
 """
 from __future__ import annotations
 
@@ -126,6 +135,10 @@ def parse_line(line: str):
             return ("S", int(parts[1]), int(parts[2]))
         if parts[0] == "P" and len(parts) == 3:
             return ("P", int(parts[1]), int(parts[2]))
+        if parts[0] == "F" and len(parts) == 2 and parts[1] == "done":
+            return ("F", None, None)
+        if parts[0] == "F" and len(parts) == 3:
+            return ("F", int(parts[1]), int(parts[2]))
     except ValueError:
         return None
     return None
@@ -146,6 +159,8 @@ class SerialLink(Link):
         self._ser = serial.Serial(port, 115200, timeout=0.5)
         self.connected = True
         self._run = True
+        self.pins = None
+        self.found = collections.deque()
         threading.Thread(target=self._reader, daemon=True).start()
         self._send("i\n")
 
@@ -163,11 +178,30 @@ class SerialLink(Link):
                 self._sample(got[1], got[2])
             elif got[0] == "P":
                 self._ping_reply(got[1], got[2])
+            elif got[0] == "F":
+                self.found.append((got[1], got[2]))
             else:
                 h = got[1]
                 self.firmware = "teensy40-" + h.get("fw", "unknown")
                 self.counts_per_rev = int(h.get("cpr", 0))
                 self.sample_rate_hz = int(h.get("rate", 1000))
+                self.pins = h.get("pins")
+
+    def find_pins(self, say=print):
+        """Which pins move while the encoder is turned by hand: [(pin, changes)], busiest first."""
+        self.found.clear()
+        say("Turn the encoder back and forth by hand for five seconds, starting now...")
+        self._send("f\n")
+        end = time.time() + 8.0
+        out = []
+        while time.time() < end:
+            while self.found:
+                pin, n = self.found.popleft()
+                if pin is None:
+                    return sorted(out, key=lambda r: -r[1])
+                out.append((pin, n))
+            time.sleep(0.05)
+        raise HubError("the board did not finish the pin search (is the fixture firmware on it?)")
 
     def _send(self, text):
         self._ser.write(text.encode("ascii"))
@@ -226,6 +260,52 @@ class SimLink(Link):
 
     def close(self):
         self._run = False
+
+
+def choose_pins(found):
+    """The two encoder pins from a pin search, or a HubError saying what was seen instead.
+    A and B of one encoder change about equally often; anything else moving is something else."""
+    if len(found) < 2:
+        raise HubError(f"{len(found)} pin(s) moved; an encoder moves two. Was it turned, and is it powered?")
+    (a, na), (b, nb) = found[0], found[1]
+    if min(na, nb) < 20:
+        raise HubError(f"too few changes to be sure (pins {a} and {b}: {na} and {nb}); turn it further")
+    if min(na, nb) / max(na, nb) < 0.7:
+        raise HubError(f"pins {a} and {b} changed {na} and {nb} times; A and B should be about equal")
+    if len(found) > 2 and found[2][1] > 0.3 * min(na, nb):
+        raise HubError(f"more than two pins are busy ({found}); choose by hand with --set-pins")
+    return tuple(sorted((a, b)))
+
+
+def summarise(out_dir):
+    """One row per saved delay recording and a line per phone model."""
+    from encoder_delay_test import DelayTestError, delay_ms
+    from encoder_esp32_csv import read_esp32_csv
+    rows = []
+    for f in sorted(os.listdir(out_dir)):
+        if not f.endswith("_phone.json"):
+            continue
+        with open(os.path.join(out_dir, f), encoding="utf-8") as fh:
+            phone = json.load(fh)
+        row = {"trial": f[:-len("_phone.json")], "phone_model": (phone.get("phone_model") or "not given").strip()}
+        try:
+            r = delay_ms(phone, read_esp32_csv(os.path.join(out_dir, row["trial"] + ".csv")))
+            row.update(delay_ms=round(r.delay_ms, 2), bound_ms=round(r.bound_ms, 2), corr=round(r.corr, 4),
+                       flags=";".join(r.flags), refused="")
+        except (DelayTestError, RuntimeError, OSError) as ex:
+            row.update(delay_ms=None, bound_ms=None, corr=None, flags="", refused=str(ex))
+        rows.append(row)
+    by_model = {}
+    for r in rows:
+        if r["delay_ms"] is not None:
+            by_model.setdefault(r["phone_model"], []).append(r)
+    models = []
+    for model, rs in sorted(by_model.items()):
+        d = sorted(x["delay_ms"] for x in rs)
+        models.append({"phone_model": model, "n": len(d), "median_delay_ms": d[len(d) // 2] if len(d) % 2 else
+                       round((d[len(d) // 2 - 1] + d[len(d) // 2]) / 2, 2), "min_delay_ms": d[0], "max_delay_ms": d[-1],
+                       "worst_bound_ms": max(x["bound_ms"] for x in rs)})
+    return rows, models
 
 
 def next_trial_name(out_dir, today=None):
@@ -360,31 +440,101 @@ def self_signed_cert(cert_dir: str, ip: str):
     return crt, key
 
 
+def find_arduino_cli():
+    import shutil
+    for c in (shutil.which("arduino-cli"),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "arduino-ide", "resources", "app", "lib",
+                           "backend", "resources", "arduino-cli.exe")):
+        if c and os.path.exists(c):
+            return c
+    return None
+
+
+def upload_firmware() -> int:
+    """Compile and upload. Erases whatever program is on the Teensy."""
+    import subprocess
+    cli = find_arduino_cli()
+    if not cli:
+        print("STOPPED: arduino-cli not found (install the Arduino IDE and the Teensy board package)")
+        return 2
+    sketch = os.path.join(HERE, "fixture_firmware", "teensy40_encoder")
+    rc = subprocess.call([cli, "compile", "--fqbn", "teensy:avr:teensy40", sketch])
+    if rc:
+        return rc
+    boards = subprocess.run([cli, "board", "list"], capture_output=True, text=True).stdout
+    port = next((ln.split()[0] for ln in boards.splitlines() if "teensy" in ln.lower()), None)
+    if not port:
+        print("STOPPED: the firmware compiles, but no Teensy is visible on USB (is the cable a data cable?)")
+        return 2
+    return subprocess.call([cli, "upload", "--fqbn", "teensy:avr:teensy40", "-p", port, sketch])
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--simulate", action="store_true", help="no board: a made-up swing")
     ap.add_argument("--port", help="serial port of the Teensy (default: found by USB id)")
     ap.add_argument("--out", default=os.path.join(HERE, "data", "fixture_sessions"), help="where recordings go")
     ap.add_argument("--http-port", type=int, default=8443)
+    ap.add_argument("--no-tls", action="store_true", help="plain http on this laptop only, to check the page "
+                    "(a phone needs https to give motion data)")
+    ap.add_argument("--upload", action="store_true", help="compile the firmware and put it on the Teensy")
+    ap.add_argument("--find-pins", action="store_true", help="report which pins move as the encoder is turned")
+    ap.add_argument("--set-pins", metavar="A,B", help="store the encoder pins on the board")
+    ap.add_argument("--summarise", action="store_true", help="delay by phone model from the saved recordings")
     x = ap.parse_args(argv)
+    if x.summarise:
+        rows, models = summarise(x.out)
+        for r in rows:
+            print(f"{r['trial']}  {r['phone_model']:24s} " + (f"{r['delay_ms']:+7.2f} ms  +/-{r['bound_ms']:.2f}  {r['flags']}"
+                                                              if r["delay_ms"] is not None else f"REFUSED: {r['refused']}"))
+        for m in models:
+            print(f"{m['phone_model']:24s} n={m['n']}  median {m['median_delay_ms']:+.2f} ms  "
+                  f"range {m['min_delay_ms']:+.2f} to {m['max_delay_ms']:+.2f}  worst bound +/-{m['worst_bound_ms']:.2f}")
+        return 0
+    if x.upload:
+        return upload_firmware()
+    if x.find_pins or x.set_pins:
+        try:
+            link = SerialLink(x.port)
+            time.sleep(0.5)
+            if x.set_pins:
+                link._send(f"a{x.set_pins}\n")
+                time.sleep(1.5)
+                print(f"Asked the board to use pins {x.set_pins}; it restarts. Run --find-pins or start the hub to confirm.")
+            else:
+                found = link.find_pins()
+                print("Pins that moved (pin, changes):", found or "none")
+                a, b = choose_pins(found)
+                print(f"The encoder is on pins {a} and {b} (the board is set to {link.pins}).\n"
+                      f"To store them:  python encoder_fixture_hub.py --set-pins {a},{b}")
+            link.close()
+            return 0
+        except HubError as ex:
+            print(f"STOPPED: {ex}")
+            return 2
     try:
         link = SimLink() if x.simulate else SerialLink(x.port)
     except HubError as ex:
         print(f"STOPPED: {ex}")
         return 2
-    ip = local_ip()
-    crt, key = self_signed_cert(os.path.join(HERE, "data", "fixture_hub_cert"), ip)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(crt, key)
+    ip = "127.0.0.1" if x.no_tls else local_ip()
+    ctx = None
+    if not x.no_tls:
+        crt, key = self_signed_cert(os.path.join(HERE, "data", "fixture_hub_cert"), ip)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(crt, key)
 
     async def run():
         link.loop = asyncio.get_running_loop()
         runner = web.AppRunner(make_app(link, x.out))
         await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", x.http_port, ssl_context=ctx).start()
+        await web.TCPSite(runner, "127.0.0.1" if x.no_tls else "0.0.0.0", x.http_port, ssl_context=ctx).start()
         print(f"Board: {'simulated' if x.simulate else link.port}")
-        print(f"On the phone (same Wi-Fi as this laptop) open:  https://{ip}:{x.http_port}/")
-        print("Safari will warn about the certificate once: Show Details, then visit this website.")
+        if x.no_tls:
+            print(f"On this laptop only:  http://127.0.0.1:{x.http_port}/")
+        else:
+            print(f"On the phone (same Wi-Fi as this laptop) open:  https://{ip}:{x.http_port}/")
+            print("Safari will warn about the certificate once: Show Details, then visit this website.")
         print(f"Recordings go to {x.out}\nCtrl+C to stop.", flush=True)
         await asyncio.Event().wait()
 
