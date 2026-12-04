@@ -151,7 +151,11 @@ Older, still open:
   A7 and Z* on the clean session.
 - **CI:** `tests/test_encoder_pendulum_validation.py` and
   `tests/test_encoder_pendulum_independent.py` run in the python job.
-- **Not known as of 2026-11-18, not re-checked:** whether the fixture is built.
+- **Fixture not built (owner, 2026-12-04).** Hardware design approved by the owner on
+  2026-12-04: `docs/plans/2026-12-04-001-design-encoder-pendulum-fixture-hardware.md`
+  (bought bearings and shaft, printed brackets, ESP32-S3 logger, optical encoder of 2000 lines
+  or more, a separate delay test; no app change). Scope set that day: pendulum only, several
+  iPhones, no Android. Encoder model still unknown. Nothing ordered or measured.
 
 ### 1b. Leg phantom — ANALYSIS READY, NO BENCH DATA
 
