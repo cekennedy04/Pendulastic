@@ -337,8 +337,17 @@ def read_unknown_daq(path, **opts) -> EncoderTrace:
         "If the new VI writes the motor rig's layout, use format 'labview_bin'.")
 
 
+def read_esp32_csv_encoder(path, **opts) -> EncoderTrace:
+    """The pendulum fixture's ESP32 logger (`encoder_esp32_csv`): a CSV of board time and
+    quadrature count whose header carries the counts per turn, the sample rate and the zero.
+    Imported here, not at the top, because that module imports this one."""
+    from encoder_esp32_csv import read_esp32_csv
+    return read_esp32_csv(path, **opts)
+
+
 ENCODER_READERS: dict[str, Callable[..., EncoderTrace]] = {
     "labview_bin": read_labview_bin_encoder,
+    "esp32_csv": read_esp32_csv_encoder,
     "daq_tbd": read_unknown_daq,
 }
 
@@ -1403,7 +1412,9 @@ def load_session(folder, allow_count_mismatch=False) -> dict:
         number("encoder.n_channels", whole=True)
     if _dig(info, "encoder.counts_per_rev") is not None:
         number("encoder.counts_per_rev")
-    info["_to_fill"] = [k for k in TO_FILL_FIELDS if _dig(info, k) in (None, "", {})]
+    info["_to_fill"] = [k for k in TO_FILL_FIELDS if _dig(info, k) in (None, "", {})
+                        # the fixture logger's file carries its own zero; the sheet must not give one
+                        and not (k == "encoder.zero_deg" and info["encoder"].get("format") == "esp32_csv")]
     # A radius is measured only if the sheet says so; a number alone may be the 0.30 m default.
     info["_radius_measured"] = bool(info.get("phone_radius_measured") is True and info.get("phone_radius_m") is not None)
 
@@ -2359,7 +2370,8 @@ def main(argv=None):
     t.add_argument("--encoder", required=True, help="the encoder log")
     t.add_argument("--encoder-format", default="labview_bin", choices=sorted(ENCODER_READERS))
     t.add_argument("--encoder-fs", type=float, required=True, help="logged sample rate, Hz (the .bin carries none)")
-    t.add_argument("--encoder-channels", type=int, required=True, help="channels per sample (the .bin does not say)")
+    t.add_argument("--encoder-channels", type=int, default=None,
+                   help="channels per sample; required for labview_bin (the .bin does not say)")
     t.add_argument("--encoder-units", default="deg", choices=("deg", "counts"))
     t.add_argument("--counts-per-rev", type=float, default=None)
     t.add_argument("--radius-m", type=float, default=None, help="MEASURED phone radius; omitted = 0.30 m placeholder, flagged")
@@ -2378,9 +2390,16 @@ def main(argv=None):
 
     try:
         if x.cmd == "trial":
-            row = analyse_trial(x.phone, x.encoder, encoder_format=x.encoder_format,
-                                encoder_opts=dict(sample_rate_hz=x.encoder_fs, n_channels=x.encoder_channels,
-                                                  position_units=x.encoder_units, counts_per_rev=x.counts_per_rev),
+            if x.encoder_format == "esp32_csv":      # the file carries its own layout; these only cross-check
+                enc_opts = dict(sample_rate_hz=x.encoder_fs)
+                if x.counts_per_rev is not None:
+                    enc_opts["counts_per_rev"] = x.counts_per_rev
+            else:
+                if x.encoder_channels is None:
+                    raise ValidationError("--encoder-channels is required for this encoder format")
+                enc_opts = dict(sample_rate_hz=x.encoder_fs, n_channels=x.encoder_channels,
+                                position_units=x.encoder_units, counts_per_rev=x.counts_per_rev)
+            row = analyse_trial(x.phone, x.encoder, encoder_format=x.encoder_format, encoder_opts=enc_opts,
                                 radius_m=x.radius_m, align=x.align, end_s=x.end_s,
                                 nominal_release_deg=x.nominal_release_deg, keep_traces=x.plots)
             out = x.out or os.path.join(os.path.dirname(os.path.abspath(x.phone)), "report")
