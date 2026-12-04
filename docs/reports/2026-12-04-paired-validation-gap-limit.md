@@ -1,47 +1,54 @@
-# Paired phone-against-OptiTrack validation with the optical gap fill bounded at 0.5 s (2026-12-04)
+# Paired phone-against-OptiTrack validation with the optical gap fill bounded at 0.5 s for PT (2026-12-04)
 
 Dated note. Analysis only: the scorer, the loader on main, `HEALTHY_REF`, the Rust core and the app are
 not changed. Aggregates only; per-trial tables are local. The deck is not edited.
 
 Owner request (2026-12-02): cap gap filling in the phone-versus-OptiTrack comparison and re-run it. The
-limit was first written as 0.25 s. The owner then asked for a recommendation and said to proceed with
-it; the recommendation was **0.5 s**, so the limit is 0.5 s. It is one constant,
-`optitrack_gap_fill.MAX_FILL_GAP_S`, used by `imu_optitrack_validation.py` (its `_on_grid`, which
-bridged 0.05 s from the nearest frame, about a 0.1 s gap) and `pt_disagreement_diag.py` (which filled
-every gap). Gaps longer than 0.5 s stay unfilled and are left out. Code: `optitrack_gap_fill.py`,
-`paired_validation_fill_limit.py` (the limit sweep), `compare_validation_runs.py` (the before/after
-tables); tests in `tests/test_optitrack_gap_fill.py`, `tests/test_paired_validation_fill_limit.py`,
-`tests/test_compare_validation_runs.py`, none of which need recordings.
+limit was first written as 0.25 s; the owner then asked for a recommendation and said to proceed with it.
+The recommendation was 0.5 s **for scoring PT and the parameters from the optical curve, not for the
+waveform tracking**: scoring tracking against a straight line across a half-second gap measures the
+interpolation, not the phone. So there are two named limits in `optitrack_gap_fill.py`:
+
+- `MAX_FILL_GAP_S = 0.5`: PT and parameters from the optical curve (`pt_disagreement_diag.py`, the
+  default of the sweep in `paired_validation_fill_limit.py`). Gaps longer than 0.5 s stay unfilled.
+- `TRACKING_MAX_DIST_TO_FRAME_S = 0.05`: `imu_optitrack_validation._on_grid`, which compares the phone's
+  waveform with the optical one sample by sample. This is what main already did (a grid point is bridged
+  only if a tracked frame is within 0.05 s, about a 0.1 s gap). `imu_optitrack_validation.py` is
+  **unchanged from main** in this PR.
+
+Code: `optitrack_gap_fill.py`, `paired_validation_fill_limit.py` (the limit sweep),
+`compare_validation_runs.py` (the before/after tables); tests in `tests/test_optitrack_gap_fill.py`,
+`tests/test_paired_validation_fill_limit.py`, `tests/test_compare_validation_runs.py`, none of which need
+recordings.
 
 ## Answer
 
-**1. At 0.5 s the PT and parameter numbers in `imu_optitrack_validation.py` still do not move, but the
-tracking numbers on the deck get worse, more than at 0.25 s.** That module never filled gaps when scoring
-PT, so only tracking is affected. At 0.5 s the aligned optical curve is bridged by a straight line
-across gaps up to 0.5 s, and tracking is scored against that line.
+**1. The tracking numbers do not move.** Re-run of `imu_optitrack_validation.py` after this PR, on the
+same 159 trials: the per-trial output is byte-identical to the run of main. Sensor (fitted axis): median
+RMSE 3.86 deg, bias -0.42, limits of agreement -9.95 to +9.10, shared hold 132 of 145. App angle: median
+4.79, bias -3.44. The PT and parameter figures of that module do not move either (kappa 0.60, 105 of 137):
+it never filled gaps when scoring PT.
 
-| Deck number (sensor, fitted axis) | before | after (0.5 s) | (0.25 s, earlier run) |
-|---|---|---|---|
-| median RMSE | 3.86 deg | 4.05 deg | 3.86 deg |
-| bias | -0.42 deg | -0.21 deg | -0.29 deg |
-| limits of agreement | -9.95 to +9.10 | -10.56 to +10.15 | -10.31 to +9.73 |
-| trials with a shared hold | 132 of 145 | 124 of 145 (one gains, nine lose) | 132 of 145 |
-| PT verdict kappa (module scoring, gaps not filled) | 0.60 | 0.60 | 0.60 |
+**2. Where the optical gaps are filled to score PT, 0.5 s is where phone and optics agree.** Sensor
+rotation against shank rotation, the same 130 well-tracked trials in every row (the diagnosis' own
+selection, made with the unchanged tracking grid, so it does not depend on the fill limit):
 
-App angle: median RMSE 4.79 to 5.11 deg, bias -3.44 to -3.42, shared hold 132 to 124.
+| optical fill limit | verdict agreement (n compared) | kappa | PT ICC trial / leg | A0 ICC | area ratio ICC | optical PT median (phone 0.119) |
+|---|---|---|---|---|---|---|
+| none (as recorded) | 96 of 125 | 0.61 | 0.78 / 0.77 | 0.57 | 0.48 | 0.218 |
+| 0.05 s | 94 of 124 | 0.60 | 0.74 / 0.70 | 0.56 | 0.49 | 0.209 |
+| 0.1 s | 98 of 124 | 0.64 | 0.75 / 0.71 | 0.56 | 0.51 | 0.199 |
+| 0.25 s | 107 of 124 | 0.76 | 0.76 / 0.74 | 0.56 | 0.59 | 0.163 |
+| **0.5 s** | 118 of 124 | **0.91** | 0.83 / 0.89 | 0.56 | 0.72 | 0.125 |
+| every gap | 118 of 123 | 0.92 | 0.86 / 0.82 | 0.76 | 0.81 | 0.126 |
 
-**2. Where gaps ARE filled for PT, 0.5 s is where phone and optics agree.** Sensor rotation against shank
-rotation, selection made at the 0.5 s limit (113 well-tracked trials; the 132-trial table at the 0.25 s
-selection is kept below):
-
-| optical fill limit | verdict agreement (n compared) | kappa | PT ICC trial / leg | optical PT median (phone 0.140) |
-|---|---|---|---|---|
-| none (as recorded) | 90 of 108 | 0.72 | 0.79 / 0.81 | 0.232 |
-| 0.05 s | 89 of 107 | 0.72 | 0.75 / 0.73 | 0.212 |
-| 0.1 s | 92 of 107 | 0.76 | 0.76 / 0.73 | 0.205 |
-| 0.25 s | 96 of 107 | 0.82 | 0.76 / 0.74 | 0.197 |
-| **0.5 s** | 100 of 107 | **0.89** | 0.82 / 0.88 | 0.160 |
-| every gap | 101 of 106 | 0.92 | 0.86 / 0.81 | 0.157 |
+**What the deck's PT-score slide would carry** (sensor against shank): the module scoring the deck uses
+today (gaps not filled, 137 trials): verdict kappa 0.60, PT ICC 0.67, A0 ICC 0.53, area ratio ICC 0.14.
+With the optical gaps filled to 0.5 s, on the 130 well-tracked trials: kappa 0.91 (118 of 124 compared),
+PT ICC 0.83, A0 ICC 0.56, area ratio ICC 0.72. These are two different trial sets and two different
+window and grid conventions; the like-for-like comparison is the same 130 trials with no fill (kappa 0.61,
+PT 0.78, A0 0.57, area ratio 0.48) against 0.5 s (above). The app angle, 130 trials: kappa 0.58 with no
+fill to 0.91 at 0.5 s (115 of 121), PT ICC 0.73 to 0.78, A0 0.58 to 0.57, area ratio 0.43 to 0.65.
 
 **The cost of 0.5 s, stated plainly.**
 
@@ -51,61 +58,56 @@ selection is kept below):
   occasionally changes a verdict, and by a lot when it does.
 - 7 of 281 takes still keep a gap above 0.5 s inside the swing (77 of 281 above 0.25 s). Those takes are
   scored with the gap left in the curve the scorer is handed.
-- Tracking is scored against the filled curve too, so the deck's tracking figures worsen slightly (median
-  RMSE 3.86 to 4.05 deg, nine trials lose a shared hold). The filled stretch is a straight line where
-  the leg was swinging, not a fault in the phone.
 - The punch-out test cannot say whether a longer fill is right for the long real gaps, because a take
   with such gaps has no truth behind them.
 
-Why 0.5 s: the verdict kappa between phone and optics is 0.89 at 0.5 s against 0.82 at 0.25 s, and the
-optical PT median (0.160) moves to within 0.02 of the phone's (0.140).
+Why 0.5 s: the verdict kappa between phone and optics is 0.91 at 0.5 s against 0.76 at 0.25 s, and the
+optical PT median (0.125) moves to within 0.01 of the phone's (0.119).
 
 ## What changed, run on the same trials
 
-159 optical takes; the before and after runs of `imu_optitrack_validation.py` cover the same 159 trials
-(no trial gains or loses an alignment). The limit sweep and `pt_disagreement_diag.py` select
-well-tracked trials with the same grid function, so their set depends on the limit: 130 trials before
-(unlimited fill in the diagnosis), 132 at 0.25 s, 113 at 0.5 s. Each set is stated with its table.
+159 optical takes; the before run is main as it was, the after run is this PR, both of
+`imu_optitrack_validation.py`.
 
 ### Tracking: sensor (rotation about its fitted axis)
 
-| | before | after (0.5 s) |
+| | before | after (this PR) |
 |---|---|---|
 | trials aligned | 145 | 145 |
-| trials with a shared hold | 132 | 124 |
-| median RMSE (deg) | 3.86 | 4.05 |
-| 90th percentile RMSE (deg) | 6.77 | 6.91 |
-| bias (deg) | -0.42 | -0.21 |
-| limits of agreement, low (deg) | -9.95 | -10.56 |
-| limits of agreement, high (deg) | +9.10 | +10.15 |
-| median offset-removed RMSE (deg) | 2.58 | 2.83 |
-| median gain | 1.00 | 1.01 |
-| median r | 0.988 | 0.987 |
+| trials with a shared hold | 132 | 132 |
+| median RMSE (deg) | 3.86 | 3.86 |
+| 90th percentile RMSE (deg) | 6.77 | 6.77 |
+| bias (deg) | -0.42 | -0.42 |
+| limits of agreement, low (deg) | -9.95 | -9.95 |
+| limits of agreement, high (deg) | +9.10 | +9.10 |
+| median offset-removed RMSE (deg) | 2.58 | 2.58 |
+| median gain | 1.00 | 1.00 |
+| median r | 0.988 | 0.988 |
 | trials with r under 0.9 | 2 | 2 |
 
-Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 0; lose one: 0. Gain a shared hold: 1; lose one: 9.
+Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 0; lose one: 0. Gain a shared hold: 0; lose one: 0.
 
 ### Tracking: app angle
 
-| | before | after (0.5 s) |
+| | before | after (this PR) |
 |---|---|---|
 | trials aligned | 145 | 145 |
-| trials with a shared hold | 132 | 124 |
-| median RMSE (deg) | 4.79 | 5.11 |
-| 90th percentile RMSE (deg) | 9.90 | 9.85 |
-| bias (deg) | -3.44 | -3.42 |
-| limits of agreement, low (deg) | -15.72 | -15.60 |
-| limits of agreement, high (deg) | +8.85 | +8.76 |
-| median offset-removed RMSE (deg) | 2.09 | 2.37 |
+| trials with a shared hold | 132 | 132 |
+| median RMSE (deg) | 4.79 | 4.79 |
+| 90th percentile RMSE (deg) | 9.90 | 9.90 |
+| bias (deg) | -3.44 | -3.44 |
+| limits of agreement, low (deg) | -15.72 | -15.72 |
+| limits of agreement, high (deg) | +8.85 | +8.85 |
+| median offset-removed RMSE (deg) | 2.09 | 2.09 |
 | median gain | 0.93 | 0.93 |
-| median r | 0.994 | 0.993 |
+| median r | 0.994 | 0.994 |
 | trials with r under 0.9 | 6 | 6 |
 
-Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 0; lose one: 0. Gain a shared hold: 1; lose one: 9.
+Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 0; lose one: 0. Gain a shared hold: 0; lose one: 0.
 
 ### PT agreement: sensor rotation against shank rotation, as scored in this module (optical gaps not filled)
 
-| | before | after (0.5 s) |
+| | before | after (this PR) |
 |---|---|---|
 | verdict agreement | 105 of 137 | 105 of 137 |
 | kappa | 0.60 | 0.60 |
@@ -126,7 +128,7 @@ Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 
 
 ### PT agreement: app angle against shank rotation, as scored in this module (optical gaps not filled)
 
-| | before | after (0.5 s) |
+| | before | after (this PR) |
 |---|---|---|
 | verdict agreement | 99 of 133 | 99 of 133 |
 | kappa | 0.56 | 0.56 |
@@ -150,54 +152,54 @@ Same trials in both runs: 159 (only before 0, only after 0). Gain an alignment: 
 ## The diagnosis script, before and after
 
 `pt_disagreement_diag.py`, step "v1b_gaps_filled" (same window, optical gaps filled, each curve at its own
-rate; sensor rotation against shank rotation). Before: every gap filled. After: gaps up to 0.5 s. The two
-columns are not on the same trials (129 against 113).
+rate; sensor rotation against shank rotation). Before: every gap filled. After: gaps up to 0.5 s. Its
+well-tracked set is 130 trials after; before it was 129 scored in this step (130 selected).
 
 | | before (every gap) | after (0.5 s) |
 |---|---|---|
-| trials in the step | 129 | 113 |
-| PT ICC | 0.86 | 0.82 |
-| A0 ICC | 0.76 | 0.55 |
-| area ratio ICC | 0.81 | 0.70 |
-| optical PT median | 0.126 | 0.160 |
-| optical area ratio median | 0.055 | 0.059 |
+| trials in the step | 129 | 130 |
+| PT ICC | 0.86 | 0.83 |
+| A0 ICC | 0.76 | 0.56 |
+| area ratio ICC | 0.81 | 0.72 |
+| optical PT median | 0.126 | 0.125 |
+| optical area ratio median | 0.055 | 0.057 |
 
 The earlier report's reading (`2026-11-18-pt-score-disagreement-diagnosis.md`: the disagreement is mostly
 dropped frames; kappa 0.63 to 0.92 once gaps are filled) holds for a fill that reaches the long gaps:
-kappa is 0.89 at 0.5 s, 0.82 at 0.25 s, 0.92 with every gap filled.
+kappa is 0.91 at 0.5 s, 0.76 at 0.25 s, 0.92 with every gap filled. A0 does not recover at 0.5 s (0.56
+against 0.76 with every gap).
 
 ## Limit sweep (both phone curves)
 
-Every row within a table is the same trials; only the optical fill limit changes. The selection (lag found,
-tracking agreement ok, SD under 4 deg) is made at the 0.5 s limit, so these are the 113 trials.
+Every row within a table is the same 130 trials; only the optical fill limit changes.
 
 ### Trials
 
-159 trials with an OptiTrack take; 113 are paired and well tracked (lag found, tracking agreement ok, SD under 4 deg; the diagnosis' own selection); 13 could not be read. Median share of optical frames missing on them: 0.28.
+159 trials with an OptiTrack take; 130 are paired and well tracked (lag found, tracking agreement ok, SD under 4 deg; the diagnosis' own selection); 13 could not be read. Median share of optical frames missing on them: 0.28.
 
 ### Phone curve: sensor rotation about its fitted axis
 
 | optical fill limit | optical scorable | verdict agreement | kappa | optical not interpretable | PT ICC (trial) | PT ICC (leg) | PT optical median | PT phone median | A0 ICC | area ratio ICC |
 |---|---|---|---|---|---|---|---|---|---|---|
-| none | 113 of 113 | 90 of 108 | 0.72 | 0 | 0.79 | 0.81 | 0.232 | 0.140 | 0.56 | 0.55 |
-| 0.05 s | 113 of 113 | 89 of 107 | 0.72 | 1 | 0.75 | 0.73 | 0.212 | 0.140 | 0.55 | 0.58 |
-| 0.1 s | 113 of 113 | 92 of 107 | 0.76 | 1 | 0.76 | 0.73 | 0.205 | 0.140 | 0.55 | 0.59 |
-| 0.25 s | 113 of 113 | 96 of 107 | 0.82 | 1 | 0.76 | 0.74 | 0.197 | 0.140 | 0.55 | 0.64 |
-| 0.5 s | 113 of 113 | 100 of 107 | 0.89 | 1 | 0.82 | 0.88 | 0.160 | 0.140 | 0.55 | 0.70 |
-| all | 112 of 113 | 101 of 106 | 0.92 | 1 | 0.86 | 0.81 | 0.157 | 0.140 | 0.77 | 0.81 |
+| none | 130 of 130 | 96 of 125 | 0.61 | 0 | 0.78 | 0.77 | 0.218 | 0.119 | 0.57 | 0.48 |
+| 0.05 s | 130 of 130 | 94 of 124 | 0.60 | 1 | 0.74 | 0.70 | 0.209 | 0.119 | 0.56 | 0.49 |
+| 0.1 s | 130 of 130 | 98 of 124 | 0.64 | 1 | 0.75 | 0.71 | 0.199 | 0.119 | 0.56 | 0.51 |
+| 0.25 s | 130 of 130 | 107 of 124 | 0.76 | 1 | 0.76 | 0.74 | 0.163 | 0.119 | 0.56 | 0.59 |
+| 0.5 s | 130 of 130 | 118 of 124 | 0.91 | 1 | 0.83 | 0.89 | 0.125 | 0.119 | 0.56 | 0.72 |
+| all | 129 of 130 | 118 of 123 | 0.92 | 1 | 0.86 | 0.82 | 0.126 | 0.120 | 0.76 | 0.81 |
 
 ### Phone curve: the app's angle
 
 | optical fill limit | optical scorable | verdict agreement | kappa | optical not interpretable | PT ICC (trial) | PT ICC (leg) | PT optical median | PT phone median | A0 ICC | area ratio ICC |
 |---|---|---|---|---|---|---|---|---|---|---|
-| none | 113 of 113 | 86 of 106 | 0.68 | 0 | 0.74 | 0.73 | 0.229 | 0.153 | 0.59 | 0.50 |
-| 0.05 s | 113 of 113 | 87 of 105 | 0.71 | 1 | 0.71 | 0.63 | 0.210 | 0.153 | 0.59 | 0.52 |
-| 0.1 s | 113 of 113 | 90 of 105 | 0.76 | 1 | 0.71 | 0.63 | 0.203 | 0.153 | 0.59 | 0.54 |
-| 0.25 s | 113 of 113 | 94 of 105 | 0.82 | 1 | 0.71 | 0.64 | 0.189 | 0.153 | 0.59 | 0.58 |
-| 0.5 s | 113 of 113 | 98 of 105 | 0.88 | 1 | 0.77 | 0.82 | 0.153 | 0.153 | 0.59 | 0.64 |
-| all | 112 of 113 | 99 of 104 | 0.91 | 1 | 0.80 | 0.94 | 0.156 | 0.156 | 0.70 | 0.73 |
+| none | 130 of 130 | 92 of 122 | 0.58 | 0 | 0.73 | 0.66 | 0.208 | 0.135 | 0.58 | 0.43 |
+| 0.05 s | 130 of 130 | 92 of 121 | 0.60 | 1 | 0.70 | 0.57 | 0.206 | 0.135 | 0.58 | 0.45 |
+| 0.1 s | 130 of 130 | 96 of 121 | 0.65 | 1 | 0.70 | 0.58 | 0.196 | 0.135 | 0.58 | 0.47 |
+| 0.25 s | 130 of 130 | 105 of 121 | 0.76 | 1 | 0.72 | 0.62 | 0.161 | 0.135 | 0.58 | 0.54 |
+| 0.5 s | 130 of 130 | 115 of 121 | 0.91 | 1 | 0.78 | 0.85 | 0.125 | 0.135 | 0.57 | 0.65 |
+| all | 129 of 130 | 115 of 120 | 0.92 | 1 | 0.81 | 0.95 | 0.126 | 0.135 | 0.69 | 0.74 |
 
-### The same sweep on the 132 trials selected at the 0.25 s limit (earlier run, kept as evidence)
+### Earlier run, when the tracking grid used the PT fill limit too (132 trials at 0.25 s; not the final setup)
 
 ### Phone curve: sensor rotation about its fitted axis
 
@@ -223,13 +225,19 @@ tracking agreement ok, SD under 4 deg) is made at the 0.5 s limit, so these are 
 
 ## Limits and what was not checked
 
-- Selection: the well-tracked set depends on the limit used for the tracking check (132 trials at 0.25 s,
-  113 at 0.5 s), so the agreement at a given fill limit is not on the same trials in the two sweeps. The
-  order of kappa is the same in both (none lowest, 0.5 s close to every gap).
-- `smoothing_filter_cost_benefit.py` also calls `_on_grid`. It was re-run at 0.5 s (corpus part). Its numbers move with the limit and the note `2026-11-25-smoothing-filter-cost-benefit.md` (dated, not edited) predates the change: for the shipped smoothing, tracking median RMSE 4.8 to 5.1 deg (p90 9.9 to 9.8); on its phone-clock sensitivity 5.4 to 5.6 deg, trials with a shared hold 131 to 124 of 145, and the well-tracked set in its gap-filled comparison goes from 120 to 104 trials (verdict agreement 115 of 120 to 99 of 104). Its synthetic and sinusoid parts do not use the optical grid and were not re-run. The ranking of the smoothings was not re-examined.
+- Selection: the well-tracked set is chosen with the tracking grid, which is unchanged from main, so it is
+  the same 130 trials at every fill limit. In an earlier run of this PR the tracking grid used the PT fill
+  limit too, and the set then depended on it (132 trials at 0.25 s, 113 at 0.5 s); that setup is not the
+  final one, and its tables are kept above only as evidence of how sensitive the selection is to the grid.
+- `smoothing_filter_cost_benefit.py` uses `_on_grid` only to set the optical curve's sense. With
+  `_on_grid` back to main's code its numbers are those of the dated note
+  `2026-11-25-smoothing-filter-cost-benefit.md`; it was not re-run for this final setup. (It was run on the
+  earlier setup and its numbers moved: tracking median RMSE 4.8 to 5.1 deg; that run is not the PR.)
 - The worst sensor-tracking trials are mostly a constant offset that appears within 0.6 s of release, and 6
   of the 12 worst have no missing optical frames in the drop (manager session note); a fill does not remove
   those and this run does not claim to.
 - A real gap inside the swing that is longer than the limit is left in the curve the scorer is handed. That
-  is the likely reason agreement is lower at 0.25 s than at 0.5 s (the optical PT median falls from 0.197 to
-  0.160 as the limit grows), but this run does not isolate it.
+  is the likely reason agreement is lower at 0.25 s than at 0.5 s (the optical PT median falls from 0.163 to
+  0.125 as the limit grows), but this run does not isolate it.
+- The PT comparison on the deck (137 trials, gaps not filled) and the sweep (130 trials, window and grid
+  of the diagnosis) are different trial sets and conventions; their numbers are not interchangeable.

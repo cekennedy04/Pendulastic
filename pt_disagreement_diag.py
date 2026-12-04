@@ -25,7 +25,7 @@ import os, sys, warnings
 import numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 import imu_optitrack_validation as v
-from optitrack_gap_fill import MAX_FILL_GAP_S
+from optitrack_gap_fill import MAX_FILL_GAP_S, on_grid
 from control_pt_score_distribution import fill_gaps
 import pendulastic_pt_score as pt
 import batch_imu_vs_optitrack_rmse as batch
@@ -61,7 +61,7 @@ def score(t, flex, release_t=None, detrend=True):
 
 
 def fill(t, y):
-    """Optical gaps filled up to the shared limit (optitrack_gap_fill.MAX_FILL_GAP_S,
+    """Optical gaps filled up to the PT-scoring limit (optitrack_gap_fill.MAX_FILL_GAP_S,
     0.5 s since 2026-12-04; it was unlimited). Longer gaps stay missing."""
     return fill_gaps(t, y, MAX_FILL_GAP_S)
 
@@ -102,7 +102,7 @@ for n, tr in enumerate(trials[:lim]):
         variants["v1_same_window"] = (score(ot[mo], of[mo]), score(it[mi], imu["flex_fit"][mi]))
         # v2: same window, same 60 Hz grid, optical gaps filled
         g = np.arange(lo, hi, 1 / 60.0)
-        og = v._on_grid(g, ot, of)      # gaps up to the shared limit filled, longer ones left out
+        og = on_grid(g, ot, of, MAX_FILL_GAP_S)      # gaps up to the PT fill limit filled, longer ones left out
         ig = np.interp(g, it, imu["flex_fit"])
         so, si = score(g, og), score(g, ig)
         variants["v2_same_grid"] = (so, si)

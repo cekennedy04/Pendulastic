@@ -61,8 +61,14 @@ def test_a_curve_with_no_valid_sample_gives_all_missing():
     assert np.isnan(gf.on_grid(np.arange(3.0), T, np.full(len(T), np.nan))).all()
 
 
-def test_the_validation_module_uses_the_shared_limit():
+def test_tracking_keeps_main_behaviour_and_its_own_limit():
     import imu_optitrack_validation as v
-    assert v.MAX_GAP_BRIDGE_S == gf.MAX_FILL_GAP_S
+    assert gf.TRACKING_MAX_DIST_TO_FRAME_S == 0.05
+    assert v.MAX_GAP_BRIDGE_S == gf.TRACKING_MAX_DIST_TO_FRAME_S
+    assert gf.MAX_FILL_GAP_S == 0.5
     g = np.arange(0.5, 5.5, 1 / 60.0)
-    assert np.array_equal(v._on_grid(g, T, curve()), gf.on_grid(g, T, curve()), equal_nan=True)
+    out = v._on_grid(g, T, curve())
+    # tracking bridges only to a frame 0.05 s away: the 0.13 s gap is partly
+    # bridged at its edges, the 0.61 s gap is not, and a 0.4 s gap is not
+    assert np.isnan(out[(g > 3.05) & (g < 3.55)]).all()
+    assert np.isnan(v._on_grid(np.array([1.06]), T, curve())).all()
