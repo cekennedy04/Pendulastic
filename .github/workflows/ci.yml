@@ -56,7 +56,7 @@ jobs:
       # namedWindow, waitKey or destroyAllWindows anywhere in camera_utils.py,
       # capture_quality_guard.py or their tests), and the headless wheel needs
       # no X11 or GL libraries on the runner.
-      - run: pip install numpy scipy pytest matplotlib pandas scikit-learn opencv-python-headless
+      - run: pip install numpy scipy pytest matplotlib pandas scikit-learn opencv-python-headless aiohttp pyserial cryptography
       # Guards a SILENT failure: a malformed export replays as an unscorable
       # trial, or worse, as a plausible wrong one.
       #
@@ -188,6 +188,7 @@ jobs:
             tests/test_encoder_pendulum_damped.py \
             tests/test_encoder_esp32_csv.py \
             tests/test_encoder_delay_test.py \
+            tests/test_encoder_fixture_hub.py \
             tests/test_lateral_motion_by_group.py \
             tests/test_abstract_imu_optitrack.py \
             tests/test_lateral_swing_components.py \
