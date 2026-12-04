@@ -165,6 +165,29 @@ Checks before the design is fixed (throwaway, one evening each)
   stays constant. If S2 fails, use fallback 3: the existing
   `pendulastic_phone_server.py` serves the page from a laptop and the board logs over USB.
 
+### 6a. Hardware on hand (owner, 2026-12-04, from photos)
+
+This replaces the ESP32-S3 for the pilot. Nothing here has been powered or measured yet.
+
+- **Encoder:** Orange 3806-OPTI-600-AB-OC. 600 pulses per turn (2,400 counts, 0.15 deg per
+  step), channels A and B only (no index), open-collector outputs. Label: red VCC, black GND,
+  green A, white B, shield earth. A metal flange hub is already on its shaft. Pilot only: the
+  November plan asks for 0.05 deg or better. Supply voltage and shaft diameter are not
+  confirmed (a sibling Orange model lists 5 to 24 V and 6 mm).
+- **Microcontroller:** Teensy 4.0 (chip marked MIMXRT1062), soldered to a lab-made carrier
+  board. Its pins must never see 5 V. Power the encoder from the 5 V pin and pull A and B up
+  to the 3.3 V pin (about 2.2 to 4.7 kilohm), on two pins the hardware quadrature counter
+  supports.
+- **Carrier board:** carries a Mean Well MDD02L-05 isolated 5 V converter and an empty
+  radio footprint. Not used: an isolated supply has its own ground, and open-collector
+  outputs need the encoder and the Teensy to share one. The encoder is wired to the Teensy
+  pin holes directly.
+- **Consequences:** no Wi-Fi and no SD card. The Teensy streams `(t_us, count)` at 1 kHz
+  over USB to a laptop, which writes the same file format. For the delay test the laptop
+  serves the page and relays the timestamp exchange (the fallback in section 6); USB adds
+  timing jitter to the bound, size not yet measured. An ESP32-S3 is bought only if that
+  bound proves too loose.
+
 ## 7. Analysis
 
 - Add an encoder format to `encoder_pendulum_validation.read_encoder` for the board's CSV
