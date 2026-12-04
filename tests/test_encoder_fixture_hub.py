@@ -144,3 +144,51 @@ def test_whole_chain_recovers_a_known_phone_delay(tmp_path):
     assert abs(d["delay_ms"] - DELAY) <= d["bound_ms"] + 1.0, d
     assert d["bound_ms"] < 5.0 and d["corr"] > 0.99
     assert (tmp_path / (out["trial"] + "_phone.json")).exists()
+
+
+def test_pin_search_lines_are_parsed():
+    assert H.parse_line("F,7,412") == ("F", 7, 412)
+    assert H.parse_line("F,done") == ("F", None, None)
+
+
+def test_two_equally_busy_pins_are_the_encoder():
+    assert H.choose_pins([(8, 410), (7, 402)]) == (7, 8)
+
+
+@pytest.mark.parametrize("found, why", [
+    ([], "0 pin"), ([(7, 400)], "1 pin"), ([(7, 12), (8, 11)], "too few"),
+    ([(7, 400), (8, 90)], "about equal"), ([(7, 400), (8, 390), (9, 380)], "more than two")])
+def test_unclear_pin_searches_are_refused(found, why):
+    with pytest.raises(H.HubError, match=why):
+        H.choose_pins(found)
+
+
+def test_upload_without_a_board_stops_with_a_reason(monkeypatch, capsys):
+    monkeypatch.setattr(H, "find_arduino_cli", lambda: None)
+    assert H.upload_firmware() == 2 and "arduino-cli not found" in capsys.readouterr().out
+
+
+def test_summary_groups_delay_by_phone_model(tmp_path, monkeypatch):
+    import json
+    import encoder_delay_test as D
+    import encoder_esp32_csv as E
+    for name, model in (("pf1204_001", "iPhone A"), ("pf1204_002", "iPhone A"), ("pf1204_003", "iPhone B"),
+                        ("pf1204_004", "iPhone B")):
+        (tmp_path / f"{name}_phone.json").write_text(json.dumps({"phone_model": model, "trial": name}))
+    answers = {"pf1204_001": 20.0, "pf1204_002": 24.0, "pf1204_003": 31.0}
+
+    class R:
+        bound_ms, corr, flags = 2.0, 0.99, []
+
+    def fake(phone, enc):
+        if phone["trial"] not in answers:
+            raise D.DelayTestError("no clear peak")
+        r = R(); r.delay_ms = answers[phone["trial"]]
+        return r
+    monkeypatch.setattr(D, "delay_ms", fake)
+    monkeypatch.setattr(E, "read_esp32_csv", lambda path: None)
+    rows, models = H.summarise(str(tmp_path))
+    assert len(rows) == 4 and rows[3]["refused"] == "no clear peak"
+    a, b = models
+    assert (a["phone_model"], a["n"], a["median_delay_ms"]) == ("iPhone A", 2, 22.0)
+    assert (b["phone_model"], b["n"], b["median_delay_ms"]) == ("iPhone B", 1, 31.0)
