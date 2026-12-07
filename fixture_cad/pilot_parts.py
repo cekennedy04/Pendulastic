@@ -254,6 +254,7 @@ def main(out=None):
         solid = fn()
         bb = solid.val().BoundingBox()
         exporters.export(solid, os.path.join(out, f"{name}.stl"))
+        exporters.export(solid, os.path.join(out, f"{name}.step"))      # editable in any CAD program
         exporters.export(solid, os.path.join(out, f"{name}.svg"),
                          opt={"projectionDir": (1.0, -1.2, 0.9), "showHidden": False, "width": 700, "height": 500})
         rows.append((name, bb.xlen, bb.ylen, bb.zlen, solid.val().Volume() / 1000.0, solid.val().isValid()))
