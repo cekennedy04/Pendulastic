@@ -42,7 +42,9 @@ RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
 CLIP_WALL = 4.0            # thin enough to spring open as the encoder is pressed in from above
 JAW_DROP = 62.0            # bench top to the lower jaw; a bench up to about 50 mm thick fits
 PLATE_T_FRONT = 6.0        # front plate: encoder stop, release-pin holes, and the web down to the lower jaw
-AXIS_Z = BASE[2] + 6.0 + ENC_BODY_D / 2          # shaft height above the bench top
+V_APEX_Z = BASE[2] + 6.0                         # bottom of the V the encoder body rests in
+AXIS_Z = V_APEX_Z + (ENC_BODY_D / 2) * math.sqrt(2.0)   # shaft height for a 38 mm body (35-41 mm bodies sit +/-2 mm)
+SLOT_R = (6.5, 14.5)       # the hub's slots take a 4-hole disc with opposite holes 13 to 29 mm apart
 
 # ── arm ──
 ARM_W, ARM_T = 24.0, 10.0
@@ -78,17 +80,16 @@ def peg_positions():
 
 
 def bracket():
-    """One piece, no screws: the encoder presses into a spring clip from above and its face stops
-    against the front plate; the bracket hooks over the bench edge and is tightened from below
-    with the printed wedge; the release pins push into the front plate. A cable tie through the
-    tunnel under the encoder stops it turning in the clip.
+    """One piece, no screws, and no dimension of the encoder has to be exact: the body lies in a
+    V (any diameter from 35 to 41 mm centres itself) with its face against the front plate, held
+    down by one cable tie or strap through the tunnel under the V. The bracket hooks over the
+    bench edge and is tightened from below with the printed wedge; the release pins push into
+    the front plate.
     Print it lying on its side (the 90 mm direction up)."""
     bx, by, bz = BASE
-    r = (ENC_BODY_D + FIT) / 2
     base = cq.Workplane("XY").box(bx, by, bz, centered=(True, False, False)).translate((0, -by, 0))
-    clip_w = 2 * (r + CLIP_WALL)
-    clip_top = AXIS_Z + 0.5 * r                    # opening is 0.87 of the diameter: it snaps over
-    clip = (cq.Workplane("XY").box(clip_w, RING_DEPTH, clip_top - bz, centered=(True, False, False))
+    vee_top = V_APEX_Z + 16.0
+    clip = (cq.Workplane("XY").box(56.0, RING_DEPTH, vee_top - bz, centered=(True, False, False))
             .translate((0, -RING_DEPTH, bz)))
     front = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, bz + JAW_DROP + 8.0, centered=(True, False, False))
              .translate((0, 0, -JAW_DROP - 8.0)))                       # web, bench edge to lower jaw
@@ -99,12 +100,14 @@ def bracket():
     jaw = (cq.Workplane("XY").box(bx, 50.0 + PLATE_T_FRONT, 8.0, centered=(True, False, False))
            .translate((0, -50.0, -JAW_DROP - 8.0)))
     body = base.union(clip).union(front).union(plate).union(jaw)
-    body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z).circle(r).extrude(RING_DEPTH + 1))        # encoder seat
-    body = body.cut(cq.Workplane("XY").box(2 * r, RING_DEPTH + 1, 2 * r, centered=(True, False, False))
-                    .translate((0, -RING_DEPTH - 1, AXIS_Z + 0.5 * r)))                             # open top
-    body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z).circle((ENC_BOSS_D + 2.0) / 2).extrude(-PLATE_T_FRONT - 1))
-    body = body.cut(cq.Workplane("XY").box(bx + 2, 6.0, 3.0, centered=(True, False, False))
-                    .translate((0, -RING_DEPTH / 2 - 3.0, bz + 0.5)))                               # cable-tie tunnel
+    vee = (cq.Workplane("XZ").polyline([(0, V_APEX_Z), (40, V_APEX_Z + 40), (-40, V_APEX_Z + 40)]).close()
+           .extrude(RING_DEPTH + 1))                                    # 90 degree V: any round body centres itself
+    body = body.cut(vee)
+    for dz in (-3.0, 0.0, 3.0):                                         # tall opening for the front platform
+        body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z + dz).circle((ENC_BOSS_D + 4.0) / 2)
+                        .extrude(-PLATE_T_FRONT - 1))
+    body = body.cut(cq.Workplane("XY").box(bx + 2, 7.0, 3.0, centered=(True, False, False))
+                    .translate((0, -RING_DEPTH / 2 - 3.5, bz + 1.0)))   # tunnel for the strap or cable tie
     for x, z in pegs:
         body = body.cut(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(-PLATE_T_FRONT - 1)
                         .union(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(10.0)))
@@ -129,18 +132,21 @@ def spacer(thick):
     return make
 
 
-def arm():
-    """Upper piece: hub for the encoder flange and a bar with a hole every 25 mm."""
+def arm(screw_d=FLANGE_HOLE_D):
+    """Upper piece: hub for the encoder's disc and a bar with a hole every 25 mm. The hub has
+    slots, not holes, so it fits whatever the spacing of the disc's four holes turns out to be.
+    Two versions are exported: slots for M3 screws (arm.stl) and for M4 (arm_M4.stl)."""
     a = cq.Workplane("XY").circle(HUB_D / 2).extrude(ARM_T)
     reach = ARM_TIP_R - ARM_W / 2
     bar = cq.Workplane("XY").center(0, -reach / 2).rect(ARM_W, reach).extrude(ARM_T)
     tip = cq.Workplane("XY").center(0, -reach).circle(ARM_W / 2).extrude(ARM_T)
     a = a.union(bar).union(tip)
     a = a.cut(cq.Workplane("XY").circle(3.3).extrude(ARM_T))            # shaft tip clearance
-    for k in range(FLANGE_HOLES):
-        t = 2 * math.pi * k / FLANGE_HOLES + math.pi / 4
-        a = a.cut(cq.Workplane("XY").center(FLANGE_PCD / 2 * math.cos(t), FLANGE_PCD / 2 * math.sin(t))
-                  .circle(FLANGE_HOLE_D / 2).extrude(ARM_T))
+    for k in range(FLANGE_HOLES):                                        # radial slots: the hole spacing
+        t = 360.0 * k / FLANGE_HOLES + 45.0                              # of the disc need not be known
+        mid, length = (SLOT_R[0] + SLOT_R[1]) / 2, SLOT_R[1] - SLOT_R[0] + screw_d
+        a = a.cut(cq.Workplane("XY").transformed(rotate=(0, 0, t)).center(mid, 0).slot2D(length, screw_d)
+                  .extrude(ARM_T))
     for r in ARM_HOLES_R:
         a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
     for r in (100, 200):                                                 # marks at 100 and 200 mm
@@ -246,7 +252,7 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
          "pin": pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
