@@ -7,7 +7,7 @@ import cadquery as cq
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pilot_parts as P
 
-ARM_Y = 22.0               # GUESS: how far the flange face stands off the bracket front
+ARM_Y = 18.0               # platform 5 mm + shaft 13 mm (datasheet): the disc's face cannot be further out
 PHONE = (75.0, 150.0, 9.0)
 
 
