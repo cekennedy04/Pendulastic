@@ -114,12 +114,11 @@ def bracket():
     return body
 
 
-def pin(shaft=32.0):
-    """Push-fit pin: release peg in the bracket, and alignment pin for the two arm pieces.
-    The short one (13 mm) holds the armband plate: 3.3 mm of plate plus one 10 mm arm, so
-    nothing sticks out of the back of the arm towards the bracket."""
+def pin():
+    """Push-fit pin: release peg in the bracket, alignment pin for the two arm pieces, and the
+    two pins that hold the armband block on the arm."""
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
-            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + shaft))
+            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + 32.0))
             .faces(">Z").chamfer(0.6))
 
 
@@ -215,25 +214,30 @@ def moving_jaw():
     return j
 
 
-BAND_PLATE = (85.0, 170.0, 6.5)   # GUESS: wide and long enough for a running armband's pocket
+# Owner, 2026-12-07: no measurement of the armband; size it from ones sold online. Adjustable
+# running armbands are listed for arms from about 8-9 in (20-23 cm) up to 16 in. A block 85 wide
+# and 30 thick with a phone on it is about 25 cm round, inside that range with room to tighten.
+BAND_PLATE = (85.0, 170.0, 30.0)
 BAND_LIP = (65.0, 5.0, 10.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down
 
 
 def armband_plate():
-    """A stiff paddle the owner's running armband wraps around (owner, 2026-12-06), with a lip
-    along the bottom edge that the phone rests on (owner, 2026-12-07). The back is flat so it
-    prints lip-up with no supports: two short pins go through the plate into two arm holes,
-    their heads sunk under the phone, and the armband's strap goes round the plate AND the arm.
-    The band, not the plate, holds the phone, so the phone can shift a little against the arm:
+    """A block the owner's running armband wraps around (owner, 2026-12-06), thick enough for
+    the band to pull snug, with a lip along the bottom edge that the phone rests on (owner,
+    2026-12-07). The arm lies in a channel in the back, so the strap wraps one clean block.
+    Prints back-down, lip up, no supports (the channel roof is a 24 mm bridge). Two ordinary
+    pins go through the block into two arm holes, heads sunk under the phone.
+    The band, not the block, holds the phone, so the phone can shift a little against the arm:
     record which mount was used for every swing."""
     w, l, t = BAND_PLATE
     lw, lt, lh = BAND_LIP
     c = cq.Workplane("XY").box(w, l, t, centered=(True, True, False)).edges("|Z").fillet(10.0)
-    c = c.edges(">Z").fillet(1.5)                                        # no sharp edge under the strap
+    c = c.edges(">Z").fillet(1.5).edges("<Z").fillet(1.5)               # no sharp edge under the strap
     lip = (cq.Workplane("XY").box(lw, lt, t + lh, centered=(True, False, False)).translate((0, -l / 2, 0))
            .edges("|Z").fillet(2.0).faces(">Z").edges().fillet(1.5))
     c = c.union(lip)
-    for y in (-25.0, 25.0):                                              # short pins into two arm holes
+    c = c.cut(cq.Workplane("XY").box(ARM_W + FIT, l + 2, ARM_T + 0.2, centered=(True, True, False)))   # the arm
+    for y in (-25.0, 25.0):                                              # pins into two arm holes
         c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
         c = c.cut(cq.Workplane("XY").center(0, y).circle(4.3).extrude(3.2).translate((0, 0, t - 3.2)))
     c = c.cut(cq.Workplane("XY").center(0, 0).circle(M4 / 2).extrude(t))                 # optional single bolt
@@ -261,7 +265,7 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "pin": pin, "pin_short": lambda: pin(13.0), "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "pin": pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):

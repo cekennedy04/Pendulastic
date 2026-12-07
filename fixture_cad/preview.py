@@ -18,9 +18,9 @@ def placed(radius=300.0, ext_top_hole_on=150.0, bench_thick=30.0):
     ext = (P.arm_extension().rotate((0, 0, 0), (1, 0, 0), 90)
            .translate((0, ARM_Y + 2 * P.ARM_T, az - ext_top_r)))
 
-    def on_arm(w):
+    def on_arm(w):                                   # the block's channel sits over the lower arm
         return (w.rotate((0, 0, 0), (1, 0, 0), -90).rotate((0, 0, 0), (0, 1, 0), 180)
-                .translate((0, ARM_Y + 2 * P.ARM_T, az - radius)))
+                .translate((0, ARM_Y + P.ARM_T, az - radius)))
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, True, False))
              .translate((0, 0, P.BAND_PLATE[2] + 2.0)).edges("|Z").fillet(8.0))
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)

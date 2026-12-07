@@ -11,12 +11,11 @@ bracket.stl            1     129 x 97 x 76        Holds the encoder; hooks over 
 arm.stl                1     250 x 40 x 10        Upper arm, slots for M3 screws    } print ONE
 arm_M4.stl            (1)    250 x 40 x 10        Same, slots for M4 screws         } of these two
 arm_extension.stl      1     250 x 24 x 10        Lower arm
-armband_plate.stl      1     170 x 85 x 16.5      Stiff plate the running armband wraps around; lip at the bottom
+armband_plate.stl      1     170 x 85 x 40        Block the running armband wraps around; lip at the bottom
 wedge.stl              1     70 x 40 x 16         Tightens the bracket under the bench
 spacer_10.stl          1     50 x 40 x 10         Packing under a thin bench
 spacer_20.stl          1     50 x 40 x 20         Packing under a thin bench
-pin.stl                4     35 long, 8 head      Release peg and arm alignment pins (2 spares)
-pin_short.stl          3     16 long, 8 head      Hold the armband plate on the arm (1 spare)
+pin.stl                6     35 long, 8 head      Release peg, arm joint (2), armband block (2), 1 spare
 
 Which arm: try a screw in one of the four holes of the metal disc on the encoder.
 If an M3 screw fits, print arm.stl. If it takes an M4, print arm_M4.stl.
@@ -33,7 +32,7 @@ Nozzle               0.4
 Layer height         0.2
 Walls / perimeters   4
 Top / bottom layers  5
-Infill               30 %, gyroid or grid  (pins: 100 %)
+Infill               30 %, gyroid or grid  (pins: 100 %; armband_plate: 15 %)
 Brim                 On the two arm pieces only
 Supports             Only the bracket: "touching build plate only"
 
@@ -43,12 +42,14 @@ How to lay each part on the bed
   bracket                      On its SIDE: the C-shaped hook lies flat on the bed,
                                the 90 wide direction points up. This matters: printed
                                upright it is weak where it clamps the bench.
-  armband_plate                Flat back down, lip pointing up. No supports.
+  armband_plate                Back (the side with the channel) down, lip pointing up.
+                               No supports: the channel roof is a short bridge.
   wedge, spacers               Largest flat face down.
-  pin, pin_short               Standing on the head.
+  pin                          Standing on its head.
 
 Rough totals (estimated from part volumes, not from a slicer):
-300 to 400 g of filament, 14 to 20 hours of printing for the whole set.
+400 to 500 g of filament, 18 to 26 hours of printing for the whole set.
+The armband block alone is roughly 130 g at 15 % infill.
 
 
 3. KEY DIMENSIONS
@@ -88,19 +89,22 @@ Arm length
   Both pieces                   tip 275 to 375, in steps of 25, by which holes
                                 are lined up. Overlap at least two holes (50).
 
-Armband plate
-  Plate                         170 x 85 x 6.5, corners rounded
+Armband block (armband_plate)
+  Block                         170 x 85 x 30 thick, corners and edges rounded
+  Why 30 thick                  Sized from armbands sold online (listed for arms from
+                                about 8-9 in / 20-23 cm upward), NOT from the owner's own
+                                band. Block plus phone is about 25 cm round, so the
+                                strap should pull snug with room left to tighten.
+  Channel in the back           24.4 wide, 10.2 deep, full length; the arm lies in it
+                                so the back is flush and the strap wraps one block
   Lip along the bottom edge     65 wide, 5 thick, stands 10 above the phone face;
                                 the phone's bottom edge rests on it
-  Back                          flat
   Pin holes                     two, 4.5 across, 50 apart, heads sunk 3.2 into the
                                 phone face (8.6 across) so the phone lies flat
   Optional bolt hole            4.5 across, centre
 
 Pin
   Shaft                         4.25 across, 32 long; head 8 across, 3 thick
-Short pin
-  Shaft                         4.25 across, 13 long; head 8 across, 3 thick
 
 Wedge                           70 long, 40 wide, 5 thick at the thin end, 16 at the thick end
 
@@ -125,10 +129,10 @@ Wedge                           70 long, 40 wide, 5 thick at the thin end, 16 at
      Draw a pen line across the hub and the disc: if the line ever breaks, the arm
      has slipped and that swing does not count.
   4. Line up the lower arm on the upper arm with two pins, glue (or bolt).
-  5. Hold the armband plate on the arm with the lip at the BOTTOM. Push two short
-     pins through the plate, from the phone side, into two arm holes; the heads sit
-     flush. Put the phone in the armband with its bottom edge on the lip and wrap
-     the strap round the plate AND the arm.
+  5. Fit the armband block over the arm, arm in the channel, lip at the BOTTOM.
+     Push two pins through the block, from the phone side, into two arm holes; the
+     heads sit flush. Put the phone in the armband with its bottom edge on the lip
+     and wrap the strap round the block.
   6. Push a pin into the 20, 40 or 60 degree hole and rest the arm against it to
      set the release angle.
 
