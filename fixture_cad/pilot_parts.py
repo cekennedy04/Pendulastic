@@ -178,6 +178,24 @@ def peg_plate():
     return p
 
 
+BAND_PLATE = (85.0, 170.0, 6.5)   # GUESS: wide and long enough for a running armband's pocket
+
+
+def armband_plate():
+    """A stiff paddle the owner's running armband wraps around (owner, 2026-12-06). It bolts to
+    the arm like the cradle. The band, not the plate, holds the phone, so the phone can shift a
+    little against the arm: record which mount was used for every swing."""
+    w, l, t = BAND_PLATE
+    c = cq.Workplane("XY").box(w, l, t, centered=(True, True, False)).edges("|Z").fillet(10.0)
+    c = c.edges(">Z").fillet(1.5)                                        # no sharp edge under the strap
+    for x in (-(ARM_W + FIT) / 2 - 4.0, (ARM_W + FIT) / 2):              # rails that straddle the arm
+        c = c.union(cq.Workplane("XY").box(4.0, l - 30.0, 6.0, centered=(False, True, False)).translate((x, 0, -6.0)))
+    for y in (-50.0, 0.0, 50.0):                                         # bolts to the arm, heads sunk
+        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
+        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4_HEAD / 2).extrude(3.2).translate((0, 0, t - 3.2)))
+    return c
+
+
 def fit_gauge():
     """Ten-minute print to settle the guesses before the real parts: three bores for the encoder
     body (the one it just slides into is the size) and the flange bolt pattern."""
@@ -198,7 +216,7 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "peg_plate": peg_plate}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate, "peg_plate": peg_plate}
 
 
 def main(out=None):
