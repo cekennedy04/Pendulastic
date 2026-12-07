@@ -114,10 +114,12 @@ def bracket():
     return body
 
 
-def pin():
-    """Push-fit pin: release peg in the bracket, and alignment pin for the two arm pieces."""
+def pin(shaft=32.0):
+    """Push-fit pin: release peg in the bracket, and alignment pin for the two arm pieces.
+    The short one (13 mm) holds the armband plate: 3.3 mm of plate plus one 10 mm arm, so
+    nothing sticks out of the back of the arm towards the bracket."""
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
-            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + 32.0))
+            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + shaft))
             .faces(">Z").chamfer(0.6))
 
 
@@ -214,20 +216,26 @@ def moving_jaw():
 
 
 BAND_PLATE = (85.0, 170.0, 6.5)   # GUESS: wide and long enough for a running armband's pocket
+BAND_LIP = (65.0, 5.0, 10.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down
 
 
 def armband_plate():
-    """A stiff paddle the owner's running armband wraps around (owner, 2026-12-06). It bolts to
-    the arm like the cradle. The band, not the plate, holds the phone, so the phone can shift a
-    little against the arm: record which mount was used for every swing."""
+    """A stiff paddle the owner's running armband wraps around (owner, 2026-12-06), with a lip
+    along the bottom edge that the phone rests on (owner, 2026-12-07). The back is flat so it
+    prints lip-up with no supports: two short pins go through the plate into two arm holes,
+    their heads sunk under the phone, and the armband's strap goes round the plate AND the arm.
+    The band, not the plate, holds the phone, so the phone can shift a little against the arm:
+    record which mount was used for every swing."""
     w, l, t = BAND_PLATE
+    lw, lt, lh = BAND_LIP
     c = cq.Workplane("XY").box(w, l, t, centered=(True, True, False)).edges("|Z").fillet(10.0)
     c = c.edges(">Z").fillet(1.5)                                        # no sharp edge under the strap
-    for x in (-(ARM_W + FIT) / 2 - 4.0, (ARM_W + FIT) / 2):              # rails that straddle the arm
-        c = c.union(cq.Workplane("XY").box(4.0, l - 30.0, 6.0, centered=(False, True, False)).translate((x, 0, -6.0)))
-    for y in (-25.0, 25.0):                                              # studs that drop into two arm holes
-        c = c.union(cq.Workplane("XY").center(0, y).circle((M4 - 0.3) / 2).extrude(-6.0))
-    # no bolts: the armband's strap goes round the plate AND the arm, and holds both together
+    lip = (cq.Workplane("XY").box(lw, lt, t + lh, centered=(True, False, False)).translate((0, -l / 2, 0))
+           .edges("|Z").fillet(2.0).faces(">Z").edges().fillet(1.5))
+    c = c.union(lip)
+    for y in (-25.0, 25.0):                                              # short pins into two arm holes
+        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
+        c = c.cut(cq.Workplane("XY").center(0, y).circle(4.3).extrude(3.2).translate((0, 0, t - 3.2)))
     c = c.cut(cq.Workplane("XY").center(0, 0).circle(M4 / 2).extrude(t))                 # optional single bolt
     return c
 
@@ -253,7 +261,7 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "pin": pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "pin": pin, "pin_short": lambda: pin(13.0), "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
