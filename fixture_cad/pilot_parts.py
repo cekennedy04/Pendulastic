@@ -8,6 +8,12 @@ and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
 (docs/plans/2026-12-04-001-design-encoder-pendulum-fixture-hardware.md) keeps the load off the
 encoder with a separate shaft and bearings, and is still required before any weights go on.
 
+Hardware (owner, 2026-12-07: as little as possible): four M3 screws hold the arm to the
+encoder's disc, because any play there is a measurement error. Everything else is printed or
+strapped: bench wedge, release pins, armband strap. The two arm pieces are pinned and glued, or
+held by two M4 bolts if they must come apart. The rigid cradle (cradle + moving_jaw) is optional
+and is the only other part that needs screws.
+
 Every dimension is a constant below; change it and re-run:
     python fixture_cad/pilot_parts.py            # writes fixture_cad/out/*.stl and preview SVGs
 All sizes in millimetres. Values marked GUESS have not been measured on the real part.
@@ -29,6 +35,9 @@ FIT = 0.4                  # printing clearance on bores
 # ── bench bracket ──
 BASE = (90.0, 70.0, 8.0)   # along bench edge, into the bench, thickness
 RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
+CLIP_WALL = 4.0            # thin enough to spring open as the encoder is pressed in from above
+JAW_DROP = 62.0            # bench top to the lower jaw; a bench up to about 50 mm thick fits
+PLATE_T_FRONT = 6.0        # front plate: encoder stop, release-pin holes, and the web down to the lower jaw
 AXIS_Z = BASE[2] + 6.0 + ENC_BODY_D / 2          # shaft height above the bench top
 
 # ── arm ──
@@ -51,30 +60,69 @@ PLATE_T, PLATE_LEN = 6.5, 110.0
 M4, M4_HEAD, M4_NUT_AF = 4.5, 8.5, 7.2
 
 # ── release pegs ──
-PEG_R, PEG_D = 40.0, 5.2   # M5 bolts as pegs; inside the cradle's innermost position so they never meet it
+PEG_R, PEG_D = 40.0, 4.5   # printed pins as pegs (same pin as the arm joint); inside the mount's innermost position
 PEG_ANGLES = (20.0, 40.0, 60.0)
 
 
+def peg_positions():
+    out = []
+    off = ARM_W / 2 + PEG_D / 2                   # the arm's edge rests on the pin
+    for a in PEG_ANGLES:
+        t = math.radians(a)
+        out.append((PEG_R * math.sin(t) + off * math.cos(t), -PEG_R * math.cos(t) + off * math.sin(t)))
+    return out
+
+
 def bracket():
+    """One piece, no screws: the encoder presses into a spring clip from above and its face stops
+    against the front plate; the bracket hooks over the bench edge and is tightened from below
+    with the printed wedge; the release pins push into the front plate. A cable tie through the
+    tunnel under the encoder stops it turning in the clip.
+    Print it lying on its side (the 90 mm direction up)."""
     bx, by, bz = BASE
+    r = (ENC_BODY_D + FIT) / 2
     base = cq.Workplane("XY").box(bx, by, bz, centered=(True, False, False)).translate((0, -by, 0))
-    top = AXIS_Z + ENC_BODY_D / 2 + RING_WALL
-    ring = (cq.Workplane("XY").box(RING_W, RING_DEPTH, top - bz, centered=(True, False, False))
+    clip_w = 2 * (r + CLIP_WALL)
+    clip_top = AXIS_Z + 0.5 * r                    # opening is 0.87 of the diameter: it snaps over
+    clip = (cq.Workplane("XY").box(clip_w, RING_DEPTH, clip_top - bz, centered=(True, False, False))
             .translate((0, -RING_DEPTH, bz)))
-    body = base.union(ring)
-    bore = (cq.Workplane("XZ").center(0, AXIS_Z).circle((ENC_BODY_D + FIT) / 2).extrude(RING_DEPTH + 2)
-            .translate((0, 1, 0)))
-    slot = cq.Workplane("XY").box(3.0, RING_DEPTH + 2, RING_WALL + 4, centered=(True, False, False)) \
-        .translate((0, -RING_DEPTH - 1, AXIS_Z + ENC_BODY_D / 2 - 2))
-    pinch = (cq.Workplane("YZ").center(-RING_DEPTH / 2, top - RING_WALL / 2).circle(M4 / 2)
-             .extrude(RING_W + 2).translate((-RING_W / 2 - 1, 0, 0)))
-    body = body.cut(bore).cut(slot).cut(pinch)
-    for x in (-24.0, 24.0):                       # peg-plate screws, M4 right through
-        body = body.cut(cq.Workplane("XZ").center(x, bz + 6).circle(M4 / 2).extrude(RING_DEPTH + 2)
-                        .translate((0, 1, 0)))
-    for x in (-32.0, 32.0):                       # optional screws into a board
-        body = body.cut(cq.Workplane("XY").center(x, -by + 14).circle(2.6).extrude(bz + 1))
+    front = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, bz + JAW_DROP + 8.0, centered=(True, False, False))
+             .translate((0, 0, -JAW_DROP - 8.0)))                       # web, bench edge to lower jaw
+    pegs = peg_positions()
+    px1 = max(p[0] for p in pegs) + 10.0
+    plate = (cq.Workplane("XY").box(px1 + 35.0, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=False)
+             .translate((-35.0, 0, bz)))
+    jaw = (cq.Workplane("XY").box(bx, 50.0 + PLATE_T_FRONT, 8.0, centered=(True, False, False))
+           .translate((0, -50.0, -JAW_DROP - 8.0)))
+    body = base.union(clip).union(front).union(plate).union(jaw)
+    body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z).circle(r).extrude(RING_DEPTH + 1))        # encoder seat
+    body = body.cut(cq.Workplane("XY").box(2 * r, RING_DEPTH + 1, 2 * r, centered=(True, False, False))
+                    .translate((0, -RING_DEPTH - 1, AXIS_Z + 0.5 * r)))                             # open top
+    body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z).circle((ENC_BOSS_D + 2.0) / 2).extrude(-PLATE_T_FRONT - 1))
+    body = body.cut(cq.Workplane("XY").box(bx + 2, 6.0, 3.0, centered=(True, False, False))
+                    .translate((0, -RING_DEPTH / 2 - 3.0, bz + 0.5)))                               # cable-tie tunnel
+    for x, z in pegs:
+        body = body.cut(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(-PLATE_T_FRONT - 1)
+                        .union(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(10.0)))
     return body
+
+
+def pin():
+    """Push-fit pin: release peg in the bracket, and alignment pin for the two arm pieces."""
+    return (cq.Workplane("XY").circle(4.0).extrude(3.0)
+            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + 32.0))
+            .faces(">Z").chamfer(0.6))
+
+
+def wedge():
+    """Slides between the underside of the bench and the bracket's lower jaw, thin end first."""
+    return (cq.Workplane("XZ").polyline([(0, 0), (70, 0), (70, 16), (0, 5)]).close().extrude(40.0))
+
+
+def spacer(thick):
+    def make():
+        return cq.Workplane("XY").box(50.0, 40.0, thick, centered=(True, True, False))
+    return make
 
 
 def arm():
@@ -155,29 +203,6 @@ def moving_jaw():
     return j
 
 
-def peg_positions():
-    out = []
-    off = ARM_W / 2 + PEG_D / 2                   # the arm's edge rests on the peg
-    for a in PEG_ANGLES:
-        t = math.radians(a)
-        out.append((PEG_R * math.sin(t) + off * math.cos(t), -PEG_R * math.cos(t) + off * math.sin(t)))
-    return out
-
-
-def peg_plate():
-    pegs = peg_positions()
-    xs, zs = [p[0] for p in pegs], [p[1] for p in pegs]
-    x0, x1 = -35.0, max(xs) + 10.0
-    z0, z1 = min(zs) - 10.0, ENC_BOSS_D / 2 + 8.0           # relative to the shaft axis
-    p = cq.Workplane("XY").box(x1 - x0, z1 - z0, 5.0, centered=False).translate((x0, z0, 0))
-    p = p.cut(cq.Workplane("XY").circle((ENC_BOSS_D + 2.0) / 2).extrude(5.0))
-    for x in (-24.0, 24.0):
-        p = p.cut(cq.Workplane("XY").center(x, BASE[2] + 6 - AXIS_Z).circle(M4 / 2).extrude(5.0))
-    for x, z in pegs:
-        p = p.cut(cq.Workplane("XY").center(x, z).circle(PEG_D / 2).extrude(5.0))
-    return p
-
-
 BAND_PLATE = (85.0, 170.0, 6.5)   # GUESS: wide and long enough for a running armband's pocket
 
 
@@ -190,9 +215,10 @@ def armband_plate():
     c = c.edges(">Z").fillet(1.5)                                        # no sharp edge under the strap
     for x in (-(ARM_W + FIT) / 2 - 4.0, (ARM_W + FIT) / 2):              # rails that straddle the arm
         c = c.union(cq.Workplane("XY").box(4.0, l - 30.0, 6.0, centered=(False, True, False)).translate((x, 0, -6.0)))
-    for y in (-50.0, 0.0, 50.0):                                         # bolts to the arm, heads sunk
-        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
-        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4_HEAD / 2).extrude(3.2).translate((0, 0, t - 3.2)))
+    for y in (-25.0, 25.0):                                              # studs that drop into two arm holes
+        c = c.union(cq.Workplane("XY").center(0, y).circle((M4 - 0.3) / 2).extrude(-6.0))
+    # no bolts: the armband's strap goes round the plate AND the arm, and holds both together
+    c = c.cut(cq.Workplane("XY").center(0, 0).circle(M4 / 2).extrude(t))                 # optional single bolt
     return c
 
 
@@ -216,7 +242,8 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate, "peg_plate": peg_plate}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
+         "pin": pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
