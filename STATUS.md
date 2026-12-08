@@ -18,9 +18,11 @@ starting; update it in the same PR that changes a workstream's state. Dated note
 
 ## Next
 
-1. **The live app was redeployed from `main` on 2026-11-30** (owner approved), build
-   `71d103620fd7` at `bf8eb16`, so bench sessions run the code being validated. iPhones
-   must close and reopen the app to pick it up.
+1. **The live app was redeployed from `main` on 2026-12-08** (owner approved), build
+   `14247cbd3e7d` at `e985f60` (PR #161): it shows the PT score as published and no longer
+   shows the five-term score. iPhones must close and reopen the app to pick it up; a phone
+   still on the old build cannot import a new (v9) export. Previous deploy: 2026-11-30,
+   build `71d103620fd7` at `bf8eb16`.
 2. **Owner: supply the bench details for the first encoder session** (list under "Open
    decisions"). The analysis refuses or flags a session without them.
 3. **Supervisor: confirm or change the acceptance limits** before session S1. As proposed
@@ -55,7 +57,7 @@ Validation:
   clock. Keep, gate harder or remove; the shipped core has the same rule.
 - **How a swing where the app takes no zero pose counts** in the encoder analysis. Today
   it is "not analysed" and counted on its own line.
-- **Any further redeploy of the live app** after the one on 2026-11-30.
+- **Any further redeploy of the live app** after the one on 2026-12-08.
 - **PR #128** (scorer period fallback): on hold since 2026-11-19, now conflicting with
   `main`. See "Open PRs".
 - **Dropped OptiTrack frames distort the optical PT score**
@@ -345,16 +347,19 @@ Older, still open:
 
 ## 4. Open PRs and branches
 
-- **`feat/popovic-exact-pt-score` (local, not pushed, 2026-12-08): the PT score as published.**
+- **PR #161 (merged and deployed 2026-12-08): the PT score as published.**
   Owner asked for the app's score computed exactly as Popović-Maneski 2018, equation 1
   (<https://doi.org/10.1109/TNSRE.2017.2771466>), healthy values from our controls, signal
   handling untouched, gate kept. Python module `popovic_pt_score.py`, Rust
   `published_score.rs`, C# `PopovicScore`, all parity-checked; the web app shows it per leg from
-  the mean of the session's trials (provisional under three, one control-range line at 0.25),
-  with the five-term score kept beside it. Corpus results and the reviewer's objections:
-  `docs/reports/2026-12-08-published-pt-score-on-corpus.md`. Not deployed; redeploy needs a
-  separate yes. Open: remove or keep the five-term score; phone control recordings are needed
-  before the 0.25 line means much; the shipped scorer's R2n cannot go below 0.625 (unchanged).
+  the mean of the session's trials (provisional under three, one control-range line at 0.25).
+  The five-term score is off the screen (owner decision) but still computed: its gate decides
+  which trials count. Corpus results, the reviewer's objections and the replay through the
+  shipped core: `docs/reports/2026-12-08-published-pt-score-on-corpus.md`. Open: on the phone
+  the five-term score is the more repeatable of the two (ICC 0.76-0.79 against 0.65-0.71);
+  phone control recordings are needed before the 0.25 line means much; sessions stored before
+  this build have no published score in Trends; the shipped scorer's R2n cannot go below 0.625
+  (unchanged).
 
 - **#128** `fix/scorer-period-fallback`: on hold, conflicting with `main`. The defect is
   real: the app reads PT7 1.23 for 0.39 on `A-P1p`, `B-mixed` and `M-tone_L4`, because a
