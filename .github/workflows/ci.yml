@@ -185,6 +185,8 @@ jobs:
             tests/test_encoder_pendulum_validation.py \
             tests/test_encoder_pendulum_independent.py \
             tests/test_control_pt_score_distribution.py \
+            tests/test_popovic_pt_score.py \
+            tests/test_popovic_exact_report.py \
             tests/test_encoder_pendulum_damped.py \
             tests/test_encoder_esp32_csv.py \
             tests/test_encoder_delay_test.py \
