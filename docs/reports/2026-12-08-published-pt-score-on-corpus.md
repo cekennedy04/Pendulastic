@@ -119,6 +119,49 @@ lowest third of A0 (35-62°) score a median 0.172, the middle third (63-70°) 0.
 **Trials per score.** Averaging trial scores instead of averaging parameters and scoring once
 reads 0.02-0.03 higher.
 
+## Third run: the phone as the app that ships computes it
+
+Run before the redeploy, on the web app's own built core (`webapp/scripts/replay-trial.mjs`,
+which drives the same worker and wasm the phone runs). Two questions.
+
+**Does the shipped core compute the same score as the Python?** Yes. For each of the 192 corpus
+phone trials the app scores, the Python (`compute_pt_params` then `popovic_params`) was run on
+the app's own angle curve, in both drift conventions. All seven published parameters agree on
+every trial (384 of 384 comparisons; largest difference 1e-11).
+
+**What does the app show for the corpus?** The phone rows above come from the Python replay,
+which differs from the app in two ways that are not the score: it runs on the desktop's receive
+clock (see `2026-11-25-corpus-replay-clock.md`) and to the end of the file, where the app uses
+the phone's clock and ends the trial when the leg settles. Replayed the app's way (206 readable
+trials, 192 scored, 14 with no swing found):
+
+| Phone, as the app computes it | Python replay (run 2) | App core (run 3) |
+|---|---|---|
+| Control person, 2 legs: published score, on-screen | 0.26, 0.26 | 0.19, 0.19 |
+| Control person, 2 legs: published score, stored | 0.24, 0.25 | 0.18, 0.18 |
+| Stroke legs (7), median, stored / on-screen | 0.33 / 0.33 | 0.32 / 0.36 |
+| MS legs (31), median, stored / on-screen | 0.17 / 0.16 | 0.16 / 0.15 |
+| ICC, published score, stored / on-screen | 0.57 / 0.66 | 0.65 / 0.71 |
+| ICC, five-term score, stored / on-screen | 0.62 / 0.58 | 0.76 / 0.79 |
+| Phone minus shank, single-trial published score, mean abs. | 0.073 | 0.073 |
+| Phone minus shank, area term input, mean abs. (points) | 20.2 | 18.8 |
+
+Read with care:
+
+- The control person with phone data now sits inside the 0.25 line rather than on it. It is
+  still one person.
+- On the app's own footing the five-term score is the more repeatable of the two on the phone
+  (0.76-0.79 against 0.65-0.71). Run 2 had this mixed. The published score is shown because the
+  owner asked for the published formula, not because it measures better.
+- Between the two replays the same trial's parameters move: release height by a median of 0.9
+  deg, peak velocity by a median of 0.6 rad/s (the receive clock's staircase), area by a median
+  of 8 to 10 points. Area is the least stable input from the phone: it disagrees with the shank
+  plate by 19 points on average, against a spread of 26 across all trials.
+- The gate agrees between the two replays on 97-98 % of trials.
+
+The OptiTrack rows, the healthy values and the 0.25 line are unchanged: they do not depend on
+the phone.
+
 ## Decisions (owner delegated to the author and an independent reviewer, 2026-12-08)
 
 1. One line, not three: "within / outside the control range" at 0.25, provisional, shown only
