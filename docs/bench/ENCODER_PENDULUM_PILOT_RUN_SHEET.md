@@ -14,7 +14,7 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
 - Orange 3806-OPTI-600-AB-OC encoder (0.15 deg per count: pilot only).
 - A small board, USB to the laptop. Any Arduino-compatible board works; the one on hand is
   believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
-- Printed bracket, arm, armband block and release pins (`fixture_cad/`, branch
+- Printed bracket, arm and armband block (`fixture_cad/`, branch
   `feat/fixture-printed-pilot`). The arm hangs on the encoder itself: phone only, no weights.
 
 ## Boards
@@ -117,7 +117,10 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 - [ ] Pull the USB cable: the page shows "not connected" and Start gives a plain message.
 - [ ] Once, leave the hub running for 75 minutes and record a swing: time runs on through the
       board clock's 71.6 minute wrap.
-- [ ] Hold the arm on the 20, 40 and 60 deg pegs: note what the page reads at each.
+- [ ] Hold the block still at about 40 deg: the page and an inclinometer laid on the arm agree.
+- [ ] Every session, first swing: a 40 deg release left to ring down. Note the swing size 30 s
+      after release. More than 20 % smaller than in the first session, or the shaft rough or
+      ticking when turned slowly by hand: stop (the encoder's bearing carries the arm).
 - [ ] Shortest round trip on the page: note it. It limits how tight the delay bound can be.
 - [ ] `performance.now() - event.timeStamp` is not flagged (`timeline_spread`) on a test run.
 
@@ -126,8 +129,12 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 1. Phone in its mount, held firmly. Type the phone model and case on or off. Any phone with a
    gyroscope works; the page says so if the phone sends no rotation rate, sends motion too
    slowly, or its browser rounds the clock too coarsely to give a figure.
-2. Enable motion. Arm on a peg, held still.
-3. Start. Wait two seconds. Release. Do not touch the bench.
+2. Enable motion. There is no release peg (removed 2026-12-08: a stop near the shaft multiplies
+   any push about 8 times onto the encoder's bearing). With the page's live angle in view, hold
+   the block by its sides and lift it to the target angle (within 2 deg), held still. 60 deg only
+   if the arm sits 6 mm or less in front of the bracket (see the print guide).
+3. Start. Wait two seconds. Open the hand and take it away below the arm; do not push. Do not
+   touch the bench.
 4. When the arm has stopped, Stop. The page shows the delay and the clock bound, or says why
    it refused. A recording that starts mid-swing is flagged `release_not_recorded`.
    Other flags to act on: `event_stamp_offset` (the browser's sensor stamps sit more than 5 ms
@@ -157,7 +164,7 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- Arm up to 375 mm, not 500 mm.
+- Arm up to 400 mm, not 500 mm.
 - The delay bound includes Wi-Fi, the laptop and USB. Its size on real hardware is not known.
 - Only hardware can show: that the internal pull-ups are strong enough for this encoder at
   speed (invalid transitions stay 0), that 500000 baud holds on a clone board's serial chip
