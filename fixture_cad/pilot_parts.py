@@ -37,7 +37,9 @@ FLANGE_HOLE_D = 3.4        # M3 clearance, GUESS: no datasheet covers the disc
 FIT = 0.4                  # printing clearance on bores
 
 # ── bench bracket ──
-BASE = (90.0, 70.0, 8.0)   # along bench edge, into the bench, thickness
+BASE = (90.0, 130.0, 8.0)  # along bench edge, into the bench, thickness (owner 2026-12-08: longer, was 70)
+JAW_DEPTH = 110.0          # how far the lower jaw reaches under the bench (was 50)
+WEDGE_LEN = 110.0          # the wedge bears along the whole lower jaw (was 70)
 RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
 CLIP_WALL = 4.0            # thin enough to spring open as the encoder is pressed in from above
 JAW_DROP = 62.0            # bench top to the lower jaw; a bench up to about 50 mm thick fits
@@ -64,6 +66,12 @@ PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
 JAW_H, JAW_LEAN_DEG = 16.0, 20.0
 PLATE_T, PLATE_LEN = 6.5, 110.0
 M4, M4_HEAD, M4_NUT_AF = 4.5, 8.5, 7.2
+
+# ── armband block ──
+BAND_PLATE = (85.0, 170.0, 30.0)
+BAND_LIP = (65.0, 5.0, 10.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down
+BAND_PIN_SINK = 3.2               # pin heads sunk this far into the phone face
+BLOCK_TOP_MIN_R = 50.0            # the block's top edge stays this far below the shaft centre, clear of the release pin
 
 # ── release pegs ──
 PEG_R, PEG_D = 40.0, 4.5   # printed pins as pegs (same pin as the arm joint); inside the mount's innermost position
@@ -97,8 +105,8 @@ def bracket():
     px1 = max(p[0] for p in pegs) + 10.0
     plate = (cq.Workplane("XY").box(px1 + 35.0, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=False)
              .translate((-35.0, 0, bz)))
-    jaw = (cq.Workplane("XY").box(bx, 50.0 + PLATE_T_FRONT, 8.0, centered=(True, False, False))
-           .translate((0, -50.0, -JAW_DROP - 8.0)))
+    jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, 8.0, centered=(True, False, False))
+           .translate((0, -JAW_DEPTH, -JAW_DROP - 8.0)))
     body = base.union(clip).union(front).union(plate).union(jaw)
     vee = (cq.Workplane("XZ").polyline([(0, V_APEX_Z), (40, V_APEX_Z + 40), (-40, V_APEX_Z + 40)]).close()
            .extrude(RING_DEPTH + 1))                                    # 90 degree V: any round body centres itself
@@ -114,17 +122,45 @@ def bracket():
     return body
 
 
-def pin():
-    """Push-fit pin: release peg in the bracket, alignment pin for the two arm pieces, and the
-    two pins that hold the armband block on the arm."""
+PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole
+RELEASE_STUB = PLATE_T_FRONT   # the stub fills the front plate and no more, so all three holes hold it alike
+RELEASE_COLLAR = 3.0        # stands this far off the plate; the arm's back is never closer than that
+RELEASE_REACH = 30.0        # plain shaft in front of the collar: covers a 10 mm arm standing 4 to 23 mm off the plate
+
+
+def release_pin():
+    """Release peg. A stub goes into the front plate up to a collar, so the pin always sits at the
+    same depth whichever hole it is in; the arm's edge rests on the plain shaft in front of it.
+    (One 35 mm pin with a head did three jobs before: in the 20 degree hole it bottomed with the
+    head in the arm's path, in the other two it went straight through.)
+    Drawn stub-down; print it the other way up, standing on the end of the long shaft: the collar
+    is a cone on that side, so it needs no support."""
+    stub = cq.Workplane("XY").circle((PIN_D + 0.1) / 2).extrude(RELEASE_STUB).faces("<Z").chamfer(0.5)
+    cone = (cq.Workplane("XY").workplane(offset=RELEASE_STUB).circle(4.5)
+            .workplane(offset=RELEASE_COLLAR).circle(PIN_D / 2).loft())
+    shaft = (cq.Workplane("XY").workplane(offset=RELEASE_STUB).circle(PIN_D / 2)
+             .extrude(RELEASE_COLLAR + RELEASE_REACH).faces(">Z").chamfer(0.6))
+    return stub.union(cone).union(shaft)
+
+
+def joint_pin():
+    """Plain dowel, as long as the two arm pieces are thick together, so nothing stands proud on
+    either side: the back swings past the bracket and the front lies in the armband block's channel."""
+    return cq.Workplane("XY").circle(PIN_D / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
+
+
+def block_pin():
+    """Holds the armband block on the lower arm: head sunk under the phone, shaft ending flush
+    with the back of the block so the strap lies flat over it."""
+    reach = BAND_PLATE[2] - BAND_PIN_SINK - 0.3
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
-            .union(cq.Workplane("XY").circle((M4 - 0.25) / 2).extrude(3.0 + 32.0))
+            .union(cq.Workplane("XY").circle(PIN_D / 2).extrude(3.0 + reach))
             .faces(">Z").chamfer(0.6))
 
 
 def wedge():
     """Slides between the underside of the bench and the bracket's lower jaw, thin end first."""
-    return (cq.Workplane("XZ").polyline([(0, 0), (70, 0), (70, 16), (0, 5)]).close().extrude(40.0))
+    return (cq.Workplane("XZ").polyline([(0, 0), (WEDGE_LEN, 0), (WEDGE_LEN, 16), (0, 5)]).close().extrude(40.0))
 
 
 def spacer(thick):
@@ -177,11 +213,15 @@ def _jaw_profile(width, inner_at_left):
 
 
 FIXED_FACE_X = -37.0       # inner face of the fixed jaw; the arm centre line is x = 0
-JAW_SCREW_X = 46.0
+JAW_W = 34.0
+JAW_SLOT_END = 6.0         # slot centre line stops this far from the jaw's edges
+# The screw sits where the jaw, pushed fully in, closes on the narrowest phone; the slot's travel
+# then opens it to the widest. (It was 46: the jaw opened 55 to 77 mm, not PHONE_W's 64 to 85.)
+JAW_SCREW_X = FIXED_FACE_X + PHONE_W[0] + (JAW_W - JAW_SLOT_END)
 
 
 def cradle():
-    x0, x1 = FIXED_FACE_X - 10.0, 62.0
+    x0, x1 = FIXED_FACE_X - 10.0, JAW_SCREW_X + 13.0     # room for the trapped nut and a wall beyond it
     plate = cq.Workplane("XY").box(x1 - x0, PLATE_LEN, PLATE_T, centered=(False, True, False)).translate((x0, 0, 0))
     fixed = (cq.Workplane("XZ").polyline(_jaw_profile(10.0, False)).close().extrude(PLATE_LEN)
              .translate((x0, PLATE_LEN / 2, PLATE_T)))
@@ -200,16 +240,14 @@ def cradle():
     return c
 
 
-JAW_W = 34.0
-
-
 def moving_jaw():
     j = (cq.Workplane("XZ").polyline(_jaw_profile(JAW_W, True)).close().extrude(PLATE_LEN - 8)
          .translate((0, (PLATE_LEN - 8) / 2, 0)))
-    travel = PHONE_W[1] - PHONE_W[0]
+    travel = JAW_W - 2 * JAW_SLOT_END                # how far the screw can move along the slot
+    assert travel >= PHONE_W[1] - PHONE_W[0], "the jaw's slot is shorter than the phone range"
     for y in (-30.0, 30.0):
-        j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4 + 1.0, M4).extrude(JAW_H))
-        j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4_HEAD + 1.0, M4_HEAD).extrude(6.0)
+        j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4, M4).extrude(JAW_H))
+        j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4_HEAD, M4_HEAD).extrude(6.0)
                   .translate((0, 0, JAW_H - 6.0)))
     return j
 
@@ -217,8 +255,6 @@ def moving_jaw():
 # Owner, 2026-12-07: no measurement of the armband; size it from ones sold online. Adjustable
 # running armbands are listed for arms from about 8-9 in (20-23 cm) up to 16 in. A block 85 wide
 # and 30 thick with a phone on it is about 25 cm round, inside that range with room to tighten.
-BAND_PLATE = (85.0, 170.0, 30.0)
-BAND_LIP = (65.0, 5.0, 10.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down
 
 
 def armband_plate():
@@ -239,7 +275,7 @@ def armband_plate():
     c = c.cut(cq.Workplane("XY").box(ARM_W + FIT, l + 2, ARM_T + 0.2, centered=(True, True, False)))   # the arm
     for y in (-25.0, 25.0):                                              # pins into two arm holes
         c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
-        c = c.cut(cq.Workplane("XY").center(0, y).circle(4.3).extrude(3.2).translate((0, 0, t - 3.2)))
+        c = c.cut(cq.Workplane("XY").center(0, y).circle(4.3).extrude(BAND_PIN_SINK).translate((0, 0, t - BAND_PIN_SINK)))
     c = c.cut(cq.Workplane("XY").center(0, 0).circle(M4 / 2).extrude(t))                 # optional single bolt
     return c
 
@@ -265,7 +301,7 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "pin": pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "release_pin": release_pin, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
