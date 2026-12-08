@@ -3380,7 +3380,7 @@ class PendulaticViewer(tk.Tk):
             bgr = self._apply_face_blur(bgr)
         rgb  = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         img  = Image.fromarray(rgb)
-        self._photo = ImageTk.PhotoImage(img)
+        self._photo = ImageTk.PhotoImage(img, master=self._canvas)
         cw = self._canvas.winfo_width()
         ch = self._canvas.winfo_height()
         ih, iw = bgr.shape[:2]
@@ -4974,7 +4974,7 @@ class PendulaticViewer(tk.Tk):
             # qrcode v8+ returns a PilImage wrapper; unwrap to PIL.Image first.
             pil_img = raw.get_image() if hasattr(raw, "get_image") else raw
             pil_img = pil_img.convert("RGB")
-            qr_photo = ImageTk.PhotoImage(pil_img)
+            qr_photo = ImageTk.PhotoImage(pil_img, master=dlg)
             lbl_qr = tk.Label(dlg, image=qr_photo, bg=BG, relief="flat")
             lbl_qr.image = qr_photo   # keep reference alive
             lbl_qr.pack(pady=6)
@@ -5138,7 +5138,7 @@ class PendulaticViewer(tk.Tk):
                     raw = qr.make_image(fill_color="black", back_color="white")
                     pil_img = raw.get_image() if hasattr(raw, "get_image") else raw
                     pil_img = pil_img.convert("RGB")
-                    photo = ImageTk.PhotoImage(pil_img)
+                    photo = ImageTk.PhotoImage(pil_img, master=self._phone_qr_label)
                     self._phone_qr_label.config(image=photo)
                     self._phone_qr_label.image = photo
                 except Exception:
