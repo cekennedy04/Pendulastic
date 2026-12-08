@@ -28,9 +28,9 @@ def placed(radius=300.0, ext_top_hole_on=150.0, bench_thick=30.0):
            .union(cq.Workplane("XZ").center(0, az).circle(15.0).extrude(-3.0).translate((0, ARM_Y, 0))))
     bench = cq.Workplane("XY").box(300, 160, bench_thick, centered=(True, False, False)).translate((0, -160, -bench_thick))
     x, z = P.peg_positions()[1]
-    peg = P.pin().rotate((0, 0, 0), (1, 0, 0), -90).translate((x, ARM_Y + P.ARM_T + 2.0 - 35.0 + 35.0, az + z))
-    peg = P.pin().rotate((0, 0, 0), (1, 0, 0), 90).translate((x, ARM_Y + P.ARM_T + 3.0, az + z))
-    wedge = P.wedge().rotate((0, 0, 0), (0, 0, 1), 90).translate((-20.0, -62.0, -P.JAW_DROP))
+    peg = P.release_pin().rotate((0, 0, 0), (1, 0, 0), -90).translate((x, 0, az + z))
+    # on the lower jaw under the bench, thin end forward against the web (pushed in from behind)
+    wedge = P.wedge().rotate((0, 0, 0), (0, 0, 1), -90).translate((20.0, 0.0, -P.JAW_DROP))
     return [("bench", bench, "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
             ("release pin", peg, "#f2cf5b"), ("wedge", wedge, "#b279a2"), ("arm", arm, "#f58518"),
             ("arm extension", ext, "#e45756"), ("armband plate", on_arm(P.armband_plate()), "#54a24b"),
