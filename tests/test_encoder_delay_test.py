@@ -311,3 +311,84 @@ def test_board_health_is_carried_into_the_flags(tmp_path):
     enc.meta["missed_samples"], enc.meta["invalid_transitions"] = 2, 1
     flags = D.delay_ms(phone, enc).flags
     assert "encoder_missed_samples" in flags and "encoder_signal_errors" in flags
+
+
+# ---------------------------------------------------------------- review 2: boards without a crystal, odd stamps
+
+@pytest.mark.parametrize("ppm", [3000.0, -5000.0, 10000.0, -20000.0])
+def test_a_board_clock_far_off_still_gives_a_true_bound(tmp_path, ppm):
+    """An Uno R3 or Mega runs on a ceramic resonator (about 0.5 % off), a Nano Every or Uno R4
+    on an internal oscillator (1 to 2 %). The delay must come out right, and be flagged."""
+    phone, enc, _ = make(tmp_path, drift_ppm=ppm)
+    r = D.delay_ms(phone, enc)
+    assert abs(r.clock.drift_ppm - ppm) < 30.0
+    assert abs(r.delay_ms - DELAY_MS) <= max(1.0, r.bound_ms) and r.bound_ms <= 3.0
+    assert "board_clock_off" in r.flags
+
+
+def test_a_crystal_board_is_not_flagged(tmp_path):
+    assert "board_clock_off" not in D.delay_ms(*make(tmp_path, drift_ppm=80.0)[:2]).flags
+
+
+def test_a_clock_rate_past_the_limit_is_refused_not_bounded(tmp_path):
+    phone, enc, _ = make(tmp_path, drift_ppm=45000.0)
+    with pytest.raises(D.DelayTestError, match="3 %"):
+        D.delay_ms(phone, enc)
+
+
+def test_too_few_exchanges_to_pin_the_rate_is_refused(tmp_path, monkeypatch):
+    """If the rate limit is what holds the answer in, the bound would be the limit's, not the data's."""
+    monkeypatch.setattr(D, "MAX_DRIFT_PPM", 100.0)
+    phone, enc, _ = make(tmp_path, exch_to_s=2.0, n_exch=60, jitter_ms=8.0)
+    with pytest.raises(D.DelayTestError, match="pin the rate down"):
+        D.clock_offset(phone["exchanges"])
+
+
+def test_a_page_that_could_not_measure_its_clock_is_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["version"] = 2
+    for missing in (None, 0):
+        phone["clock_step_ms"] = missing
+        with pytest.raises(D.DelayTestError, match="could not see this browser's clock move"):
+            D.delay_ms(phone, enc)
+    del phone["clock_step_ms"]
+    with pytest.raises(D.DelayTestError, match="could not see"):
+        D.delay_ms(phone, enc)
+    phone["clock_step_ms"] = 1.0
+    assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.0
+
+
+def test_a_constant_event_stamp_offset_is_flagged(tmp_path):
+    """If events are stamped 30 ms early on the page's clock the delay reads 30 ms short. The
+    page cannot tell that from a slow page, so the figure is flagged, not corrected."""
+    phone, enc, _ = make(tmp_path)
+    n = len(phone["motion"])
+    phone["handler_minus_event_ms"] = [3.0] * n
+    assert D.delay_ms(phone, enc).flags == []
+    phone["handler_minus_event_ms"] = [33.0] * n
+    assert "event_stamp_offset" in D.delay_ms(phone, enc).flags
+
+
+@pytest.mark.parametrize("lag", [-40.0, 400.0])
+def test_event_stamps_a_little_off_the_page_clock_fall_back_to_arrival(tmp_path, lag):
+    """An event cannot reach the page before it happened, nor wait 0.4 s in an idle page: the
+    stamps are on a clock shifted from the page's, and the arrival times are used instead."""
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = [[r[0] - lag] + r[1:] for r in phone["motion"]]
+    phone["handler_minus_event_ms"] = [lag] * len(phone["motion"])
+    r = D.delay_ms(phone, enc)
+    assert "event_time_not_page_clock" in r.flags and abs(r.delay_ms - DELAY_MS) < 1.5
+
+
+def test_a_delay_below_zero_beyond_the_bound_is_flagged(tmp_path):
+    phone, enc, _ = make(tmp_path, delay_ms=-15.0)
+    r = D.delay_ms(phone, enc)
+    assert "negative_delay" in r.flags and r.delay_ms + r.bound_ms < 0
+    assert "negative_delay" not in D.delay_ms(*make(tmp_path, delay_ms=0.0)[:2]).flags
+
+
+def test_unknown_board_health_is_flagged(tmp_path):
+    phone, _, path = make(tmp_path)
+    t = path.read_text().replace("t_us,count", "# missed_samples=unknown\n# invalid_transitions=unknown\nt_us,count", 1)
+    path.write_text(t, newline="\n")
+    assert "encoder_health_unknown" in D.delay_ms(phone, read_esp32_csv(path, allow_signal_errors=True)).flags

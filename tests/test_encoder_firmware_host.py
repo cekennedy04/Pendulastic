@@ -48,6 +48,9 @@ def harness(tmp_path_factory):
 
 def samples(lines):
     got = [H.parse_line(ln) for ln in lines]
+    # The check sum is made in C++ on the board and checked in Python on the laptop: every line
+    # the real sketch sends must pass, or the two disagree about how it is worked out.
+    assert not [ln for ln, g in zip(lines, got) if g in (("X",), ("L",))]
     return np.array([(g[1], g[2]) for g in got if g and g[0] == "S"], dtype=np.int64)
 
 
@@ -60,7 +63,9 @@ def test_every_edge_is_counted_in_both_directions(harness):
 
 def test_a_lost_edge_is_counted_as_invalid_not_guessed(harness):
     _, r = harness("glitch")
-    assert r["invalid"] == 1 and r["count"] == 18      # 20 good steps; the 2-step jump is not added either way
+    # 10 steps forward; a jump of two, counted as invalid and added neither way; the stand-in
+    # encoder's next step back onto its own sequence reads as one step backward; then 9 forward.
+    assert r["invalid"] == 1 and r["count"] == 18
 
 
 def test_samples_come_at_the_stated_rate_with_true_time_stamps(harness):

@@ -99,8 +99,22 @@ def test_board_health_travels_in_the_file(tmp_path):
     write_esp32_csv(p, t, c, counts_per_rev=CPR)                       # a file from before the counters
     meta = read_esp32_csv(p).meta
     assert meta["missed_samples"] is None and meta["invalid_transitions"] is None
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, extra={"missed_samples": 0, "invalid_transitions": 0,
+                                                         "damaged_lines": 1, "board_clock_ppm": -8200})
+    meta = read_esp32_csv(p).meta
+    assert (meta["damaged_lines"], meta["board_clock_ppm"]) == (1, -8200)
+    assert meta["max_dt_ms"] < 1.01                                    # times are not rescaled by the clock rate
+
+
+def test_a_board_that_did_not_report_its_counters_is_not_read_as_clean(tmp_path):
+    from encoder_pendulum_validation import ValidationError
+    t, c = swing()
+    p = tmp_path / "a.csv"
     write_esp32_csv(p, t, c, counts_per_rev=CPR, extra={"missed_samples": "unknown", "invalid_transitions": "unknown"})
-    assert read_esp32_csv(p).meta["invalid_transitions"] is None
+    with pytest.raises(ValidationError, match="did not report its signal counters"):
+        read_esp32_csv(p)
+    meta = read_esp32_csv(p, allow_signal_errors=True).meta
+    assert meta["invalid_transitions"] is None and meta["health_unknown"]
 
 
 def test_signal_errors_refuse_the_file_unless_allowed(tmp_path):

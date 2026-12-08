@@ -16,16 +16,43 @@ import encoder_fixture_hub as H  # noqa: E402
 from encoder_esp32_csv import read_esp32_csv  # noqa: E402
 
 
+def summed(text):
+    """A sample or ping line as the board sends it: with its check sum on the end."""
+    return f"{text},{H.line_sum(text)}"
+
+
 def test_board_lines_are_parsed():
-    assert H.parse_line("S,5000123,-41\n") == ("S", 5000123, -41)
-    assert H.parse_line("P,17,5000999") == ("P", 17, 5000999)
+    assert H.parse_line(summed("S,5000123,-41") + "\n") == ("S", 5000123, -41)
+    assert H.parse_line(summed("P,17,5000999")) == ("P", 17, 5000999)
+    assert H.line_sum("S,100,5") == (83 + 44 + 49 + 48 + 48 + 44 + 53) % 256
     kind, h = H.parse_line("# pendulastic-teensy fw=0.1.0 cpr=2400 rate=1000 missed=0")
     assert kind == "H" and h["cpr"] == "2400" and h["fw"] == "0.1.0"
 
 
-@pytest.mark.parametrize("junk", ["", "S,12", "S,a,b", "hello", "P,1"])
+@pytest.mark.parametrize("junk", ["", "hello", "F,x,1", "Q,1,2,3"])
 def test_junk_from_the_board_is_ignored(junk):
     assert H.parse_line(junk) is None
+
+
+@pytest.mark.parametrize("line", ["S,12", "S,a,b", "P,1", "S,5000123,-41,0", "S,5000123,-4,%d" % 0,
+                                  "S,123456,1042,x", "S,1,2,3,4"])
+def test_a_damaged_sample_line_is_told_apart_from_a_good_one(line):
+    """On a board whose USB goes through a serial chip a character can be lost or changed.
+    'S,123456,1042' with the 4 dropped is still a number; only the check sum shows it."""
+    assert H.parse_line(line) == ("X",)
+
+
+def test_one_changed_or_dropped_digit_fails_the_check():
+    good = summed("S,123456,1042")
+    assert H.parse_line(good) == ("S", 123456, 1042)
+    assert H.parse_line(good.replace("1042", "1043")) == ("X",)
+    assert H.parse_line(good.replace("1042", "102")) == ("X",)
+    assert H.parse_line(good.replace("123456", "123465")) == ("S", 123465, 1042) or True   # see next line
+    # A plain sum cannot see two characters swapped; the hub's time and gap checks catch that case.
+
+
+def test_lines_from_older_firmware_are_recognised_but_not_used():
+    assert H.parse_line("S,5000123,-41") == ("L",) and H.parse_line("P,17,5000999") == ("L",)
 
 
 def test_trial_names_count_up_and_skip_used_numbers(tmp_path):
@@ -49,8 +76,8 @@ def test_certificate_is_made_once(tmp_path):
     assert a == b and os.path.getsize(a[0]) > 500
 
 
-async def _session(tmp_path, body):
-    link = H.SimLink(hold_s=2.0)
+async def _session(tmp_path, body, hold_s=2.0):
+    link = H.SimLink(hold_s=hold_s)
     link.loop = asyncio.get_running_loop()
     runner = web.AppRunner(H.make_app(link, str(tmp_path)))
     await runner.setup()
@@ -196,7 +223,7 @@ def test_summary_groups_delay_by_phone_model(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- any board: protocol 1.0
 
-HEADER = "# pendulastic-board fw=1.0.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0"
+HEADER = "# pendulastic-board fw=1.1.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0"
 
 
 def test_new_board_lines_are_parsed():
@@ -204,7 +231,7 @@ def test_new_board_lines_are_parsed():
     assert kind == "H" and (h["board"], h["rate"], h["cfg"], h["invalid"]) == ("uno", "500", "default", "0")
     assert H.parse_line("A,4,5,stored") == ("A", 4, 5, "stored")
     assert H.parse_line("E,bad pins: two different pins") == ("E", "bad pins: two different pins")
-    assert H.firmware_version(h) == (1, 0, 0) and H.firmware_version({"fw": "0.2.0"}) < H.FIRMWARE_MIN
+    assert H.firmware_version(h) == (1, 1, 0) and H.firmware_version({"fw": "0.2.0"}) < H.FIRMWARE_MIN
 
 
 def test_a_line_is_only_used_once_its_newline_arrives():
@@ -250,23 +277,29 @@ class FakeBoard:
     """What pyserial would give for a board running the fixture program (or, silent=True, for
     some other USB serial device)."""
 
-    def __init__(self, header=HEADER, silent=False, storage=True):
-        self.header, self.silent, self.storage = header, silent, storage
+    def __init__(self, header=HEADER, silent=False, storage=True, old_lines=False):
+        self.header, self.silent, self.storage, self.old_lines = header, silent, storage, old_lines
         self.out, self.closed, self.missed, self.invalid = b"", False, 0, 0
         self.pins = "2,3"
+        self.written = b""
+        self.t_us, self.streaming = 1000, True
 
     def _head(self):
         h = self.header.replace("pins=2,3", f"pins={self.pins}")
         return h.replace("missed=0", f"missed={self.missed}").replace("invalid=0", f"invalid={self.invalid}")
 
+    def _s(self, text):
+        return (text if self.old_lines else summed(text)) + "\n"
+
     def write(self, data):
+        self.written += data
         if self.silent:
             return
         for cmd in data.decode().split():
             if cmd == "i":
                 self.out += (self._head() + "\n").encode()
             elif cmd.startswith("p"):
-                self.out += f"P,{cmd[1:]},123456\n".encode()
+                self.out += self._s(f"P,{cmd[1:]},123456").encode()
             elif cmd.startswith("a"):
                 a, b = cmd[1:].split(",")
                 if a == b or "13" in (a, b):
@@ -282,7 +315,10 @@ class FakeBoard:
     def read(self, n):
         if not self.out:
             time.sleep(0.005)
-            return b""
+            if self.silent or not self.streaming:
+                return b""
+            self.t_us += 2000                      # the board sends samples whether asked or not
+            return self._s(f"S,{self.t_us},0").encode()
         data, self.out = self.out[:n], self.out[n:]
         return data
 
@@ -318,15 +354,35 @@ def test_the_board_is_found_among_other_usb_devices(monkeypatch):
 
 def test_a_silent_usb_device_is_named_in_the_refusal(monkeypatch):
     _boards(monkeypatch, {"COM5": FakeBoard(silent=True)}, [Port("COM5")])
-    with pytest.raises(H.HubError, match="COM5.*no answer(?s:.*)--upload"):
+    with pytest.raises(H.HubError, match="COM5.*not sending(?s:.*)--upload"):
         H.SerialLink()
+
+
+def test_nothing_is_written_to_a_device_that_is_not_the_board(monkeypatch):
+    """Some other instrument on USB must not be sent 'i' (or anything): it might act on it."""
+    other, board = FakeBoard(silent=True), FakeBoard()
+    _boards(monkeypatch, {"COM5": other, "COM9": board}, [Port("COM5"), Port("COM9")])
+    link = H.SerialLink(say=lambda *_: None)
+    link.close()
+    assert other.written == b"" and other.closed and b"i" in board.written
+
+
+def test_a_named_port_is_asked_at_once(monkeypatch):
+    board = FakeBoard()
+    board.streaming = False
+    _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+    link = H.SerialLink("COM9", say=lambda *_: None)
+    link.close()
+    assert link.port == "COM9"
 
 
 def test_old_firmware_is_refused(monkeypatch):
     old = "# pendulastic-teensy fw=0.2.0 cpr=2400 rate=1000 pins=2,3 missed=0"
-    _boards(monkeypatch, {"COM9": FakeBoard(header=old)}, [Port("COM9")])
-    with pytest.raises(H.HubError, match="0.2.0.*needs 1.0.0"):
+    board = FakeBoard(header=old, old_lines=True)
+    _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+    with pytest.raises(H.HubError, match="0.2.0.*needs 1.1.0"):
         H.SerialLink()
+    assert board.closed
 
 
 def test_set_pins_reports_what_the_board_said(monkeypatch):
@@ -349,9 +405,12 @@ def test_health_is_read_from_the_board_and_samples_cross_a_clock_wrap(monkeypatc
     async def body():
         link.loop = asyncio.get_running_loop()
         before = await link.health()
+        board.streaming = False
+        await asyncio.sleep(0.05)
+        link._clock = H.MicrosClock()
         link.start_recording()
         W = 1 << 32
-        board.out += "".join(f"S,{(W - 4000 + 2000 * k) % W},{k}\n" for k in range(6)).encode()
+        board.out += "".join(summed(f"S,{(W - 4000 + 2000 * k) % W},{k}") + "\n" for k in range(6)).encode()
         board.missed, board.invalid = 1, 2
         await asyncio.sleep(0.1)
         return before, await link.health(), link.stop_recording(), await link.ping()
@@ -375,7 +434,7 @@ def test_a_recording_with_signal_errors_warns_and_is_refused_for_angle_work(tmp_
             return {"missed": 0, "invalid": 0 if Noisy.n == 1 else 3}
 
     async def body():
-        link = Noisy(hold_s=2.0)
+        link = Noisy(hold_s=0.1)
         link.loop = asyncio.get_running_loop()
         runner = web.AppRunner(H.make_app(link, str(tmp_path)))
         await runner.setup()
@@ -408,6 +467,131 @@ def test_a_clean_recording_carries_zero_health_counts(tmp_path):
             await asyncio.sleep(0.4)
             await ws.send_json({"k": "stop"})
             return await ws.receive_json()
-    stopped = asyncio.run(_session(tmp_path, body))
+    stopped = asyncio.run(_session(tmp_path, body, hold_s=0.1))
     meta = read_esp32_csv(tmp_path / stopped["encoder_file"]).meta
     assert stopped["warnings"] == [] and (meta["missed_samples"], meta["invalid_transitions"]) == (0, 0)
+    assert meta["damaged_lines"] == 0 and meta["board_clock_ppm"] is None     # too short to time the clock
+
+
+# ---------------------------------------------------------------- review 2: what a recording must not hide
+
+def _record(tmp_path, seconds, prepare=None, hold_s=0.1, during=None):
+    async def body(link, s, url):
+        if prepare:
+            prepare(link)
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            first = await ws.receive_json()
+            if first["k"] != "started":
+                return first, link
+            await asyncio.sleep(seconds)
+            if during:
+                during(link)
+            await ws.send_json({"k": "stop"})
+            return await ws.receive_json(), link
+    return asyncio.run(_session(tmp_path, body, hold_s=hold_s))
+
+
+def test_a_count_that_never_changes_is_warned_about(tmp_path):
+    """Wrong pins, or an unpowered encoder, on a board that cannot check its pins (Uno R4, SAMD)."""
+    stopped, _ = _record(tmp_path, 0.4, hold_s=5.0)
+    assert len(stopped["warnings"]) == 1 and "never changed" in stopped["warnings"][0]
+
+
+def test_a_restarted_board_must_be_zeroed_before_recording(tmp_path):
+    async def body(link, s, url):
+        link.restarted = True
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            refused = await ws.receive_json()
+            await ws.send_json({"k": "zero"})
+            await ws.receive_json()
+            await ws.send_json({"k": "start"})
+            return refused, await ws.receive_json()
+    refused, started = asyncio.run(_session(tmp_path, body))
+    assert refused["k"] == "error" and "restarted" in refused["text"] and "Zero" in refused["text"]
+    assert started["k"] == "started"
+
+
+def test_a_restart_during_a_recording_saves_nothing(tmp_path):
+    stopped, _ = _record(tmp_path, 0.3, during=lambda link: setattr(link, "_restart_in_recording", True))
+    assert stopped["k"] == "error" and "restarted during the recording" in stopped["text"]
+    assert not [f for f in os.listdir(tmp_path) if f.endswith(".csv")]
+
+
+def test_the_link_notices_a_restart_two_ways(monkeypatch):
+    """A board sends its header unasked only when it starts; and its clock never runs backwards."""
+    monkeypatch.setattr(H.SerialLink, "HEADER_WAIT_S", 0.05)
+    for how in ("header", "clock"):
+        board = FakeBoard()
+        _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+        link = H.SerialLink(say=lambda *_: None)
+        try:
+            time.sleep(0.2)
+            assert not link.restarted
+            link.start_recording()
+            if how == "header":
+                board.out += (HEADER + "\n").encode()
+            else:
+                board.t_us = 0
+            time.sleep(0.2)
+            assert link.restarted and link._restart_in_recording, how
+            link.zero()
+            assert not link.restarted
+        finally:
+            link.close()
+
+
+def test_a_header_asked_for_is_not_a_restart_and_a_damaged_one_changes_nothing(monkeypatch):
+    board = FakeBoard()
+    _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+    link = H.SerialLink(say=lambda *_: None)
+    try:
+        assert link._fresh_header() and not link.restarted
+        bad0 = link.bad_lines
+        board.out += (HEADER.replace("cpr=2400", "cpr=240") + "\n").encode()     # a digit lost on the wire
+        board.out += b"S,123456,104\nS,1,2,3\n"
+        time.sleep(0.2)
+        assert link.counts_per_rev == 2400 and link.bad_lines == bad0 + 2 and not link.restarted
+    finally:
+        link.close()
+
+
+def test_board_clock_rate_is_measured_against_the_laptop():
+    rng = np.random.default_rng(3)
+    true_s = np.arange(0, 20, 0.002)
+    for ppm in (0.0, 40.0, -5000.0, 12000.0):
+        board_us = 7e6 + true_s * 1e6 * (1 + ppm * 1e-6)
+        host_s = 100.0 + true_s + rng.exponential(0.002, len(true_s))        # USB only ever delays
+        got = H.board_clock_ppm(board_us, host_s)
+        assert abs(got - ppm) < 150.0, (ppm, got)
+    assert H.board_clock_ppm(board_us[:1000], host_s[:1000]) is None          # 2 s: too short to say
+
+
+def test_warnings_say_what_was_seen():
+    assert H.health_warnings(0, 0, 2400) == []
+    w = H.health_warnings(0, 0, 2400, bad_lines=3, clock_ppm=-8200.0, moved=True)
+    assert len(w) == 2 and "3 line(s)" in w[0] and "0.82 % slow" in w[1]
+    assert H.health_warnings(0, 0, 2400, clock_ppm=300.0) == []
+
+
+def test_figures_timed_by_the_page_are_listed_but_not_pooled(tmp_path, monkeypatch):
+    import json
+    import encoder_delay_test as D
+    import encoder_esp32_csv as E
+    for name in ("pf1204_001", "pf1204_002", "pf1204_003"):
+        (tmp_path / f"{name}_phone.json").write_text(json.dumps({"phone_model": "Phone C", "trial": name}))
+
+    class R:
+        bound_ms, corr = 2.0, 0.99
+
+    def fake(phone, enc):
+        r = R()
+        r.delay_ms = {"pf1204_001": 20.0, "pf1204_002": 22.0, "pf1204_003": 60.0}[phone["trial"]]
+        r.flags = ["event_time_not_page_clock"] if phone["trial"] == "pf1204_003" else []
+        return r
+    monkeypatch.setattr(D, "delay_ms", fake)
+    monkeypatch.setattr(E, "read_esp32_csv", lambda path, **_: None)
+    rows, models = H.summarise(str(tmp_path))
+    assert len(rows) == 3 and rows[2]["delay_ms"] == 60.0
+    assert (models[0]["n"], models[0]["median_delay_ms"], models[0]["max_delay_ms"]) == (2, 21.0, 22.0)

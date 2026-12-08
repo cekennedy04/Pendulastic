@@ -13,7 +13,8 @@ The ESP32 logger on the free-pendulum fixture writes one file per recording:
     t_us,count
     1203456,0
 
-`t_us` is the board's microsecond clock (not reset per file); `count` is the signed quadrature
+`t_us` is the board's microsecond clock (not reset per file; `# board_clock_ppm`, when the hub
+wrote it, is how fast that clock ran against the laptop's - times are never rescaled by it); `count` is the signed quadrature
 count after x4 decoding. Design: docs/plans/2026-12-04-001-design-encoder-pendulum-fixture-hardware.md.
 """
 from __future__ import annotations
@@ -52,7 +53,8 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
     against the file's own header (the session sheet's values): a disagreement is refused.
 
     A file whose board counted invalid encoder transitions is refused, because its angle is
-    uncertain by two counts per event. `allow_signal_errors` reads it anyway (timing work, where
+    uncertain by two counts per event; so is one whose board did not report the count.
+    `allow_signal_errors` reads it anyway (timing work, where
     a fraction of a degree does not matter); the figure is in `meta["invalid_transitions"]`."""
     from encoder_pendulum_validation import EncoderTrace, ValidationError
 
@@ -92,11 +94,17 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
             raise ValidationError(f"{name}: {label} is {own:g} in the file but {given:g} was given "
                                   f"(session.json disagrees with the logger)")
     health = {}
-    for key in ("missed_samples", "invalid_transitions"):
+    for key in ("missed_samples", "invalid_transitions", "damaged_lines", "board_clock_ppm"):
         try:
             health[key] = int(header[key])
         except (KeyError, ValueError):
             health[key] = None                    # an older file, or the board did not say
+    # "unknown" is what the hub writes when the board did not answer: not the same as clean.
+    health["health_unknown"] = "unknown" in (header.get("missed_samples"), header.get("invalid_transitions"))
+    if health["health_unknown"] and not allow_signal_errors:
+        raise ValidationError(f"{name}: the board did not report its signal counters for this recording (it "
+                              f"restarted, or did not answer), so lost edges cannot be ruled out. Record again; "
+                              f"pass allow_signal_errors to read it anyway")
     if health["invalid_transitions"] and not allow_signal_errors:
         raise ValidationError(f"{name}: the board counted {health['invalid_transitions']} invalid encoder "
                               f"transition(s) (a lost edge or noise): the angle may be off by up to "

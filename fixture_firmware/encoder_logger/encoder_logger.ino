@@ -21,11 +21,13 @@
 // "a<A>,<B>" changes them at once and stores them where the board has storage.
 //
 // Lines sent ('\n' ended):
-//   # pendulastic-board fw=1.0.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0
+//   # pendulastic-board fw=1.1.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0
 //                                   at start and in reply to "i"
-//   S,<t_us>,<count>                every sample. t_us is micros(): 32 bits, wraps after 71.6 min;
+//   S,<t_us>,<count>,<sum>          every sample. t_us is micros(): 32 bits, wraps after 71.6 min;
 //                                   the hub carries the wraps
-//   P,<id>,<t_us>                   reply to "p<id>"
+//   P,<id>,<t_us>,<sum>             reply to "p<id>"
+//                                   <sum> is the sum of the characters before its comma, modulo 256:
+//                                   a line damaged on a plain serial link is dropped, not believed
 //   F,<pin>,<changes> ... F,done    reply to "f"
 //   A,<A>,<B>,stored|session        reply to "a<A>,<B>"       E,<text>   a refused command
 // Commands ('\n' ended): "p<id>" ping, "z" zero the count, "i" header, "f" find pins, "a<A>,<B>" set pins.
@@ -37,7 +39,7 @@
 
 #include <Arduino.h>
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
 
 const long COUNTS_PER_REV = 2400;          // 600 pulses per turn x 4 edges
 const unsigned long BAUD = 500000UL;       // exact on 16 MHz AVR; ignored by native-USB boards
@@ -57,6 +59,9 @@ const int DEFAULT_A = 4, DEFAULT_B = 5;
 const int DEFAULT_A = 2, DEFAULT_B = 3;
 #endif
 
+#if !defined(IRAM_ATTR) && defined(ICACHE_RAM_ATTR)
+#define IRAM_ATTR ICACHE_RAM_ATTR          // older ESP8266 cores
+#endif
 #ifndef IRAM_ATTR
 #define IRAM_ATTR
 #endif
@@ -126,7 +131,15 @@ static bool reserved_pin(int p) {
   if (p == 0 || p == 1) return true;
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32) || defined(ESP8266)
-  if (p == 1 || p == 3 || (p >= 6 && p <= 11)) return true;
+  if (p == 1 || p == 3 || (p >= 6 && p <= 11)) return true;       // serial port, module flash
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32)
+  // 16, 17: flash or memory inside some modules. 20, 24, 28-31: not real pins.
+  // 34-39: inputs with no pull-up, which an open-collector encoder cannot drive.
+  if (p == 16 || p == 17 || p == 20 || p == 24 || (p >= 28 && p <= 31) || p >= 34) return true;
+#endif
+#if defined(ARDUINO_ARCH_RP2040)
+  if (p == 23 || p == 24 || p == 25 || p == 29) return true;      // power, light and radio pins on Pico boards
 #endif
   return false;
 }
@@ -172,7 +185,7 @@ static char *put_i32(char *p, long v) {
 }
 
 static void send_pair(char tag, uint32_t a_is_unsigned, long b, bool b_signed, const char *id) {
-  char line[40];
+  char line[48];
   char *p = line;
   *p++ = tag;
   *p++ = ',';
@@ -185,6 +198,10 @@ static void send_pair(char tag, uint32_t a_is_unsigned, long b, bool b_signed, c
     *p++ = ',';
     p = b_signed ? put_i32(p, b) : put_u32(p, (uint32_t)b);
   }
+  uint8_t sum = 0;                            // of everything so far; the hub checks it
+  for (const char *q = line; q < p; q++) sum = (uint8_t)(sum + (uint8_t)*q);
+  *p++ = ',';
+  p = put_u32(p, sum);
   *p++ = '\n';
   Serial.write((const uint8_t *)line, (size_t)(p - line));
 }

@@ -50,9 +50,10 @@ let seen = 0, noRate = 0, lastInterval = null;
 
 // How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
 // privacy modes round to 100 ms, which makes a delay figure meaningless. The hub is told.
+// Watched for 300 ms so that a 100 ms step is seen; null means the clock never moved.
 function clockStep() {
   let step = Infinity, last = performance.now();
-  const end = last + 80;
+  const end = last + 300;
   for (let t = last; t < end; t = performance.now()) {
     if (t > last) { step = Math.min(step, t - last); last = t; }
   }
@@ -92,6 +93,12 @@ setInterval(async () => {
     const s = await (await fetch("/status")).json();
     $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
+    if (s.recording && !recording && $("stop").disabled) {
+      // The page was reloaded while the hub was recording: let it be stopped from here.
+      $("stop").disabled = false; $("start").disabled = true;
+      say("The hub is still recording " + s.recording + " (this page was reloaded, so the phone's part is " +
+          "lost). Press Stop to end it, then record again.", "bad");
+    }
   } catch (e) { $("board").textContent = "hub not reachable"; }
 }, 300);
 
