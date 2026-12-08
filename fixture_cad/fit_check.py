@@ -4,8 +4,14 @@ measures every overlap between parts, at every arm length and through the whole 
     python fixture_cad/fit_check.py            # prints a table; exit code 1 if anything collides
 
 An overlap is the volume two solids share (mm3). Parts that are meant to touch share none.
-What is NOT modelled: the metal disc on the encoder shaft (never measured), the armband itself,
-the cable, printing error. The disc decides how far the arm stands off the front plate, so every
+What this does and does not show. It shows that the swinging parts fit each other in every
+layout the print guide allows (arm pieces, block, phone, pins) and that the block and phone
+clear the release pin. It shows little about the swing itself: everything that swings is in
+front of the bracket's plate and everything that stands still is behind it, so those pairs can
+only meet through something that is NOT modelled here: the metal disc and its screw heads
+(never measured), the armband strap where it passes behind the arm, joint bolts if they are
+used instead of glue, the cable, printing error. Also not checked: the rigid cradle and its
+jaw, the wedge and spacers, and gaps (a pin that is loose reads the same as one that fits). The disc decides how far the arm stands off the front plate, so every
 check runs at both ends of what the shaft allows (ARM_Y_RANGE).
 """
 import itertools
@@ -75,10 +81,8 @@ def swing(parts, deg):
 
 
 def overlap(a, b):
-    try:
-        return a.intersect(b).val().Volume()
-    except Exception:
-        return 0.0
+    # A boolean that fails must never read as "no overlap": let it stop the run.
+    return a.intersect(b).val().Volume()
 
 
 def lengths():
@@ -114,7 +118,7 @@ def main():
                         problems.append((tag, na, nb, v))
                 # against what stands still: resting on each release pin, and free through the swing
                 poses = [(peg, -P.PEG_ANGLES[peg]) for peg in range(len(P.PEG_ANGLES))]
-                poses += [(None, deg) for deg in (-90, -60, -30, 0, 30, 60, 90)]
+                poses += [(None, deg) for deg in range(-90, 91, 15)]
                 for peg, deg in poses:
                     mv = swing(mv0, deg)
                     for (na, a), (nb, b) in itertools.product(mv.items(), static(peg).items()):
@@ -128,6 +132,9 @@ def main():
         if v > TOL:
             problems.append(("standing parts", na, nb, v))
     print(f"{layouts} layouts, {rows} part pairs checked")
+    if layouts == 0:
+        print("no layout was generated: nothing was checked")
+        return 1
     for tag, na, nb, v in problems:
         print(f"OVERLAP {v:9.1f} mm3  {na:14s} x {nb:14s}  [{tag}]")
     print("no overlaps" if not problems else f"{len(problems)} overlaps")

@@ -58,11 +58,12 @@ ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(7))      # 50 .. 200 mm
 EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the upper one
 EXT_HOLES = tuple(25.0 + HOLE_PITCH * k for k in range(9))        # 25 .. 225 mm from its top end
 # The two pieces overlap and are joined by two or three M4 bolts through matching holes.
-# Sliding the lower piece one hole changes the arm length by 25 mm: tip at 275 to 375 mm.
+# Sliding the lower piece one hole changes the arm length by 25 mm: tip at 275 to 400 mm.
 # The cradle bolts to either piece through any two holes 50 mm apart.
 
 # ── phone cradle ──
 PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
+PHONE_T = (7.5, 12.0)      # thickness of those two
 JAW_H, JAW_LEAN_DEG = 16.0, 20.0
 PLATE_T, PLATE_LEN = 6.5, 110.0
 M4, M4_HEAD, M4_NUT_AF = 4.5, 8.5, 7.2
@@ -74,13 +75,15 @@ BAND_PIN_SINK = 3.2               # pin heads sunk this far into the phone face
 BLOCK_TOP_MIN_R = 50.0            # the block's top edge stays this far below the shaft centre, clear of the release pin
 
 # ── release pegs ──
-PEG_R, PEG_D = 40.0, 4.5   # printed pins as pegs (same pin as the arm joint); inside the mount's innermost position
+PEG_R, PEG_D = 40.0, 4.5   # holes for release_pin(); inside the mount's innermost position
 PEG_ANGLES = (20.0, 40.0, 60.0)
 
 
 def peg_positions():
     out = []
-    off = ARM_W / 2 + PEG_D / 2                   # the arm's edge rests on the pin
+    # The pin is a STOP on the upper side of the arm: lift the arm until its edge touches the
+    # pin, hold it there, let go. Gravity takes the arm away from the pin, so it never rests on it.
+    off = ARM_W / 2 + PEG_D / 2
     for a in PEG_ANGLES:
         t = math.radians(a)
         out.append((PEG_R * math.sin(t) + off * math.cos(t), -PEG_R * math.cos(t) + off * math.sin(t)))
@@ -213,11 +216,15 @@ def _jaw_profile(width, inner_at_left):
 
 
 FIXED_FACE_X = -37.0       # inner face of the fixed jaw; the arm centre line is x = 0
-JAW_W = 34.0
+JAW_W = 37.0
 JAW_SLOT_END = 6.0         # slot centre line stops this far from the jaw's edges
+# Both jaws lean in over the phone, so the gap that matters is the one at the height of the
+# phone's top edge, not at the plate. At the plate the jaws must stand this far apart:
+_LEAN = math.tan(math.radians(JAW_LEAN_DEG))
+JAW_GAP = (PHONE_W[0] + 2 * PHONE_T[0] * _LEAN, PHONE_W[1] + 2 * PHONE_T[1] * _LEAN)   # about 69.5 to 93.7
 # The screw sits where the jaw, pushed fully in, closes on the narrowest phone; the slot's travel
-# then opens it to the widest. (It was 46: the jaw opened 55 to 77 mm, not PHONE_W's 64 to 85.)
-JAW_SCREW_X = FIXED_FACE_X + PHONE_W[0] + (JAW_W - JAW_SLOT_END)
+# then opens it to the widest.
+JAW_SCREW_X = FIXED_FACE_X + JAW_GAP[0] + (JAW_W - JAW_SLOT_END)
 
 
 def cradle():
@@ -244,7 +251,7 @@ def moving_jaw():
     j = (cq.Workplane("XZ").polyline(_jaw_profile(JAW_W, True)).close().extrude(PLATE_LEN - 8)
          .translate((0, (PLATE_LEN - 8) / 2, 0)))
     travel = JAW_W - 2 * JAW_SLOT_END                # how far the screw can move along the slot
-    assert travel >= PHONE_W[1] - PHONE_W[0], "the jaw's slot is shorter than the phone range"
+    assert travel >= JAW_GAP[1] - JAW_GAP[0], "the jaw's slot is shorter than the phone range"
     for y in (-30.0, 30.0):
         j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4, M4).extrude(JAW_H))
         j = j.cut(cq.Workplane("XY").center(JAW_W / 2, y).slot2D(travel + M4_HEAD, M4_HEAD).extrude(6.0)
@@ -261,7 +268,7 @@ def armband_plate():
     """A block the owner's running armband wraps around (owner, 2026-12-06), thick enough for
     the band to pull snug, with a lip along the bottom edge that the phone rests on (owner,
     2026-12-07). The arm lies in a channel in the back, so the strap wraps one clean block.
-    Prints back-down, lip up, no supports (the channel roof is a 24 mm bridge). Two ordinary
+    Prints back-down, lip up, no supports (the channel roof is a 24 mm bridge). Two block
     pins go through the block into two arm holes, heads sunk under the phone.
     The band, not the block, holds the phone, so the phone can shift a little against the arm:
     record which mount was used for every swing."""
