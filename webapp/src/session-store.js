@@ -198,6 +198,11 @@ export function makeTrialRecord({
     // reader never sees undefined on a record that predates the field.
     research: Boolean(research),
     params: kept,
+    // The seven parameters of the published score (mobile-imu-core's
+    // PublishedParams), kept beside `params` because the leg's score is the
+    // mean of these over the session's trials. Absent on a wasm that predates
+    // them, never stored as zeros.
+    ...(params && params.published ? { published: { ...params.published } } : {}),
     // Plain object `{t, angle_deg, release_idx, peak_idx, trough_idx,
     // neutral_deg}` from worker.js's `result` message -- not an ArrayBuffer
     // (a prior version of this comment said otherwise; the shape below was

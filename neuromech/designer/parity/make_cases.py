@@ -213,6 +213,13 @@ def edge_cases(idx_rows, seed):
     from scipy.interpolate import PchipInterpolator
     lone = 100.0 + PchipInterpolator([0, 2.0, 2.5, 2.9, 3.4, 12.0], [60, 60, 0, 8, 0, 0])(t)
     E.append(("lone-early-peak", t, lone, 2.0))
+    # restrained leg: the first minimum stops ABOVE where the leg finally rests, so the published
+    # (signed) A1 is below A0 and the published R2n below 0.625 (tests/test_popovic_pt_score.py)
+    t16 = np.arange(0.0, 16.0, 0.01)
+    ts = np.clip(t16 - 1.0, 0.0, None)
+    above = (90.0 + 25 + 25 * np.exp(-ts / 1.5) * np.cos(2 * np.pi * 1.0 * ts)
+             - 25 * (1 - np.exp(-np.clip(ts - 6.0, 0, None) / 1.5)))
+    E.append(("first-min-above-neutral", t16, above, 1.0))
     for name, tt, aa, rel in E:
         _write_case(idx_rows, f"edge/{name}", "edge", tt, aa, rel)
 

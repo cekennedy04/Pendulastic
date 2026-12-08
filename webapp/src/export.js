@@ -73,7 +73,12 @@ export function buildExportFiles({ session, patient, trials, masRecords = [] }) 
     // fit ended, with its flag codes. null = not reported (an older record or
     // wasm, or a fit that took no sample); the export does not tell those
     // apart, the stored record does (the key is absent for an older wasm).
-    schema: 'pendulastic/session-export/v8',
+    // v9 adds `published` to each trial: the seven parameters of the published
+    // PT score (Popovic-Maneski 2018, eq. 1) plus N_no_window. null = not
+    // recorded (an older record or wasm). The score itself is not exported:
+    // it belongs to a leg (the mean of its trials) and to a reference that
+    // can move.
+    schema: 'pendulastic/session-export/v9',
     exported_at: new Date().toISOString(),
     // A session-level default; the trial-level value below is the one that
     // is actually true if the app updated mid-session.
@@ -133,6 +138,7 @@ export function buildExportFiles({ session, patient, trials, masRecords = [] }) 
       // for an unscored recording: a reader must not coerce it to zeros, which
       // would read as "measured, and healthy".
       params: t.params == null ? null : Object.fromEntries(PARAM_FIELDS.map((k) => [k, t.params[k]])),
+      published: t.published ?? null,
     })),
     // The same rows as the CSV, projected through MAS_FIELDS so the two are
     // generated from one source in one pass and cannot disagree.

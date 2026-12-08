@@ -345,6 +345,17 @@ Older, still open:
 
 ## 4. Open PRs and branches
 
+- **`feat/popovic-exact-pt-score` (local, not pushed, 2026-12-08): the PT score as published.**
+  Owner asked for the app's score computed exactly as Popović-Maneski 2018, equation 1
+  (<https://doi.org/10.1109/TNSRE.2017.2771466>), healthy values from our controls, signal
+  handling untouched, gate kept. Python module `popovic_pt_score.py`, Rust
+  `published_score.rs`, C# `PopovicScore`, all parity-checked; the web app shows it per leg from
+  the mean of the session's trials (provisional under three, one control-range line at 0.25),
+  with the five-term score kept beside it. Corpus results and the reviewer's objections:
+  `docs/reports/2026-12-08-published-pt-score-on-corpus.md`. Not deployed; redeploy needs a
+  separate yes. Open: remove or keep the five-term score; phone control recordings are needed
+  before the 0.25 line means much; the shipped scorer's R2n cannot go below 0.625 (unchanged).
+
 - **#128** `fix/scorer-period-fallback`: on hold, conflicting with `main`. The defect is
   real: the app reads PT7 1.23 for 0.39 on `A-P1p`, `B-mixed` and `M-tone_L4`, because a
   25 cm lever arm moves the settled angle 0.4 degrees and the first peak pass then finds

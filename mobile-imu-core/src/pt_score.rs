@@ -775,6 +775,8 @@ fn params_from_scalars(
         drift_slope_deg_s: 0.0,
         drift_correction_rejected: None,
         quality_flags: Vec::new(),
+        // No curve to measure them on.
+        published: crate::scoring::PublishedParams::NOT_COMPUTED,
     }
 }
 
@@ -916,6 +918,7 @@ mod tests {
             drift_slope_deg_s: 0.0,
             drift_correction_rejected: None,
             quality_flags: Vec::new(),
+            published: crate::scoring::PublishedParams::NOT_COMPUTED,
         };
         overrides(&mut p);
         p

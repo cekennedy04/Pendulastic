@@ -10,6 +10,13 @@
 //! classification. The `phi`/`ang_r`/`t_r`/`omega_s`/peak-index series are
 //! deliberately excluded: they're for plotting/downstream checks, not the
 //! summary payload this call returns.
+//!
+//! After those 20 comes one nested object, `"published"`: the seven
+//! parameters of the published equation plus `N_no_window`
+//! (`published_score::published_to_json`). They ride with the trial so a
+//! stored record can be averaged and scored later
+//! (`published_score::published_score_from_trials_json`); the published
+//! SCORE is a mean over trials and is never part of one trial's payload.
 
 use crate::flex_axis::{AxisFitReport, LateralMotion};
 use crate::scoring::{PtParams, SpasticityType};
@@ -49,7 +56,7 @@ pub fn params_to_json(p: &PtParams) -> String {
             "\"a0_deg\":{},\"a1_deg\":{},\"first_trough_depth\":{},\"neutral_deg\":{},",
             "\"neutral_deg_raw\":{},\"pre_release_deg\":{},\"quality_warn\":{},",
             "\"phi_negated\":{},\"spasticity_type\":\"{}\",\"p_plus\":{},",
-            "\"p_minus\":{},\"p_total\":{}}}"
+            "\"p_minus\":{},\"p_total\":{},\"published\":{}}}"
         ),
         fmt_f64(p.r2n),
         fmt_f64(p.n),
@@ -71,6 +78,7 @@ pub fn params_to_json(p: &PtParams) -> String {
         fmt_f64(p.p_plus),
         fmt_f64(p.p_minus),
         fmt_f64(p.p_total),
+        crate::published_score::published_to_json(&p.published),
     )
 }
 

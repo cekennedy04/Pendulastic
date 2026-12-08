@@ -3630,6 +3630,11 @@ def compute_pt_params(t: np.ndarray, angle_raw: np.ndarray,
         t_r=t_r, omega_s=omega_s,
         P_plus=P_plus, P_minus=P_minus, P_total=P_total,
         pk_i=pk_i2, tr_i=tr_i2,
+        # Read-only extras for popovic_pt_score.popovic_params: the smoothed
+        # curve, the window bound and the peak spacing already used above,
+        # so the published score is computed on the same signal handling.
+        phi_s=phi_s, window_end_t=float(window_end_t), min_dist=int(min_dist),
+        first_trough_i=(int(neg_tr[0][0]) if neg_tr else None),
         spasticity_type=spasticity_type,
         # How the curve was corrected, and anything a reader should weigh.
         # "tail", "baseline" or "none"; the slope is 0.0 when none was applied.

@@ -233,6 +233,33 @@ def main():
         compute_pt_score_breakdown,
         _PARAM_KEYS,
     )
+    from popovic_pt_score import (
+        KEYS as POPOVIC_KEYS,
+        popovic_params,
+        popovic_score,
+        popovic_terms,
+    )
+
+    # Must equal mobile-imu-core/src/published_score.rs::PUBLISHED_HEALTHY_REF
+    # (tests/published_score_test.rs asserts the two agree): mean over 15
+    # control legs, derived 2026-12-08 by popovic_exact_report.py.
+    PUBLISHED_HEALTHY_REF = {
+        "R2n": 0.9285,
+        "N": 5.0333,
+        "phi_max_rad": 0.6486,
+        "omega_max_rad_s": 5.2490,
+        "omega_min_rad_s": -4.0946,
+        "f": 0.9072,
+        "area_pct": 22.8475,
+    }
+    for k in POPOVIC_KEYS:
+        parts.append(
+            f64_const(
+                f"PUBLISHED_HEALTHY_REF_{k.upper()}",
+                PUBLISHED_HEALTHY_REF[k],
+                f"The reference the *_PUBLISHED_TERM_* / *_PUBLISHED_SCORE goldens were scored against: '{k}'",
+            )
+        )
 
     def emit_trial(tag, t_sig, ang_sig, doc):
         parts.append(f64_slice(f"{tag}_T", t_sig, f"{doc} - time base."))
@@ -273,6 +300,32 @@ def main():
             )
         parts.append(
             f64_const(f"{tag}_PT_SCORE_TOTAL", compute_pt_score(p), f"compute_pt_score({tag})")
+        )
+
+        # ---- The published score (popovic_pt_score) ------------------------
+        # The seven published parameters and N_no_window on this curve, and
+        # this ONE trial scored against the reference pinned in
+        # mobile-imu-core/src/published_score.rs (PUBLISHED_HEALTHY_REF).
+        pub = popovic_params(p)
+        for k in POPOVIC_KEYS + ("N_no_window",):
+            parts.append(
+                f64_const(f"{tag}_PUBLISHED_{k.upper()}", pub[k], f"popovic_params({tag})['{k}']")
+            )
+        terms = popovic_terms(pub, PUBLISHED_HEALTHY_REF)
+        for k in POPOVIC_KEYS:
+            parts.append(
+                f64_const(
+                    f"{tag}_PUBLISHED_TERM_{k.upper()}",
+                    terms[k],
+                    f"popovic_terms({tag}, PUBLISHED_HEALTHY_REF)['{k}']",
+                )
+            )
+        parts.append(
+            f64_const(
+                f"{tag}_PUBLISHED_SCORE",
+                popovic_score(pub, PUBLISHED_HEALTHY_REF),
+                f"popovic_score({tag}, PUBLISHED_HEALTHY_REF)",
+            )
         )
 
     emit_trial("TRIAL_SWING", t, ang, "Decaying-oscillation trial (the nominal case)")

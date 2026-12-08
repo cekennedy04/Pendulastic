@@ -24,6 +24,7 @@ pub mod flex_axis;
 pub mod goniometry;
 pub mod params_json;
 pub mod pt_score;
+pub mod published_score;
 pub mod replay;
 pub mod resample;
 pub mod scoring;

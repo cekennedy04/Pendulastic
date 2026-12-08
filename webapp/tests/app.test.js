@@ -515,7 +515,23 @@ test('a collapsed swing is refused and says so in measurement terms', () => {
   const n = excursionNotice('Insufficient excursion: the leg moved 9.0 deg, below the 25 deg floor.');
   assert.ok(n);
   assert.equal(n.impossible, false);
-  assert.ok(/9\.0 deg/.test(n.text));
+  assert.ok(/9\.0°/.test(n.text));
+});
+
+test('no refusal on screen uses grading language or names the five-term score', () => {
+  const core = [
+    'Insufficient excursion: the leg moved 9.0 deg, below the 30 deg floor for interpreting PT7 (control mean 46.6). a stiff, high-tone leg and a poorly positioned trial both swing too little to grade. assess tone clinically.',
+    'Impossible excursion: the leg moved 418.1 deg, above the 120 deg ceiling. A0 is the initial extension.',
+    'No measurable oscillation: the leg moved 41.0 deg and then stopped, look maximally spastic, not a finding PT7 can grade.',
+    'Something new the core says about PT7 and spastic grades.',
+  ];
+  for (const r of core) {
+    const { text } = excursionNotice(r);
+    assert.ok(!/PT7|spastic|grade|tone|MAS|worse|severity/i.test(text), text);
+    assert.ok(/^Left out of this leg's score/.test(text), text);
+  }
+  assert.ok(/418\.1°, above the 120° limit/.test(excursionNotice(core[1]).text));
+  assert.ok(/41\.0° and stopped/.test(excursionNotice(core[2]).text));
 });
 
 test('an impossible swing is marked distinctly from a collapsed one', () => {

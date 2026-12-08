@@ -61,6 +61,15 @@ namespace Pendulastic
         public int[] PeakIdx = new int[0];     // pk_i, indices into the post-release arrays
         public int[] TroughIdx = new int[0];   // tr_i
 
+        // ---- popovic_pt_score (the score as published; beside the app score, replaces nothing) ----
+        /// <summary>popovic_params: the seven published parameters of this trial (+ N_no_window). Null when there are no params.</summary>
+        public PublishedParams Published;
+        /// <summary>popovic_terms of this ONE trial against PopovicScore.HealthyRef, ordered as PopovicScore.Keys. Null when there are no params.</summary>
+        public double[] PublishedTerms;
+        /// <summary>popovic_score of this ONE trial against PopovicScore.HealthyRef; null when there are no params.
+        /// The paper scores the mean of three trials: see PopovicScore.MeanParams / Score / State.</summary>
+        public double? PublishedScore;
+
         // ---- compute_pt_score_breakdown / compute_pt_score ----
         /// <summary>Per-term deviation, ordered as PtScore.ScoredKeys. Null when there are no params.</summary>
         public double[] Breakdown;
@@ -90,6 +99,162 @@ namespace Pendulastic
             for (int i = 0; i < PtScore.ScoredKeys.Length; i++)
                 if (PtScore.ScoredKeys[i] == key) return Breakdown[i];
             throw new ArgumentException("not a scored key: " + key);
+        }
+    }
+
+    /// <summary>The seven parameters of Popovic-Maneski et al. 2018 eq. (1) (popovic_pt_score.popovic_params),
+    /// for one trial or as a mean over trials. Angles in rad, velocities in rad/s, area in percent.</summary>
+    public sealed class PublishedParams
+    {
+        /// <summary>A1 / (1.6 A0), A1 signed: start angle minus the first minimum.</summary>
+        public double R2n = double.NaN;
+        /// <summary>Maxima of the smoothed curve more than 1 deg above neutral, after the first minimum, inside the active window.</summary>
+        public double N = double.NaN;
+        /// <summary>First such maximum [rad]; 0 when none.</summary>
+        public double phi_max_rad = double.NaN;
+        /// <summary>Peak velocity of the fall (flexion, positive) [rad/s].</summary>
+        public double omega_max_rad_s = double.NaN;
+        /// <summary>Peak velocity of the return (extension, negative) [rad/s].</summary>
+        public double omega_min_rad_s = double.NaN;
+        /// <summary>Oscillation frequency [Hz], the scorer's own.</summary>
+        public double f = double.NaN;
+        /// <summary>100 |P+ - P-| / (P+ + P-) from the first minimum to the end of the record.</summary>
+        public double area_pct = double.NaN;
+        /// <summary>NOT scored: the count N without the window bound. NaN on a mean (as mean_params, which omits it).</summary>
+        public double N_no_window = double.NaN;
+
+        /// <summary>The scored value for one of PopovicScore.Keys.</summary>
+        public double Get(string key)
+        {
+            switch (key)
+            {
+                case "R2n": return R2n;
+                case "N": return N;
+                case "phi_max_rad": return phi_max_rad;
+                case "omega_max_rad_s": return omega_max_rad_s;
+                case "omega_min_rad_s": return omega_min_rad_s;
+                case "f": return f;
+                case "area_pct": return area_pct;
+            }
+            throw new ArgumentException("not a published key: " + key);
+        }
+
+        public void Set(string key, double v)
+        {
+            switch (key)
+            {
+                case "R2n": R2n = v; return;
+                case "N": N = v; return;
+                case "phi_max_rad": phi_max_rad = v; return;
+                case "omega_max_rad_s": omega_max_rad_s = v; return;
+                case "omega_min_rad_s": omega_min_rad_s = v; return;
+                case "f": f = v; return;
+                case "area_pct": area_pct = v; return;
+            }
+            throw new ArgumentException("not a published key: " + key);
+        }
+    }
+
+    /// <summary>The PT score exactly as published: equation (1) of Popovic-Maneski et al., IEEE TNSRE 2018;26(1):181-187,
+    /// https://doi.org/10.1109/TNSRE.2017.2771466. Port of popovic_pt_score.py (popovic_terms, popovic_score,
+    /// mean_params). Every term is two-sided; six are relative to the healthy value, the area term is a difference
+    /// of percentages over 7 * 100. Nothing is refused.</summary>
+    public static class PopovicScore
+    {
+        public const string FormulaId = "popovic2018-eq1";
+        public const string CitationDoi = "https://doi.org/10.1109/TNSRE.2017.2771466";
+        public const int N_TERMS = 7;
+        /// <summary>"N was obtained by counting the maxima of the knee joint angle larger than 1 deg".</summary>
+        public const double N_MIN_PEAK_DEG = 1.0;
+        /// <summary>Fewer trials than this and the score is "provisional" (the paper scores the mean of three).</summary>
+        public const int MinTrialsForBand = 3;
+        /// <summary>Scores up to and including this are "within_control_range".</summary>
+        public const double ControlRangeMax = 0.25;
+
+        public const string StateProvisional = "provisional";
+        public const string StateWithinControlRange = "within_control_range";
+        public const string StateOutsideControlRange = "outside_control_range";
+
+        /// <summary>The seven parameters of equation (1), in the paper's order. The last is the area term.</summary>
+        public static readonly string[] Keys = new string[] { "R2n", "N", "phi_max_rad", "omega_max_rad_s", "omega_min_rad_s", "f", "area_pct" };
+
+        /// <summary>Healthy reference: mean over 15 control legs (8 people, 54 gated trials), OptiTrack shank curve,
+        /// derived 2026-12-08 by popovic_exact_report.py; controls unexamined.</summary>
+        public static readonly PublishedParams HealthyRef = MakeHealthy();
+
+        static PublishedParams MakeHealthy()
+        {
+            // mean over 15 control legs (8 people, 54 gated trials), OptiTrack shank curve, derived 2026-12-08 by popovic_exact_report.py; controls unexamined
+            PublishedParams h = new PublishedParams();
+            h.R2n = 0.9285;
+            h.N = 5.0333;
+            h.phi_max_rad = 0.6486;
+            h.omega_max_rad_s = 5.2490;
+            h.omega_min_rad_s = -4.0946;
+            h.f = 0.9072;
+            h.area_pct = 22.8475;
+            return h;
+        }
+
+        /// <summary>popovic_terms: the seven terms of equation (1), ordered as Keys. Throws when a healthy value
+        /// a term divides by is zero (Python: ValueError).</summary>
+        public static double[] Terms(PublishedParams subject, PublishedParams healthy)
+        {
+            if (subject == null) throw new ArgumentNullException("subject");
+            if (healthy == null) throw new ArgumentNullException("healthy");
+            double[] o = new double[Keys.Length];
+            for (int j = 0; j < Keys.Length - 1; j++)
+            {
+                double h = healthy.Get(Keys[j]);
+                if (Math.Abs(h) < 1e-12) throw new ArgumentException("healthy value of " + Keys[j] + " is zero; the term is undefined");
+                o[j] = Math.Abs(subject.Get(Keys[j]) - h) / (N_TERMS * Math.Abs(h));
+            }
+            o[Keys.Length - 1] = Math.Abs(subject.area_pct - healthy.area_pct) / (N_TERMS * 100.0);
+            return o;
+        }
+
+        /// <summary>Terms against HealthyRef.</summary>
+        public static double[] Terms(PublishedParams subject) { return Terms(subject, HealthyRef); }
+
+        /// <summary>Python sum() over the terms, in order.</summary>
+        public static double Sum(double[] terms)
+        {
+            double s = 0.0;
+            for (int i = 0; i < terms.Length; i++) s += terms[i];
+            return s;
+        }
+
+        /// <summary>popovic_score: equation (1). subject is a mean over trials (or one trial's parameters).</summary>
+        public static double Score(PublishedParams subject, PublishedParams healthy) { return Sum(Terms(subject, healthy)); }
+
+        /// <summary>Score against HealthyRef.</summary>
+        public static double Score(PublishedParams subject) { return Score(subject, HealthyRef); }
+
+        /// <summary>mean_params: the mean of each scored parameter over one subject's trials (null entries skipped).
+        /// Null when there is no trial. N_no_window is not averaged (NaN).</summary>
+        public static PublishedParams MeanParams(IEnumerable<PublishedParams> trials)
+        {
+            List<PublishedParams> l = new List<PublishedParams>();
+            if (trials != null) foreach (PublishedParams p in trials) if (p != null) l.Add(p);
+            if (l.Count == 0) return null;
+            PublishedParams m = new PublishedParams();
+            double[] v = new double[l.Count];
+            for (int j = 0; j < Keys.Length; j++)
+            {
+                for (int i = 0; i < l.Count; i++) v[i] = l[i].Get(Keys[j]);
+                m.Set(Keys[j], PtScore.PairwiseSum(v) / l.Count);   // np.mean
+            }
+            return m;
+        }
+
+        /// <summary>"provisional" with fewer than MinTrialsForBand trials; otherwise "within_control_range" when
+        /// score &lt;= ControlRangeMax, else "outside_control_range". A score that is not a finite number is
+        /// "unknown" whatever the trial count, as in mobile-imu-core's control_range_state.</summary>
+        public static string State(double score, int nTrials)
+        {
+            if (double.IsNaN(score) || double.IsInfinity(score)) return "unknown";
+            if (nTrials < MinTrialsForBand) return StateProvisional;
+            return score <= ControlRangeMax ? StateWithinControlRange : StateOutsideControlRange;
         }
     }
 
@@ -161,6 +326,11 @@ namespace Pendulastic
             r.GridLength = tg.Length;
             r.ReleaseIndex = ridx;
             ComputePtParams(t0, ang, ridx, r);
+            if (r.Published != null)
+            {
+                r.PublishedTerms = PopovicScore.Terms(r.Published, PopovicScore.HealthyRef);
+                r.PublishedScore = PopovicScore.Sum(r.PublishedTerms);
+            }
             MasEstimate(r);
             return r;
         }
@@ -376,7 +546,54 @@ namespace Pendulastic
             r.P_plus = P_plus; r.P_minus = P_minus; r.P_total = P_total;
             r.PeakIdx = pk; r.TroughIdx = tr;
             r.spasticity_type = stype;
+
+            // ── the published parameters (popovic_pt_score.popovic_params) ──
+            // Measured on the curve prepared above (phi, phi_s, omega_s, window_end_t, min_dist, the first
+            // counted trough); nothing above reads anything from here.
+            int pStart = firstNegTr >= 0 ? firstNegTr : 0;
+            int[] pPk = FindPeaks(phi_s, PopovicScore.N_MIN_PEAK_DEG, Math.Max(1, min_dist), PopovicScore.N_MIN_PEAK_DEG);
+            List<int> afterFirst = new List<int>();
+            for (int k = 0; k < pPk.Length; k++) if (pPk[k] > pStart) afterFirst.Add(pPk[k]);
+            int[] pKept = FilterByTime(afterFirst.ToArray(), t_r, window_end_t);
+
+            double pp = 0.0, pm = 0.0;
+            int segN = L - pStart;
+            if (segN > 1)
+            {
+                double[] sp = new double[segN - 1];
+                double[] sm = new double[segN - 1];
+                for (int i = 0; i < segN - 1; i++)
+                {
+                    double d = t_r[pStart + i + 1] - t_r[pStart + i];
+                    double mid = (phi[pStart + i] + phi[pStart + i + 1]) / 2.0;
+                    double a = d * NpMaximum(mid, 0.0);
+                    double b = d * NpMaximum(-mid, 0.0);
+                    sp[i] = double.IsNaN(a) ? 0.0 : a;    // np.nansum
+                    sm[i] = double.IsNaN(b) ? 0.0 : b;
+                }
+                pp = PairwiseSum(sp);
+                pm = PairwiseSum(sm);
+            }
+            double pTotal = pp + pm;
+
+            // A1 signed: start minus the first minimum (so a first minimum ABOVE neutral gives A1 < A0);
+            // with no first minimum, to the lowest point the smoothed curve reaches.
+            double low = firstNegTr >= 0 ? phi[pStart] : NanMin(phi_s);
+
+            PublishedParams q = new PublishedParams();
+            q.R2n = A0 > 1e-3 ? (A0 - low) / (1.6 * A0) : 0.0;
+            q.N = pKept.Length;
+            q.phi_max_rad = pKept.Length > 0 ? Deg2Rad(phi[pKept[0]]) : 0.0;
+            q.omega_max_rad_s = Deg2Rad(-NanMin(omega_s));
+            q.omega_min_rad_s = Deg2Rad(-NanMax(omega_s));
+            q.f = f;
+            q.area_pct = pTotal > 1e-9 ? 100.0 * Math.Abs(pp - pm) / pTotal : 100.0;
+            q.N_no_window = afterFirst.Count;
+            r.Published = q;
         }
+
+        /// <summary>np.deg2rad: x * (pi / 180).</summary>
+        static double Deg2Rad(double x) { return x * (Math.PI / 180.0); }
 
         static int[] FilterByTime(int[] idx, double[] t, double tEnd)
         {
