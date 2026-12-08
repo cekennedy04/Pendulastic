@@ -1208,7 +1208,7 @@ class WorkbenchView(tk.Frame):
             return
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         img = Image.fromarray(rgb)
-        self._photo = ImageTk.PhotoImage(img)
+        self._photo = ImageTk.PhotoImage(img, master=self._video_label)
         self._video_label.configure(image=self._photo)
 
     def _on_scrub(self, value_str: str) -> None:

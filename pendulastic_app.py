@@ -466,7 +466,7 @@ class WebcamViewerWindow(tk.Toplevel):
         ok, buf = _cv2.imencode(".png", small)
         if ok:
             b64 = base64.b64encode(buf).decode("utf-8")
-            photo = tk.PhotoImage(data=b64)
+            photo = tk.PhotoImage(master=self.lbl_video, data=b64)
             self.lbl_video.config(image=photo)
             self.lbl_video._photo = photo   # prevent GC
 
@@ -1146,7 +1146,7 @@ class AcquisitionPanel(tk.Frame):
             qr.make(fit=True)
             raw = qr.make_image(fill_color="black", back_color="white")
             pil_img = raw.get_image() if hasattr(raw, "get_image") else raw
-            photo = ImageTk.PhotoImage(pil_img.convert("RGB"))
+            photo = ImageTk.PhotoImage(pil_img.convert("RGB"), master=self._phone_qr_label)
             self._phone_qr_label.config(image=photo, text="")
             self._phone_qr_label._photo = photo   # prevent GC
         except Exception as exc:
@@ -1544,7 +1544,7 @@ class PersonPickerDialog(tk.Toplevel):
             disp = overlay
         rgb = _cv2.cvtColor(disp, _cv2.COLOR_BGR2RGB)
         img = Image.fromarray(rgb)
-        self._photo = ImageTk.PhotoImage(img)
+        self._photo = ImageTk.PhotoImage(img, master=self._image_label)
         self._image_label.configure(image=self._photo)
 
     def _on_click(self, event) -> None:
