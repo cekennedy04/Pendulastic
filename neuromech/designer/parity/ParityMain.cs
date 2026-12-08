@@ -169,6 +169,12 @@ namespace Pendulastic.Parity
                 S(sb, "spasticity_type", r.spasticity_type);
                 IA(sb, "pk_i", r.PeakIdx); IA(sb, "tr_i", r.TroughIdx);
                 for (int i = 0; i < PtScore.ScoredKeys.Length; i++) F(sb, "term_" + PtScore.ScoredKeys[i], r.Breakdown[i]);
+                // the published score (popovic_pt_score): seven parameters + N_no_window, seven terms, one-trial score
+                for (int i = 0; i < PopovicScore.Keys.Length; i++) F(sb, "pub_" + PopovicScore.Keys[i], r.Published.Get(PopovicScore.Keys[i]));
+                F(sb, "pub_N_no_window", r.Published.N_no_window);
+                for (int i = 0; i < PopovicScore.Keys.Length; i++) F(sb, "pubterm_" + PopovicScore.Keys[i], r.PublishedTerms[i]);
+                F(sb, "pub_score", r.PublishedScore.Value);
+                S(sb, "pub_formula", PopovicScore.FormulaId);
             }
             if (r.Pt7.HasValue) F(sb, "pt7", r.Pt7.Value); else sb.Append(",\"pt7\":null");
             S(sb, "mas", r.Mas); S(sb, "zone", r.Zone);

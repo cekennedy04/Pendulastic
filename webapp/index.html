@@ -238,15 +238,31 @@
            shows the live one and the stored record holds the analysis one, so
            this line is set on every result and every reopened trial. -->
       <p id="convention-note" class="field-status" hidden></p>
+      <!-- The PT score as published (Popovic-Maneski 2018, eq. 1): one number
+           for this leg in this session, from the mean of its trials. -->
+      <div id="published-score" hidden>
+        <p id="published-score-title"><strong>PT score, as published</strong> &middot; <span id="published-score-leg"></span></p>
+        <div id="published-score-summary">
+          <span id="published-score-value">&mdash;</span>
+          <span id="published-score-trials"></span>
+          <span id="published-score-state"></span>
+        </div>
+        <table id="published-score-terms"></table>
+        <p id="published-score-note" class="field-status"></p>
+      </div>
       <div id="pt-score" hidden>
-        <p id="pt-score-disclaimer">
+        <!-- The five-term score left the screen on 2026-12-08 (owner decision).
+             Elements marked legacy-score are never displayed (app.css). The
+             gate's refusal note below stays: a refused trial is also left
+             out of the published score. -->
+        <p id="pt-score-disclaimer" class="legacy-score">
           Composite score &mdash; research capture only, see the banner above.
           <strong>Lower is healthier.</strong> Unbounded above &mdash; not a
           0&ndash;1 scale.
         </p>
         <p id="pt-score-excursion" hidden></p>
-        <p id="pt-score-unmeasured" hidden></p>
-        <div id="pt-score-summary">
+        <p id="pt-score-unmeasured" class="legacy-score" hidden></p>
+        <div id="pt-score-summary" class="legacy-score">
           <span id="pt-score-label">Real-time estimate</span>
           <span id="pt-score-value">&mdash;</span>
           <span id="pt-score-zone">&mdash;</span>
@@ -254,10 +270,10 @@
         </div>
       <p id="lateral-note" class="field-status" hidden></p>
       <p id="axis-fit-note" class="field-status" hidden></p>
-      <div id="metric-list" hidden></div>
-        <p id="pt-score-breakdown-label">largest driver first</p>
-        <table id="pt-score-breakdown"></table>
-        <details id="param-select">
+      <div id="metric-list" class="legacy-score" hidden></div>
+        <p id="pt-score-breakdown-label" class="legacy-score">largest driver first</p>
+        <table id="pt-score-breakdown" class="legacy-score"></table>
+        <details id="param-select" class="legacy-score">
           <summary>Which parameters are in this score?</summary>
           <p id="param-select-intro">
             All seven Popovi&cacute; parameters are computed; the five in the
@@ -416,7 +432,7 @@
       </div>
 
       <div class="card">
-        <p class="card-label">PT7 composite</p>
+        <p class="card-label">PT score, as published (leg, per session)</p>
         <canvas id="chart-pt7" class="chart"></canvas>
         <button class="btn btn--secondary chart-export" data-figure="pt7">Export PNG</button>
       </div>

@@ -7,8 +7,10 @@
    stock Windows 7 machine, so the stock compiler is the one that has to accept the code,
 3. runs it over every case,
 4. scores every case with neuromech.build.score_angle (+ mas_estimate, the breakdown, pt_zone,
-   pt_to_mas, the two gates) and compares: floats to REL_TOL relative (ABS_FLOOR absolute near
-   zero), counts / extrema indices / strings / refusals / errors exactly,
+   pt_to_mas, the two gates) and with popovic_pt_score (the seven published parameters,
+   N_no_window, the seven terms and the one-trial score: the pub_* fields) and compares: floats
+   to REL_TOL relative (ABS_FLOOR absolute near zero), counts / extrema indices / strings /
+   refusals / errors exactly,
 5. prints a per-field table and exits 1 on any mismatch.
 """
 from __future__ import annotations
@@ -38,10 +40,22 @@ FLOAT_FIELDS = ["R2n", "N", "phi_max_ratio", "omega_max_n", "omega_min_n", "omeg
                 "A0_deg", "A1_deg", "first_trough_depth", "neutral_deg", "neutral_deg_raw", "pre_release_deg",
                 "P_plus", "P_minus", "P_total",
                 "term_R2n", "term_N", "term_phi_max_ratio", "term_omega_max_n", "term_f", "term_area_ratio", "pt7"]
+# The published score (popovic_pt_score.py, PopovicScore in PtScore.cs): the seven parameters, the
+# seven terms against the healthy reference below, and the one-trial score. The two counts are exact.
+PUB_KEYS = ["R2n", "N", "phi_max_rad", "omega_max_rad_s", "omega_min_rad_s", "f", "area_pct"]
+PUB_COUNTS = ["pub_N", "pub_N_no_window"]
+PUB_FLOAT_FIELDS = ([f"pub_{k}" for k in PUB_KEYS if k != "N"] + [f"pubterm_{k}" for k in PUB_KEYS] + ["pub_score"])
+# Same numbers as PopovicScore.HealthyRef: mean over 15 control legs (8 people, 54 gated trials),
+# OptiTrack shank curve, derived 2026-12-08 by popovic_exact_report.py; controls unexamined.
+# Written out here, not read from the C#, so a typo on either side shows up as a term mismatch.
+PUB_HEALTHY = {"R2n": 0.9285, "N": 5.0333, "phi_max_rad": 0.6486, "omega_max_rad_s": 5.2490,
+               "omega_min_rad_s": -4.0946, "f": 0.9072, "area_pct": 22.8475}
+PARAM_ONLY = set(FLOAT_FIELDS[:-1]) | {"quality_warn", "phi_negated", "spasticity_type", "pk_i", "tr_i"}
+FLOAT_FIELDS = FLOAT_FIELDS + PUB_FLOAT_FIELDS
 EXACT_FIELDS = ["error", "grid_len", "ridx", "has_params", "quality_warn", "phi_negated", "spasticity_type",
                 "pk_i", "tr_i", "mas", "zone", "interpretable", "reason", "pt_zone", "pt_to_mas",
-                "excursion_ok", "oscillation_ok", "refused"]
-PARAM_ONLY = set(FLOAT_FIELDS[:-1]) | {"quality_warn", "phi_negated", "spasticity_type", "pk_i", "tr_i"}
+                "excursion_ok", "oscillation_ok", "refused"] + PUB_COUNTS + ["pub_formula"]
+PARAM_ONLY |= set(PUB_FLOAT_FIELDS) | set(PUB_COUNTS) | {"pub_formula"}
 
 
 def _unhex(h: str) -> float:
@@ -98,6 +112,8 @@ def python_results():
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     from neuromech.build import score_angle, FS_SCORE
     import pendulastic_pt_score as P
+    import popovic_pt_score as POP
+    assert list(POP.KEYS) == PUB_KEYS, "popovic_pt_score.KEYS changed: update PUB_KEYS and PopovicScore.Keys"
     res, rows = {}, list(csv.DictReader(open(os.path.join(CASES, "index.csv"), newline="")))
     t_total = 0.0
     for r in rows:
@@ -121,6 +137,14 @@ def python_results():
                 d["pk_i"] = [int(i) for i in prm["pk_i"]]; d["tr_i"] = [int(i) for i in prm["tr_i"]]
                 for k, v in P.compute_pt_score_breakdown(prm).items():
                     d["term_" + k] = float(v)
+                pub = POP.popovic_params(prm)
+                for k in PUB_KEYS:
+                    d["pub_" + k] = float(pub[k])
+                d["pub_N_no_window"] = float(pub["N_no_window"])
+                for k, v in POP.popovic_terms(pub, PUB_HEALTHY).items():
+                    d["pubterm_" + k] = float(v)
+                d["pub_score"] = float(POP.popovic_score(pub, PUB_HEALTHY))
+                d["pub_formula"] = POP.FORMULA_ID
             d["pt7"] = None if est["pt7"] is None else float(est["pt7"])
             d["mas"] = est["mas"]; d["zone"] = est["zone"]; d["interpretable"] = bool(est["interpretable"])
             d["reason"] = est["reason"]

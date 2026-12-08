@@ -414,13 +414,33 @@ body {
    carries its own disclaimer text rather than relying on the page banner
    alone: an unlabelled unbounded number reads as "lower is worse" by default,
    which is backwards here. */
+/* The five-term score is computed (its gate decides which trials count) but
+   never shown: owner decision 2026-12-08. !important because several of these
+   elements are un-hidden by id rules and by script. */
+.legacy-score { display: none !important; }
+
+#published-score {
+  margin: 8px 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 12px;
+}
+#published-score[hidden] { display: none; }
+#published-score-title { margin: 0 0 6px; }
+#published-score-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+#published-score-value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#published-score-state { font-weight: 600; }
+#published-score-terms { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 0.875rem; }
+#published-score-terms th, #published-score-terms td { padding: 4px 6px; text-align: right; }
+#published-score-terms th:first-child, #published-score-terms td:first-child { text-align: left; }
+#published-score-note { margin: 8px 0 0; }
+
+/* No card of its own since the five-term score left the screen: with only a
+   note or nothing inside, a bordered box would read as an empty result. */
 #pt-score {
   width: calc(100% - 32px);
   margin: 8px 16px 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
 }
 
 #pt-score-disclaimer {
@@ -1002,7 +1022,7 @@ main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   color: var(--fg);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 /* A text-weight action, deliberately not a .btn: excluding sits beside a

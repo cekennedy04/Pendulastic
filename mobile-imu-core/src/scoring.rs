@@ -53,6 +53,57 @@ pub enum SpasticityType {
     Balanced,
 }
 
+/// The seven parameters of Popovic-Maneski 2018 eq. (1), measured on the same
+/// prepared curve as everything else in [`PtParams`]
+/// (`popovic_pt_score.popovic_params` in the reference). Scored by
+/// [`crate::published_score`]; nothing in the app score reads them.
+///
+/// These are NOT the app's parameters under other names: `r2n` is the signed
+/// published definition, `n` counts maxima above 1 degree, and the velocities
+/// are in rad/s with the fall reported positive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PublishedParams {
+    /// A1 / (1.6 * A0) with A1 SIGNED: the starting angle minus the first
+    /// minimum, so a first minimum that stops above neutral gives A1 < A0.
+    /// With no first minimum, A1 runs to the lowest point of the smoothed
+    /// curve.
+    pub r2n: f64,
+    /// Maxima more than 1 degree above neutral and 1 degree prominent, after
+    /// the first minimum and inside the active oscillation window.
+    pub n: f64,
+    /// First such maximum (rad); 0.0 when none qualifies.
+    pub phi_max_rad: f64,
+    /// Peak velocity of the fall (flexion), reported positive (rad/s).
+    pub omega_max_rad_s: f64,
+    /// Peak velocity of the return (extension), negative (rad/s).
+    pub omega_min_rad_s: f64,
+    /// Oscillation frequency (Hz) -- the scorer's own `f`.
+    pub f: f64,
+    /// 100 * |P+ - P-| / P_total about neutral, from the first minimum (or
+    /// the release, with none) to the end of the record. 100 when the total
+    /// is ~0.
+    pub area_pct: f64,
+    /// Not scored: the same count as `n` without the window bound.
+    pub n_no_window: f64,
+}
+
+impl PublishedParams {
+    /// "Not computed": every value NaN, which serialises as JSON `null`. For
+    /// a [`PtParams`] rebuilt from stored scalars, which has no curve to
+    /// measure these on -- zeros would read as a measured, maximally
+    /// abnormal trial.
+    pub const NOT_COMPUTED: PublishedParams = PublishedParams {
+        r2n: f64::NAN,
+        n: f64::NAN,
+        phi_max_rad: f64::NAN,
+        omega_max_rad_s: f64::NAN,
+        omega_min_rad_s: f64::NAN,
+        f: f64::NAN,
+        area_pct: f64::NAN,
+        n_no_window: f64::NAN,
+    };
+}
+
 /// The scored parameters plus the diagnostics the clinical report and the
 /// quality gate read.
 #[derive(Debug, Clone)]
@@ -124,6 +175,10 @@ pub struct PtParams {
     pub drift_correction_rejected: Option<DriftCorrection>,
     /// Quality flags. None of them stops a trial being scored.
     pub quality_flags: Vec<QualityFlag>,
+
+    // ---- the published score's own parameters ----
+    /// The seven parameters of the published equation, on the same curve.
+    pub published: PublishedParams,
 }
 
 /// Which drift correction produced the scored curve
@@ -1269,6 +1324,78 @@ pub fn compute_pt_params_with_limit(
         SpasticityType::Balanced
     };
 
+    // ---- The published parameters (Popovic-Maneski 2018 eq. 1) -------------
+    // `popovic_pt_score.popovic_params`, on the curve prepared above. Reads
+    // only; nothing above or below depends on it.
+    let published = {
+        const N_MIN_PEAK_DEG: f64 = 1.0;
+        let start = first_neg_trough.unwrap_or(0);
+        let mut pub_pk = find_peaks(
+            &phi_s,
+            Some(N_MIN_PEAK_DEG),
+            Some(min_dist.max(1)),
+            Some(N_MIN_PEAK_DEG),
+        );
+        pub_pk.retain(|&i| i > start);
+        let n_no_window = pub_pk.len() as f64;
+        pub_pk.retain(|&i| t_r[i] <= window_end_t);
+
+        // Areas about NEUTRAL (not the swing centre the app's area_ratio
+        // uses), from the first minimum to the end of the record, with no
+        // resting-tail extension. NaN products are skipped, as np.nansum does.
+        let (mut pp, mut pm) = (0.0_f64, 0.0_f64);
+        for i in start..t_r.len().saturating_sub(1) {
+            let dt = t_r[i + 1] - t_r[i];
+            let mid = (phi[i] + phi[i + 1]) / 2.0;
+            let (a, b) = (dt * mid.max(0.0), dt * (-mid).max(0.0));
+            if !a.is_nan() {
+                pp += a;
+            }
+            if !b.is_nan() {
+                pm += b;
+            }
+        }
+        let total = pp + pm;
+
+        // A1 signed: starting angle minus the first minimum. The app's own
+        // R2n above adds the trough's absolute distance from neutral instead,
+        // which cannot go below 0.625 once a trough exists.
+        let low = match first_neg_trough {
+            Some(i) => phi[i],
+            None => phi_s
+                .iter()
+                .copied()
+                .filter(|v| !v.is_nan())
+                .fold(f64::INFINITY, f64::min),
+        };
+        // Fall from extension is flexion and reported positive, so the
+        // published maximum is minus the curve's most negative velocity.
+        let w_lo = omega_s
+            .iter()
+            .copied()
+            .filter(|v| !v.is_nan())
+            .fold(f64::INFINITY, f64::min);
+        let w_hi = omega_s
+            .iter()
+            .copied()
+            .filter(|v| !v.is_nan())
+            .fold(f64::NEG_INFINITY, f64::max);
+        PublishedParams {
+            r2n: if a0 > 1e-3 { (a0 - low) / (1.6 * a0) } else { 0.0 },
+            n: pub_pk.len() as f64,
+            phi_max_rad: pub_pk.first().map_or(0.0, |&i| phi[i].to_radians()),
+            omega_max_rad_s: (-w_lo).to_radians(),
+            omega_min_rad_s: (-w_hi).to_radians(),
+            f,
+            area_pct: if total > 1e-9 {
+                100.0 * (pp - pm).abs() / total
+            } else {
+                100.0
+            },
+            n_no_window,
+        }
+    };
+
     Some(PtParams {
         r2n,
         n,
@@ -1300,6 +1427,7 @@ pub fn compute_pt_params_with_limit(
         drift_slope_deg_s: slope.unwrap_or(0.0),
         drift_correction_rejected: None,
         quality_flags,
+        published,
     })
 }
 
