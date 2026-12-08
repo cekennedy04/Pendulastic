@@ -17,6 +17,7 @@ export const PT7_CAPTIONS = [
   'PT score as published (Popovic-Maneski 2018, eq. 1), from the mean of the trials of each leg in a session.',
   'Two-sided: it rises with any difference from the control average, in either direction.',
   'Recomputed against the current control reference -- a new reference moves this whole curve.',
+  'Sessions recorded before 2026-12-08 did not store the published parameters and are not plotted here.',
 ];
 
 // Maps a value onto a canvas y coordinate. Canvas y grows downward, so the

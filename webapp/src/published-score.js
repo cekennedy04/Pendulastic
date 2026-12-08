@@ -39,7 +39,7 @@ export function hasPublished(trial) {
 /// published parameters, and not refused by the app's gate (`isRefused`).
 export function legPublishedTrials(trials, side, isRefused = () => false) {
   return (trials || [])
-    .filter((t) => t && t.side === side && t.excluded_at == null
+    .filter((t) => t && (t.side ?? null) === (side ?? null) && t.excluded_at == null
       && t.scorable !== false && !t.research && hasPublished(t) && !isRefused(t))
     .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
     .map((t) => t.published);
@@ -54,6 +54,16 @@ export function stateText(state, nTrials) {
     return `provisional: ${nTrials} of ${MIN_TRIALS_FOR_BAND} trials`;
   }
   return 'not available';
+}
+
+export const NO_PUBLISHED_TEXT =
+  'no score yet: no trial of this leg in this session passed the app’s checks';
+
+/// How the panel names the leg it is scoring.
+export function legText(side) {
+  if (side === 'left') return 'left leg';
+  if (side === 'right') return 'right leg';
+  return 'leg not set';
 }
 
 export const PUBLISHED_NOTE =

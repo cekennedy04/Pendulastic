@@ -83,3 +83,14 @@ test('a trend point is the leg score of the session group, not a median of trial
   assert.equal(points[0].pt7, 0.2);
   assert.deepEqual(seen, [3]);
 });
+
+test('the panel names its leg, and an unset side is its own group', async () => {
+  const { legText, NO_PUBLISHED_TEXT } = await import('../src/published-score.js');
+  assert.equal(legText('left'), 'left leg');
+  assert.equal(legText('right'), 'right leg');
+  assert.equal(legText(null), 'leg not set');
+  const trials = [trial({ side: null }), trial({ side: undefined }), trial()];
+  assert.equal(legPublishedTrials(trials, undefined).length, 2);
+  assert.equal(legPublishedTrials(trials, 'left').length, 1);
+  assert.ok(!/worse|MAS|spastic/i.test(NO_PUBLISHED_TEXT));
+});

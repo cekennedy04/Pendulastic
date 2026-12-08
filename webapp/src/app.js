@@ -29,7 +29,7 @@ import { renderFigure, figureName } from './trend-charts.js';
 import { isPending, makeMasRecord } from './mas-store.js';
 import { ALL_PT_KEYS, CANONICAL_KEYS, defaultSelection, selectionToCsv,
   toggleKey, selectionNotice, selectionRows } from './param-select.js';
-import { legPublishedTrials, publishedView } from './published-score.js';
+import { legPublishedTrials, publishedView, legText, NO_PUBLISHED_TEXT } from './published-score.js';
 import { captureConventionNote, storedConventionNote } from './score-convention.js';
 
 const el = (id) => document.getElementById(id);
@@ -401,7 +401,32 @@ const PARAM_PLAIN_NAME = {
 // MEASUREMENT, and it stays true whatever happens to HEALTHY_REF.
 export function excursionNotice(reason) {
   if (typeof reason !== 'string' || reason.trim() === '') return null;
-  return { text: reason, impossible: /^Impossible excursion/.test(reason) };
+  return { text: refusalText(reason), impossible: /^Impossible excursion/.test(reason) };
+}
+
+// What the screen says about a refused trial. The core's own message is
+// written around the five-term score, which is no longer displayed, and uses
+// grading language the app must not show. The measured angle and the limit
+// are read out of it; the rest is reworded. The full message still travels in
+// the stored record and the export.
+export function refusalText(reason) {
+  const lead = "Left out of this leg's score: ";
+  const moved = /moved (-?[\d.]+) deg/.exec(reason);
+  const limit = /the ([\d.]+) deg (floor|ceiling)/.exec(reason);
+  const deg = moved ? `${moved[1]}°` : 'an angle';
+  if (/^Impossible excursion/.test(reason)) {
+    return `${lead}the recorded release angle is ${deg}${limit ? `, above the ${limit[1]}° limit` : ''}. `
+      + 'A knee cannot do that, so the tracking failed on this trial. Check the phone mounting and repeat.';
+  }
+  if (/^Insufficient excursion/.test(reason)) {
+    return `${lead}the leg moved ${deg}${limit ? `, below the ${limit[1]}° the app needs` : ''}. `
+      + 'Repeat the trial and check positioning, release and phone placement.';
+  }
+  if (/^No measurable oscillation/.test(reason)) {
+    return `${lead}the leg moved ${deg} and stopped without swinging back, so there is no swing to measure. `
+      + 'Record it as a drop and hold, and note the angle.';
+  }
+  return `${lead}the swing did not pass the app's checks.`;
 }
 
 // `nScored` is the score's own divisor (the ptScore payload's `n_scored`):
@@ -1218,6 +1243,8 @@ if (typeof document !== 'undefined') {
       renderAxisFit(undefined);
       // Likewise the convention line: it names the numbers being hidden.
       renderConvention(null);
+      // And the leg's score: it belongs to the session and leg on screen.
+      hidePublished();
     }
     el('result').hidden = !visible;
     const details = el('result-details');
@@ -1849,6 +1876,18 @@ if (typeof document !== 'undefined') {
   }
 
   let publishedToken = 0;
+  // What the panel is currently showing, so a change of leg or an exclusion
+  // can redraw it. null while the panel is hidden.
+  let publishedShown = null;
+  function hidePublished() {
+    publishedToken++;            // an in-flight render must not bring it back
+    publishedShown = null;
+    const wrap = el('published-score');
+    if (wrap) wrap.hidden = true;
+  }
+  function refreshPublished() {
+    if (publishedShown) void renderPublishedFor(publishedShown.sessionId, currentSide).catch(() => {});
+  }
   async function renderPublishedFor(sessionId, side) {
     const wrap = el('published-score');
     if (!wrap) return;
@@ -1869,8 +1908,20 @@ if (typeof document !== 'undefined') {
       view = null;
     }
     if (token !== publishedToken) return;   // a newer request owns the panel
-    wrap.hidden = view === null;
-    if (view === null) return;
+    publishedShown = { sessionId, side };
+    wrap.hidden = false;
+    el('published-score-leg').textContent = legText(side);
+    if (view === null) {
+      // Never left showing the previous leg's or participant's numbers.
+      el('published-score-value').textContent = '—';
+      el('published-score-trials').textContent = '';
+      const s = el('published-score-state');
+      s.textContent = NO_PUBLISHED_TEXT;
+      s.className = 'published-unknown';
+      el('published-score-terms').innerHTML = '';
+      el('published-score-note').textContent = '';
+      return;
+    }
     el('published-score-value').textContent = view.value;
     el('published-score-trials').textContent = `(${view.trials})`;
     const stateEl = el('published-score-state');
@@ -2107,7 +2158,7 @@ if (typeof document !== 'undefined') {
       if (stored && typeof stored.score === 'number') renderPtScore(stored);
       else renderNoPtScore(!wasmApi && t.params ? 'score not available' : 'not scorable');
       el('pt-score-label').textContent = STORED_SCORE_LABEL;
-      renderPublishedFor(t.session_id, t.side);
+      void renderPublishedFor(t.session_id, t.side).catch(() => {});
       // The export controls export the LAST CAPTURE's raw log (exportSession),
       // not this trial's. This trial's log leaves the device with the session
       // export.
@@ -2129,6 +2180,7 @@ if (typeof document !== 'undefined') {
     setExcluded: async (t, excluded, reason) => {
       const updated = excluded ? excludeTrial(t, reason) : includeTrial(t);
       await put(db, STORES.trials, updated);
+      refreshPublished();   // an excluded trial leaves the leg's score at once
       if (currentSession) {
         currentSession = invalidateExport(currentSession);
         await put(db, STORES.sessions, currentSession);
@@ -2190,6 +2242,8 @@ if (typeof document !== 'undefined') {
     if (next.side !== currentSide) {
       currentSide = next.side;
       await put(db, STORES.settings, { key: SETTING_KEYS.side, value: currentSide });
+      // The panel is one leg's score; never leave the other leg's under it.
+      refreshPublished();
     }
   }
 
@@ -2465,7 +2519,9 @@ if (typeof document !== 'undefined') {
                                          action.paramsDetrended, action.ptScoreDetrended, action.lateralMotion,
                                          action.detrendedRefusal, action.scoringQuality,
                                          action.scoringQualityDetrended, action.provenance, action.axisFit))
-        .then(() => renderPublishedFor(currentSession && currentSession.id, currentSide))
+        // Detached: a failure to draw the leg's score is not a failure to
+        // save, and it must not hold the export lock.
+        .then(() => { void renderPublishedFor(currentSession && currentSession.id, currentSide).catch(() => {}); })
         .catch((err) => {
           el('session-status').textContent =
             `trial was scored but NOT saved: ${err instanceof Error ? err.message : String(err)}`;

@@ -79,7 +79,7 @@ export function sessionSeries(sessions, trialsBySession, { scoreOf, groupScoreOf
         // what the app shows; without it, the median of per-trial scores.
         pt7: groupScoreOf ? groupScoreOf(group) : median(group.map((t) => scoreOf(t))),
         n: group.length,
-        thin: group.length < 2,
+        thin: group.length < (groupScoreOf ? 3 : 2),
         anyUnmeasured: group.some((t) => (t.unmeasured || []).length > 0),
       });
     }

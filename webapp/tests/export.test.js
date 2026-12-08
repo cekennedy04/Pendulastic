@@ -325,7 +325,7 @@ const masRecords = [{
   stronger_leg: '', notes: 'settled, no catch', mas_flexion: '2', mas_extension: '',
 }];
 
-// The schema string is asserted by 'the manifest schema is v7' further down;
+// The schema string is asserted by 'the manifest schema is v9' further down;
 // this one moved with the bump rather than being duplicated at two versions.
 
 test('a mas csv is emitted beside the trials', () => {
@@ -422,7 +422,7 @@ test('a text-backed file is unaffected by the blob support', () => {
 // Adding fields to the trial entries changes the manifest SHAPE, and the v2
 // spec's own rule was that a consumer must not be handed a different shape
 // under an unchanged version string.
-test('the manifest schema is v7', () => {
+test('the manifest schema is v9', () => {
   const files = buildExportFiles({ session: masSession, patient: masPatient, trials: masTrials });
   const m = JSON.parse(files.find((f) => f.name.endsWith('-manifest.json')).text);
   assert.equal(m.schema, 'pendulastic/session-export/v9');

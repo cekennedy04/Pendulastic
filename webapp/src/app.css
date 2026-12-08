@@ -436,13 +436,11 @@ body {
 #published-score-terms th:first-child, #published-score-terms td:first-child { text-align: left; }
 #published-score-note { margin: 8px 0 0; }
 
+/* No card of its own since the five-term score left the screen: with only a
+   note or nothing inside, a bordered box would read as an empty result. */
 #pt-score {
   width: calc(100% - 32px);
   margin: 8px 16px 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
 }
 
 #pt-score-disclaimer {
