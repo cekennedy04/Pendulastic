@@ -11,7 +11,7 @@ encoder with a separate shaft and bearings, and is still required before any wei
 Hardware (owner, 2026-12-07: as little as possible): four M3 screws hold the arm to the
 encoder's disc, because any play there is a measurement error. Two M8 bolts and nuts clamp the
 bracket to the table (owner, 2026-12-08: a screw from below, like a table-top grinder).
-Everything else is printed or strapped: release pins, armband strap. The two arm pieces are pinned and glued, or
+Everything else is printed or strapped: armband strap, cable ties. The two arm pieces are pinned and glued, or
 held by two M4 bolts if they must come apart. The rigid cradle (cradle + moving_jaw) is optional
 and is the only other part that needs screws.
 
@@ -38,7 +38,8 @@ FLANGE_HOLE_D = 3.4        # M3 clearance, GUESS: no datasheet covers the disc
 FIT = 0.4                  # printing clearance on bores
 
 # ── bench bracket ──
-BASE = (90.0, 130.0, 8.0)  # along bench edge, into the bench, thickness (owner 2026-12-08: longer, was 70)
+BASE = (90.0, 130.0, 12.0) # along bench edge, into the bench, thickness (owner 2026-12-08: longer, was 70; 12 thick, was 8,
+                           # for the clamp load)
 JAW_DEPTH = 110.0          # how far the lower jaw reaches under the bench (was 50)
 WEDGE_LEN = 110.0          # the wedge bears along the whole lower jaw (was 70)
 RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
@@ -51,10 +52,15 @@ WEB_BACK = 8.0             # the hook's web is this much thicker towards the tab
 # on its side so the layers run round the hook): the bolt comes up through the lower jaw and
 # presses a pad on the underside of the table. The load pushes the nut DOWN, so its pocket opens
 # at the top of the jaw and has solid plastic under it.
-CLAMP_X, CLAMP_Y = 25.0, 60.0      # two bolts, this far either side of centre and in from the bracket's front
+CLAMP_X, CLAMP_Y = 25.0, 30.0      # two bolts, this far either side of centre and in from the bracket's front.
+# Close to the web (was 60): the bending in the hook is bolt force x distance to the web, so this
+# halves it. The 32 mm pad still lands 6 mm in from the table edge.
 M8, M8_NUT_AF, M8_NUT_H = 8.6, 13.4, 7.0
-CLAMP_BOLT_LEN = 80.0              # M8 x 80, threaded all the way
-PLATE_T_FRONT = 6.0        # front plate: encoder stop, release-pin holes, and the web down to the lower jaw
+CLAMP_BOLT_LEN = 90.0              # M8 x 90, threaded all the way (80 left too little for a thin table once
+                                   # 6 mm of it is inside the knob)
+KNOB_SHANK = 6.0                   # length of bolt shank inside the knob, under the head
+HOOK_GUSSET = 6.0                  # 45 degree fillet where the lower jaw meets the web, the hook's most loaded corner
+PLATE_T_FRONT = 6.0        # front plate: encoder stop, and the web down to the lower jaw
 V_APEX_Z = BASE[2] + 6.0                         # bottom of the V the encoder body rests in
 AXIS_Z = V_APEX_Z + (ENC_BODY_D / 2) * math.sqrt(2.0)   # shaft height for a 38 mm body (35-41 mm bodies sit +/-2 mm)
 SLOT_R = (6.5, 14.5)       # the hub's slots take a 4-hole disc with opposite holes 13 to 29 mm apart
@@ -80,33 +86,23 @@ PLATE_T, PLATE_LEN = 6.5, 110.0
 M4, M4_HEAD, M4_NUT_AF = 4.5, 8.5, 7.2
 
 # ── armband block ──
-BAND_PLATE = (85.0, 170.0, 30.0)
-BAND_LIP = (65.0, 5.0, 10.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down
+BAND_PLATE = (93.0, 170.0, 22.0)  # 2026-12-08, was 85 x 30: same strap circumference (block plus phone about
+                                  # 25 cm round), but the phone sits 8 mm closer to the encoder, which cuts the
+                                  # bending on the encoder's bearing by about 15 %
+BAND_LIP = (70.0, 6.0, 16.0)      # owner, 2026-12-07: a raised lip at the bottom so the phone cannot slide down.
+# Owner, 2026-12-08: make it large enough. It was 10 high, less than the stack it has to stop: the
+# armband's back panel (about 1.5), a phone in a case (up to 12) and the clear window (about 1),
+# about 14.5 in all. 16 stops the whole edge; 70 wide stays inside the block's rounded corners.
 BAND_PIN_SINK = 3.2               # pin heads sunk this far into the phone face
-BLOCK_TOP_MIN_R = 50.0            # the block's top edge stays this far below the shaft centre, clear of the release pin
-
-# ── release pegs ──
-PEG_R, PEG_D = 40.0, 4.5   # holes for release_pin(); inside the mount's innermost position
-PEG_ANGLES = (20.0, 40.0, 60.0)
-
-
-def peg_positions():
-    out = []
-    # The pin is a STOP on the upper side of the arm: lift the arm until its edge touches the
-    # pin, hold it there, let go. Gravity takes the arm away from the pin, so it never rests on it.
-    off = ARM_W / 2 + PEG_D / 2
-    for a in PEG_ANGLES:
-        t = math.radians(a)
-        out.append((PEG_R * math.sin(t) + off * math.cos(t), -PEG_R * math.cos(t) + off * math.sin(t)))
-    return out
-
+BLOCK_TOP_MIN_R = HUB_D / 2 + 6.0  # the block's top edge stays below the arm's round hub, clear of the disc screws
 
 def bracket():
     """One piece, no screws, and no dimension of the encoder has to be exact: the body lies in a
     V (any diameter from 35 to 41 mm centres itself) with its face against the front plate, held
-    down by one cable tie or strap through the tunnel under the V. The bracket hooks over the
-    bench edge and is tightened from below with the printed wedge; the release pins push into
-    the front plate.
+    down by two cable ties through the tunnels under the V. The bracket hooks over the table
+    edge and is clamped from below by two M8 bolts. There is no release stop (2026-12-08): a
+    stop near the shaft turns any push on the arm into a load on the encoder's bearing about 8
+    times larger, so the arm is lifted to the angle shown live on the hub page instead.
     Print it lying on its side (the 90 mm direction up)."""
     bx, by, bz = BASE
     base = cq.Workplane("XY").box(bx, by, bz, centered=(True, False, False)).translate((0, -by, 0))
@@ -117,13 +113,15 @@ def bracket():
              .translate((0, 0, -JAW_DROP - JAW_T)))                     # web, bench edge to lower jaw
     back = (cq.Workplane("XY").box(bx, WEB_BACK, JAW_DROP + JAW_T, centered=(True, False, False))
             .translate((0, -WEB_BACK, -JAW_DROP - JAW_T)))              # the same web, thickened towards the table
-    pegs = peg_positions()
-    px1 = max(p[0] for p in pegs) + 10.0
+    px1 = 51.8                                                          # plate width kept from the release-pin design
     plate = (cq.Workplane("XY").box(px1 + 35.0, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=False)
              .translate((-35.0, 0, bz)))
     jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, JAW_T, centered=(True, False, False))
            .translate((0, -JAW_DEPTH, -JAW_DROP - JAW_T)))
-    body = base.union(clip).union(front).union(back).union(plate).union(jaw)
+    gusset = (cq.Workplane("YZ").polyline([(-WEB_BACK, -JAW_DROP), (-WEB_BACK - HOOK_GUSSET, -JAW_DROP),
+                                            (-WEB_BACK, -JAW_DROP + HOOK_GUSSET)]).close()
+              .extrude(bx).translate((-bx / 2, 0, 0)))
+    body = base.union(clip).union(front).union(back).union(plate).union(jaw).union(gusset)
     for x in (-CLAMP_X, CLAMP_X):                                       # clamp bolts and their nut pockets
         body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - JAW_T).center(x, -CLAMP_Y)
                         .circle(M8 / 2).extrude(JAW_T))
@@ -135,33 +133,13 @@ def bracket():
     for dz in (-3.0, 0.0, 3.0):                                         # tall opening for the front platform
         body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z + dz).circle((ENC_BOSS_D + 4.0) / 2)
                         .extrude(-PLATE_T_FRONT - 1))
-    body = body.cut(cq.Workplane("XY").box(bx + 2, 7.0, 3.0, centered=(True, False, False))
-                    .translate((0, -RING_DEPTH / 2 - 3.5, bz + 1.0)))   # tunnel for the strap or cable tie
-    for x, z in pegs:
-        body = body.cut(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(-PLATE_T_FRONT - 1)
-                        .union(cq.Workplane("XZ").center(x, AXIS_Z + z).circle(PEG_D / 2).extrude(10.0)))
+    for yc in (-7.0, -23.0):                                            # two tunnels, a cable tie in each, so the
+        body = body.cut(cq.Workplane("XY").box(bx + 2, 7.0, 3.0, centered=(True, False, False))   # body cannot
+                        .translate((0, yc - 3.5, bz + 1.0)))            # pitch in the V as the arm swings
     return body
 
 
 PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole
-RELEASE_STUB = PLATE_T_FRONT   # the stub fills the front plate and no more, so all three holes hold it alike
-RELEASE_COLLAR = 3.0        # stands this far off the plate; the arm's back is never closer than that
-RELEASE_REACH = 30.0        # plain shaft in front of the collar: covers a 10 mm arm standing 4 to 23 mm off the plate
-
-
-def release_pin():
-    """Release peg. A stub goes into the front plate up to a collar, so the pin always sits at the
-    same depth whichever hole it is in; the arm's edge rests on the plain shaft in front of it.
-    (One 35 mm pin with a head did three jobs before: in the 20 degree hole it bottomed with the
-    head in the arm's path, in the other two it went straight through.)
-    Drawn stub-down; print it the other way up, standing on the end of the long shaft: the collar
-    is a cone on that side, so it needs no support."""
-    stub = cq.Workplane("XY").circle((PIN_D + 0.1) / 2).extrude(RELEASE_STUB).faces("<Z").chamfer(0.5)
-    cone = (cq.Workplane("XY").workplane(offset=RELEASE_STUB).circle(4.5)
-            .workplane(offset=RELEASE_COLLAR).circle(PIN_D / 2).loft())
-    shaft = (cq.Workplane("XY").workplane(offset=RELEASE_STUB).circle(PIN_D / 2)
-             .extrude(RELEASE_COLLAR + RELEASE_REACH).faces(">Z").chamfer(0.6))
-    return stub.union(cone).union(shaft)
 
 
 def joint_pin():
@@ -295,8 +273,8 @@ def moving_jaw():
 
 
 # Owner, 2026-12-07: no measurement of the armband; size it from ones sold online. Adjustable
-# running armbands are listed for arms from about 8-9 in (20-23 cm) up to 16 in. A block 85 wide
-# and 30 thick with a phone on it is about 25 cm round, inside that range with room to tighten.
+# running armbands are listed for arms from about 8-9 in (20-23 cm) up to 16 in. A block 93 wide
+# and 22 thick with a phone on it is about 25 cm round, inside that range with room to tighten.
 
 
 def armband_plate():
@@ -343,7 +321,7 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "release_pin": release_pin, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):

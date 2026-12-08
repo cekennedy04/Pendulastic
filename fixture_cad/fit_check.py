@@ -5,8 +5,7 @@ measures every overlap between parts, at every arm length and through the whole 
 
 An overlap is the volume two solids share (mm3). Parts that are meant to touch share none.
 What this does and does not show. It shows that the swinging parts fit each other in every
-layout the print guide allows (arm pieces, block, phone, pins) and that the block and phone
-clear the release pin. It shows little about the swing itself: everything that swings is in
+layout the print guide allows (arm pieces, block, phone, pins). It shows little about the swing itself: everything that swings is in
 front of the bracket's plate and everything that stands still is behind it, so those pairs can
 only meet through something that is NOT modelled here: the metal disc and its screw heads
 (never measured), the armband strap where it passes behind the arm, joint bolts if they are
@@ -61,7 +60,7 @@ def moving(arm_y, ext_top_r, block_hole, joint_holes):
     return out
 
 
-def static(peg_index, bench_thick=30.0, clamp=False):
+def static(bench_thick=30.0, clamp=False):
     az = P.AXIS_Z
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)
            .union(cq.Workplane("XZ").center(0, az).circle(P.ENC_BOSS_D / 2).extrude(-5.0))
@@ -76,9 +75,6 @@ def static(peg_index, bench_thick=30.0, clamp=False):
             tip = pad_z + 4.0
             out[f"clamp_bolt_{k}"] = (cq.Workplane("XY").workplane(offset=tip - P.CLAMP_BOLT_LEN)
                                       .center(x, -P.CLAMP_Y).circle(4.0).extrude(P.CLAMP_BOLT_LEN))
-    if peg_index is not None:
-        x, z = P.peg_positions()[peg_index]
-        out["release_pin"] = P.release_pin().rotate((0, 0, 0), (1, 0, 0), -90).translate((x, 0, az + z))
     return out
 
 
@@ -103,7 +99,7 @@ def lengths():
 def block_holes(joint, ext_top_r):
     """Lower-arm holes the block can be centred on: its two pins need holes of their own, 25 mm
     either side, that the joint dowels are not already in, and its top edge must hang below the
-    release pin (BLOCK_TOP_MIN_R). The print guide gives the same two rules."""
+    arm's hub and the disc screws on it (BLOCK_TOP_MIN_R). The print guide gives the same two rules."""
     taken = {r - ext_top_r for r in joint}
     return [h for h in P.EXT_HOLES
             if h - 25 in P.EXT_HOLES and h + 25 in P.EXT_HOLES and not {h - 25, h + 25} & taken
@@ -123,24 +119,23 @@ def main():
                     v = overlap(a, b)
                     if v > TOL:
                         problems.append((tag, na, nb, v))
-                # against what stands still: resting on each release pin, and free through the swing
-                poses = [(peg, -P.PEG_ANGLES[peg]) for peg in range(len(P.PEG_ANGLES))]
-                poses += [(None, deg) for deg in range(-90, 91, 15)]
-                for peg, deg in poses:
+                # against what stands still, through the swing
+                st = static()
+                for deg in range(-90, 91, 15):
                     mv = swing(mv0, deg)
-                    for (na, a), (nb, b) in itertools.product(mv.items(), static(peg).items()):
+                    for (na, a), (nb, b) in itertools.product(mv.items(), st.items()):
                         rows += 1
                         v = overlap(a, b)
                         if v > TOL:
-                            problems.append((f"{tag}, at {deg:+.0f} deg" + ("" if peg is None else " on its pin"), na, nb, v))
+                            problems.append((f"{tag}, at {deg:+.0f} deg", na, nb, v))
     for thick in (10.0, 30.0, 70.0):             # thinnest, typical and thickest table the clamp is meant for
-        st = static(None, thick, clamp=True)
+        st = static(thick, clamp=True)
         for (na, a), (nb, b) in itertools.combinations(st.items(), 2):
             v = overlap(a, b)
             if v > TOL:
                 problems.append((f"standing parts, {thick:.0f} table", na, nb, v))
-        low = -thick - 4.0 - P.CLAMP_BOLT_LEN    # underside of the bolt head
-        if low > -P.JAW_DROP - P.JAW_T:
+        low = -thick - 4.0 - P.CLAMP_BOLT_LEN - P.KNOB_SHANK    # underside of the knob
+        if low > -P.JAW_DROP - P.JAW_T - 2.0:   # 2 mm left for fingers under the jaw
             problems.append((f"{thick:.0f} table", "clamp_bolt", "too short", 0.0))
     print(f"{layouts} layouts, {rows} part pairs checked")
     if layouts == 0:
