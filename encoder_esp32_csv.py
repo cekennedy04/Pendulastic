@@ -24,27 +24,36 @@ import numpy as np
 
 MAGIC = "# pendulastic-encoder v1"
 REQUIRED_KEYS = ("counts_per_rev", "sample_rate_hz", "zero_count")
-#: A hole in the board's samples longer than this means the buffer overran: refuse the file.
-MAX_GAP_MS = 20.0
+#: A hole in the board's samples longer than this is refused. Samples are joined by straight
+#: lines; across 5 ms at the top of a hard swing (60 deg at 1.5 Hz) that is under 0.02 deg,
+#: against 0.3 deg for the 20 ms this used to allow.
+MAX_GAP_MS = 5.0
 
 
 def write_esp32_csv(path, t_us, count, *, counts_per_rev, zero_count=0, rest_count_end=None,
-                    truncated=False, firmware="test", sample_rate_hz=1000, index_counts=()) -> None:
+                    truncated=False, firmware="test", sample_rate_hz=1000, index_counts=(), extra=None) -> None:
     """Write a version 1 file. Used by tests and by synthetic data; the board writes the same."""
     rest = zero_count if rest_count_end is None else rest_count_end
     head = [MAGIC, f"# firmware={firmware}", f"# counts_per_rev={int(counts_per_rev)}",
             f"# sample_rate_hz={int(sample_rate_hz)}", f"# zero_count={int(zero_count)}",
             f"# rest_count_end={int(rest)}", f"# truncated={int(bool(truncated))}",
-            "# index_counts=" + ",".join(str(int(v)) for v in index_counts), "t_us,count"]
+            "# index_counts=" + ",".join(str(int(v)) for v in index_counts)]
+    head += [f"# {k}={v}" for k, v in (extra or {}).items()]
+    head.append("t_us,count")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(head) + "\n")
         for t, c in zip(np.asarray(t_us), np.asarray(count)):
             f.write(f"{int(t)},{int(c)}\n")
 
 
-def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_truncated=False):
+def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_truncated=False,
+                   allow_signal_errors=False):
     """Return an `EncoderTrace`. `counts_per_rev` and `sample_rate_hz` are optional cross-checks
-    against the file's own header (the session sheet's values): a disagreement is refused."""
+    against the file's own header (the session sheet's values): a disagreement is refused.
+
+    A file whose board counted invalid encoder transitions is refused, because its angle is
+    uncertain by two counts per event. `allow_signal_errors` reads it anyway (timing work, where
+    a fraction of a degree does not matter); the figure is in `meta["invalid_transitions"]`."""
     from encoder_pendulum_validation import EncoderTrace, ValidationError
 
     name = os.path.basename(str(path))
@@ -82,6 +91,17 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
         if given is not None and float(given) != float(own):
             raise ValidationError(f"{name}: {label} is {own:g} in the file but {given:g} was given "
                                   f"(session.json disagrees with the logger)")
+    health = {}
+    for key in ("missed_samples", "invalid_transitions"):
+        try:
+            health[key] = int(header[key])
+        except (KeyError, ValueError):
+            health[key] = None                    # an older file, or the board did not say
+    if health["invalid_transitions"] and not allow_signal_errors:
+        raise ValidationError(f"{name}: the board counted {health['invalid_transitions']} invalid encoder "
+                              f"transition(s) (a lost edge or noise): the angle may be off by up to "
+                              f"{health['invalid_transitions'] * 2 * 360.0 / cpr:.1f} deg. Fix the signal and record "
+                              f"again; pass allow_signal_errors to read it anyway")
     truncated = header.get("truncated", "0").lower() not in ("0", "false", "")
     if truncated and not allow_truncated:
         raise ValidationError(f"{name}: the recording is marked truncated (it ran to the logger's limit); "
@@ -125,4 +145,4 @@ def read_esp32_csv(path, *, counts_per_rev=None, sample_rate_hz=None, allow_trun
         meta={"format": "esp32_csv", "firmware": header.get("firmware", ""), "counts_per_rev": cpr,
               "zero_count": zero, "rest_drift_counts": rest - zero,
               "max_dt_ms": float(dt_ms.max()), "index_counts": index,
-              "t0_us": int(t_us[0]), "truncated": truncated, "partial_last_row": partial})
+              "t0_us": int(t_us[0]), "truncated": truncated, "partial_last_row": partial, **health})

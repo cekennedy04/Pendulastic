@@ -250,3 +250,64 @@ def test_recording_that_starts_mid_swing_is_flagged(tmp_path):
     phone, enc, _ = make(tmp_path, hold_s=0.0)
     r = D.delay_ms(phone, enc)
     assert "release_not_recorded" in r.flags and abs(r.delay_ms - DELAY_MS) < 1.0
+
+
+# ---------------------------------------------------------------- any phone, any browser
+
+def test_a_coarse_browser_clock_widens_the_bound_and_is_flagged(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    fine = D.delay_ms(phone, enc)
+    phone["clock_step_ms"] = 4.0
+    coarse = D.delay_ms(phone, enc)
+    assert "coarse_clock" in coarse.flags and "coarse_clock" not in fine.flags
+    assert coarse.bound_ms > fine.bound_ms + 2.0 and abs(coarse.delay_ms - DELAY_MS) < coarse.bound_ms
+
+
+def test_a_clock_rounded_to_100_ms_is_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["clock_step_ms"] = 100.0
+    with pytest.raises(D.DelayTestError, match="steps of 100 ms"):
+        D.delay_ms(phone, enc)
+
+
+def test_a_phone_without_rotation_rate_is_refused_in_plain_words(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = [[r[0], r[1], r[2], r[3], None, None, None] for r in phone["motion"]]
+    with pytest.raises(D.DelayTestError, match="no rotation rate"):
+        D.delay_ms(phone, enc)
+
+
+def test_a_few_empty_rotation_samples_are_dropped(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    for k in range(0, 200, 7):
+        phone["motion"][k][4:7] = [None, None, None]
+    assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.5
+
+
+def test_event_stamps_on_another_clock_fall_back_to_arrival_time(tmp_path):
+    """Some browsers stamp motion events with the time of day, not the page's clock. The page
+    also notes when each event reached it; that is used, and the result says so."""
+    phone, enc, _ = make(tmp_path)
+    epoch = 1.8e12
+    arrival_lag = 3.0
+    phone["handler_minus_event_ms"] = [arrival_lag - epoch] * len(phone["motion"])
+    phone["motion"] = [[r[0] + epoch] + r[1:] for r in phone["motion"]]
+    r = D.delay_ms(phone, enc)
+    assert "event_time_not_page_clock" in r.flags
+    assert abs(r.delay_ms - (DELAY_MS + arrival_lag)) < 1.5      # arrival is later than the sensor's own stamp
+
+
+def test_slow_motion_samples_are_flagged_and_very_slow_ones_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = phone["motion"][::2]                        # 30 a second
+    assert "slow_motion_rate" in D.delay_ms(phone, enc).flags
+    phone["motion"] = phone["motion"][::3]                        # 10 a second
+    with pytest.raises(D.DelayTestError, match="only every 100 ms"):
+        D.delay_ms(phone, enc)
+
+
+def test_board_health_is_carried_into_the_flags(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    enc.meta["missed_samples"], enc.meta["invalid_transitions"] = 2, 1
+    flags = D.delay_ms(phone, enc).flags
+    assert "encoder_missed_samples" in flags and "encoder_signal_errors" in flags

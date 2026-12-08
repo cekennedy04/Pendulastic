@@ -73,10 +73,43 @@ def test_gap_longer_than_20_ms_is_refused(tmp_path):
 
 def test_short_gap_is_read_and_reported(tmp_path):
     t, c = swing()
+    keep = np.r_[0:1000, 1004:len(t)]
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t[keep], c[keep], counts_per_rev=CPR)
+    assert read_encoder(p, "esp32_csv").meta["max_dt_ms"] == pytest.approx(5.0)
+
+
+def test_a_gap_over_5_ms_is_refused(tmp_path):
+    """Samples are joined by straight lines. Across 6 ms at the top of a hard swing that is
+    already a few hundredths of a degree; the old 20 ms limit allowed 0.3 degrees."""
+    t, c = swing()
     keep = np.r_[0:1000, 1005:len(t)]
     p = tmp_path / "a.csv"
     write_esp32_csv(p, t[keep], c[keep], counts_per_rev=CPR)
-    assert read_encoder(p, "esp32_csv").meta["max_dt_ms"] == pytest.approx(6.0)
+    with pytest.raises(ValidationError, match="gap of 6 ms"):
+        read_encoder(p, "esp32_csv")
+
+
+def test_board_health_travels_in_the_file(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, extra={"missed_samples": 2, "invalid_transitions": 0})
+    meta = read_esp32_csv(p).meta
+    assert (meta["missed_samples"], meta["invalid_transitions"]) == (2, 0)
+    write_esp32_csv(p, t, c, counts_per_rev=CPR)                       # a file from before the counters
+    meta = read_esp32_csv(p).meta
+    assert meta["missed_samples"] is None and meta["invalid_transitions"] is None
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, extra={"missed_samples": "unknown", "invalid_transitions": "unknown"})
+    assert read_esp32_csv(p).meta["invalid_transitions"] is None
+
+
+def test_signal_errors_refuse_the_file_unless_allowed(tmp_path):
+    t, c = swing()
+    p = tmp_path / "a.csv"
+    write_esp32_csv(p, t, c, counts_per_rev=CPR, extra={"missed_samples": 0, "invalid_transitions": 4})
+    with pytest.raises(ValidationError, match="4 invalid encoder transition.*0.4 deg"):
+        read_esp32_csv(p)
+    assert read_esp32_csv(p, allow_signal_errors=True).meta["invalid_transitions"] == 4
 
 
 def test_missing_header_key_is_refused(tmp_path):
