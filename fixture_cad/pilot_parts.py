@@ -9,8 +9,9 @@ and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
 encoder with a separate shaft and bearings, and is still required before any weights go on.
 
 Hardware (owner, 2026-12-07: as little as possible): four M3 screws hold the arm to the
-encoder's disc, because any play there is a measurement error. Everything else is printed or
-strapped: bench wedge, release pins, armband strap. The two arm pieces are pinned and glued, or
+encoder's disc, because any play there is a measurement error. Two M8 bolts and nuts clamp the
+bracket to the table (owner, 2026-12-08: a screw from below, like a table-top grinder).
+Everything else is printed or strapped: release pins, armband strap. The two arm pieces are pinned and glued, or
 held by two M4 bolts if they must come apart. The rigid cradle (cradle + moving_jaw) is optional
 and is the only other part that needs screws.
 
@@ -42,7 +43,17 @@ JAW_DEPTH = 110.0          # how far the lower jaw reaches under the bench (was 
 WEDGE_LEN = 110.0          # the wedge bears along the whole lower jaw (was 70)
 RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
 CLIP_WALL = 4.0            # thin enough to spring open as the encoder is pressed in from above
-JAW_DROP = 62.0            # bench top to the lower jaw; a bench up to about 50 mm thick fits
+JAW_DROP = 80.0            # bench top to the lower jaw (was 62): tables from about 10 to 70 mm thick
+JAW_T = 14.0               # lower jaw thickness (was 8): room for a captive M8 nut with 7 mm under it
+WEB_BACK = 8.0             # the hook's web is this much thicker towards the table, below the table top only
+                           # (forwards would eat the arm's clearance); the table edge stops against it
+# Table clamp, after published printed table clamps (M8 bolt, captive nut about 13 x 6.75, printed
+# on its side so the layers run round the hook): the bolt comes up through the lower jaw and
+# presses a pad on the underside of the table. The load pushes the nut DOWN, so its pocket opens
+# at the top of the jaw and has solid plastic under it.
+CLAMP_X, CLAMP_Y = 25.0, 60.0      # two bolts, this far either side of centre and in from the bracket's front
+M8, M8_NUT_AF, M8_NUT_H = 8.6, 13.4, 7.0
+CLAMP_BOLT_LEN = 80.0              # M8 x 80, threaded all the way
 PLATE_T_FRONT = 6.0        # front plate: encoder stop, release-pin holes, and the web down to the lower jaw
 V_APEX_Z = BASE[2] + 6.0                         # bottom of the V the encoder body rests in
 AXIS_Z = V_APEX_Z + (ENC_BODY_D / 2) * math.sqrt(2.0)   # shaft height for a 38 mm body (35-41 mm bodies sit +/-2 mm)
@@ -102,15 +113,22 @@ def bracket():
     vee_top = V_APEX_Z + 16.0
     clip = (cq.Workplane("XY").box(56.0, RING_DEPTH, vee_top - bz, centered=(True, False, False))
             .translate((0, -RING_DEPTH, bz)))
-    front = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, bz + JAW_DROP + 8.0, centered=(True, False, False))
-             .translate((0, 0, -JAW_DROP - 8.0)))                       # web, bench edge to lower jaw
+    front = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, bz + JAW_DROP + JAW_T, centered=(True, False, False))
+             .translate((0, 0, -JAW_DROP - JAW_T)))                     # web, bench edge to lower jaw
+    back = (cq.Workplane("XY").box(bx, WEB_BACK, JAW_DROP + JAW_T, centered=(True, False, False))
+            .translate((0, -WEB_BACK, -JAW_DROP - JAW_T)))              # the same web, thickened towards the table
     pegs = peg_positions()
     px1 = max(p[0] for p in pegs) + 10.0
     plate = (cq.Workplane("XY").box(px1 + 35.0, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=False)
              .translate((-35.0, 0, bz)))
-    jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, 8.0, centered=(True, False, False))
-           .translate((0, -JAW_DEPTH, -JAW_DROP - 8.0)))
-    body = base.union(clip).union(front).union(plate).union(jaw)
+    jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, JAW_T, centered=(True, False, False))
+           .translate((0, -JAW_DEPTH, -JAW_DROP - JAW_T)))
+    body = base.union(clip).union(front).union(back).union(plate).union(jaw)
+    for x in (-CLAMP_X, CLAMP_X):                                       # clamp bolts and their nut pockets
+        body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - JAW_T).center(x, -CLAMP_Y)
+                        .circle(M8 / 2).extrude(JAW_T))
+        body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - M8_NUT_H).center(x, -CLAMP_Y)
+                        .polygon(6, M8_NUT_AF / math.cos(math.pi / 6)).extrude(M8_NUT_H))
     vee = (cq.Workplane("XZ").polyline([(0, V_APEX_Z), (40, V_APEX_Z + 40), (-40, V_APEX_Z + 40)]).close()
            .extrude(RING_DEPTH + 1))                                    # 90 degree V: any round body centres itself
     body = body.cut(vee)
@@ -159,6 +177,23 @@ def block_pin():
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
             .union(cq.Workplane("XY").circle(PIN_D / 2).extrude(3.0 + reach))
             .faces(">Z").chamfer(0.6))
+
+
+def clamp_pad():
+    """Sits on the end of a clamp bolt so the bolt does not mark the table. Print hole-up."""
+    return (cq.Workplane("XY").circle(16.0).extrude(8.0).faces(">Z").edges().chamfer(1.0)
+            .cut(cq.Workplane("XY").circle(M8 / 2).extrude(4.0)))
+
+
+def clamp_knob():
+    """Pushes onto the head of a clamp bolt so it turns by hand. Print pocket-up, then glue or
+    press the bolt head in (M8 hex head: 13 across flats, 5.3 high)."""
+    k = cq.Workplane("XY").circle(21.0).extrude(12.0)
+    for i in range(8):
+        t = 2 * math.pi * i / 8
+        k = k.cut(cq.Workplane("XY").center(24.0 * math.cos(t), 24.0 * math.sin(t)).circle(6.0).extrude(12.0))
+    k = k.cut(cq.Workplane("XY").circle(M8 / 2).extrude(12.0))
+    return k.cut(cq.Workplane("XY").workplane(offset=6.0).polygon(6, 13.2 / math.cos(math.pi / 6)).extrude(6.0))
 
 
 def wedge():
@@ -308,7 +343,7 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "release_pin": release_pin, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "release_pin": release_pin, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):

@@ -61,14 +61,21 @@ def moving(arm_y, ext_top_r, block_hole, joint_holes):
     return out
 
 
-def static(peg_index, bench_thick=30.0):
+def static(peg_index, bench_thick=30.0, clamp=False):
     az = P.AXIS_Z
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)
            .union(cq.Workplane("XZ").center(0, az).circle(P.ENC_BOSS_D / 2).extrude(-5.0))
            .union(cq.Workplane("XZ").center(0, az).circle(3.0).extrude(-SHAFT_END_Y)))
     bench = (cq.Workplane("XY").box(400, 300, bench_thick, centered=(True, False, False))
-             .translate((0, -300, -bench_thick)))
+             .translate((0, -300 - P.WEB_BACK, -bench_thick)))            # its edge against the thickened web
     out = {"bracket": P.bracket(), "encoder": enc, "bench": bench}
+    if clamp:                                    # the two clamp bolts, screwed up until their pads meet the table
+        for k, x in enumerate((-P.CLAMP_X, P.CLAMP_X)):
+            pad_z = -bench_thick - 8.0
+            out[f"clamp_pad_{k}"] = P.clamp_pad().translate((x, -P.CLAMP_Y, pad_z))
+            tip = pad_z + 4.0
+            out[f"clamp_bolt_{k}"] = (cq.Workplane("XY").workplane(offset=tip - P.CLAMP_BOLT_LEN)
+                                      .center(x, -P.CLAMP_Y).circle(4.0).extrude(P.CLAMP_BOLT_LEN))
     if peg_index is not None:
         x, z = P.peg_positions()[peg_index]
         out["release_pin"] = P.release_pin().rotate((0, 0, 0), (1, 0, 0), -90).translate((x, 0, az + z))
@@ -126,11 +133,15 @@ def main():
                         v = overlap(a, b)
                         if v > TOL:
                             problems.append((f"{tag}, at {deg:+.0f} deg" + ("" if peg is None else " on its pin"), na, nb, v))
-    st = static(None)
-    for (na, a), (nb, b) in itertools.combinations(st.items(), 2):
-        v = overlap(a, b)
-        if v > TOL:
-            problems.append(("standing parts", na, nb, v))
+    for thick in (10.0, 30.0, 70.0):             # thinnest, typical and thickest table the clamp is meant for
+        st = static(None, thick, clamp=True)
+        for (na, a), (nb, b) in itertools.combinations(st.items(), 2):
+            v = overlap(a, b)
+            if v > TOL:
+                problems.append((f"standing parts, {thick:.0f} table", na, nb, v))
+        low = -thick - 4.0 - P.CLAMP_BOLT_LEN    # underside of the bolt head
+        if low > -P.JAW_DROP - P.JAW_T:
+            problems.append((f"{thick:.0f} table", "clamp_bolt", "too short", 0.0))
     print(f"{layouts} layouts, {rows} part pairs checked")
     if layouts == 0:
         print("no layout was generated: nothing was checked")
