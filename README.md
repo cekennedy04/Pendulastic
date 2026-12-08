@@ -9,7 +9,17 @@ The repository holds **three programs**. Each has its own folder and its own ins
 |---|---|---|---|
 | **1. Pendulastic phone app** | Records the pendulum test with the phone's IMU and scores it on the phone | [`webapp/`](webapp/) (scoring engine in Rust: [`mobile-imu-core/`](mobile-imu-core/)) | Open https://pendulastic-app.vercel.app in Safari on an iPhone → *Share* → *Add to Home Screen*. Details: [`webapp/README.md`](webapp/README.md) |
 | **2. Motor rig (knee emulator)** | Plays simulated pendulum swings on the motor rig with a 1 kHz encoder, so the phone can be checked against a known movement | [`neuromech/`](neuromech/): model [`model_rt.py`](neuromech/model_rt.py), Pendulum Designer [`designer/`](neuromech/designer/), plain player [`labview/player/`](neuromech/labview/player/) | `python -m neuromech.rig_bundle` builds the folder that goes on the rig PC; there, open `START_HERE.txt` and follow `RIG_CHECKLIST.txt`. Details: [`neuromech/README.md`](neuromech/README.md) |
-| **3. Sync recorder** | Records the phone IMU, OptiTrack (Motive) and the camera at the same time for participant sessions | Repo root: [`pendulastic_app.py`](pendulastic_app.py), with [`pendulastic_imu_server.py`](pendulastic_imu_server.py) (phone) and [`motive_sync.py`](motive_sync.py) (OptiTrack) | `.venv\Scripts\python.exe pendulastic_app.py` (setup under [Installation](#installation)) |
+| **3. Sync recorder** | Records the phone IMU, OptiTrack (Motive) and the camera at the same time for participant sessions | Repo root: [`pendulastic_app.py`](pendulastic_app.py), with [`pendulastic_imu_server.py`](pendulastic_imu_server.py) (phone) and [`motive_sync.py`](motive_sync.py) (OptiTrack) | Double-click `START_RECORDER.bat` (first run installs the packages). Step by step, with the Motive settings: [`usb_kit/RECORDER_README.txt`](usb_kit/RECORDER_README.txt) |
+
+### Running on another computer
+
+| What | Instructions | Needs |
+|---|---|---|
+| **Sync recorder** (phone IMU + OptiTrack) on a computer with Motive | [`usb_kit/RECORDER_README.txt`](usb_kit/RECORDER_README.txt): clone or download this repository, double-click `START_RECORDER.bat` | Windows, Motive on the same computer, Python 3.11 to 3.13, internet once |
+| **Encoder pendulum** (board program, laptop hub, delay test, app-against-encoder analysis) | [`usb_kit/FIXTURE_README.txt`](usb_kit/FIXTURE_README.txt), run sheet [`docs/bench/ENCODER_PENDULUM_PILOT_RUN_SHEET.md`](docs/bench/ENCODER_PENDULUM_PILOT_RUN_SHEET.md). From a clone the commands run in the repository root after `pip install -r requirements.txt` | Python 3.10 or newer, Arduino IDE 2 (for the upload step), internet once |
+
+`python usb_kit/build_usb.py --dest D:\` writes both onto a USB stick as self-contained folders
+(`Pendulum_Fixture_Arduino\` and `Pendulastic_USB\Recorder\`), built from the commit that is checked out.
 
 What is being worked on, and what is decided, is in [`STATUS.md`](STATUS.md).
 
