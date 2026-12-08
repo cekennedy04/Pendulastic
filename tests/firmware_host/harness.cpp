@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
     say("p42\n");
     run_us(3000);
     for (int i = 0; i < 7; i++) q.step(+1);
-    say("z7041\n");
+    say("z2000000000\n");
     run_us(2000);
     result("after_zero", count);
     say("a2,13\n"); run_us(500);              // the light

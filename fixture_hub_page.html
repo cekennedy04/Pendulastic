@@ -47,6 +47,7 @@ const $ = id => document.getElementById(id);
 let ws, recording = false, motionOn = false, trial = null, wake = null;
 let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
 let seen = 0, noRate = 0, noStamp = 0, lastInterval = null;
+let changedAt = 0;        // when Start or Stop last took effect: /status may lag behind it for a moment
 
 // How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
 // privacy modes round to 100 ms, which makes a delay figure meaningless. The hub is told.
@@ -64,7 +65,7 @@ function say(text, cls) { $("msg").textContent = text; $("msg").className = cls 
 
 function connect() {
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
-  ws.onopen = () => { $("start").disabled = false; };
+  ws.onopen = () => { $("start").disabled = recording; };
   ws.onclose = () => { $("start").disabled = true; setTimeout(connect, 1000); };
   ws.onmessage = ev => {
     const recv = performance.now();
@@ -74,11 +75,11 @@ function connect() {
       if (rtt < bestRtt) { bestRtt = rtt; $("rtt").textContent = rtt.toFixed(1) + " ms"; }
       if (recording) { exchanges.push([m.s, m.rx, m.tx, recv]); $("nx").textContent = exchanges.length; }
     } else if (m.k === "started") {
-      trial = m.trial; recording = true; motion = []; hme = []; exchanges = []; noStamp = 0;
+      trial = m.trial; recording = true; changedAt = performance.now(); motion = []; hme = []; exchanges = []; noStamp = 0;
       $("start").disabled = true; $("stop").disabled = false;
       say("Recording " + trial + ". Wait two seconds, then release.");
     } else if (m.k === "stopped") {
-      recording = false; $("stop").disabled = true; $("start").disabled = false;
+      recording = false; changedAt = performance.now(); $("stop").disabled = true; $("start").disabled = false;
       finish(m);
     } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
     else if (m.k === "error") { say(m.text, "bad"); }
@@ -93,6 +94,7 @@ setInterval(async () => {
     const s = await (await fetch("/status")).json();
     $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
+    if (performance.now() - changedAt < 1500) return;      // a reply sent before the change must not undo it
     if (!s.recording && recording) {
       // The hub ended the recording without saving it (a restart, or the board went away);
       // its message is already on the page. Put the buttons back.
@@ -147,9 +149,13 @@ $("enable").onclick = async () => {
   } catch (e) { say("Could not enable motion: " + e, "bad"); }
 };
 
-$("zero").onclick = () => ws.send(JSON.stringify({k: "zero"}));
-$("start").onclick = () => ws.send(JSON.stringify({k: "start"}));
-$("stop").onclick = () => ws.send(JSON.stringify({k: "stop"}));
+function tell(kind) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: kind}));
+  else say("The laptop program is not reachable. Check that it is running and the phone is on the same Wi-Fi.", "bad");
+}
+$("zero").onclick = () => tell("zero");
+$("start").onclick = () => tell("start");
+$("stop").onclick = () => tell("stop");
 
 async function finish(m) {
   $("nm").textContent = motion.length;

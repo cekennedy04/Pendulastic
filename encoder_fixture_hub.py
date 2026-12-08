@@ -152,8 +152,8 @@ class Link:
         pid = self._ping_id
         fut = self.loop.create_future()
         self._pings[pid] = fut
-        self._send(f"p{pid}\n")
         try:
+            self._send(f"p{pid}\n")
             return await asyncio.wait_for(fut, PING_TIMEOUT_S)
         finally:
             self._pings.pop(pid, None)
@@ -460,7 +460,8 @@ class SerialLink(Link):
         token = random.randint(1, 2_000_000_000)
         self._zero_ack = None
         self._send(f"z{token}\n")
-        for _ in range(int(self.ZERO_WAIT_S / 0.005)):
+        end = time.monotonic() + self.ZERO_WAIT_S
+        while time.monotonic() < end:
             if self._zero_ack == token:
                 with self._lock:
                     self.token, self.restarted = token, False
@@ -485,7 +486,8 @@ class SerialLink(Link):
     async def health(self):
         seq = self._header_seq
         self._send("i\n")
-        for _ in range(120):
+        end = time.monotonic() + 0.6
+        while time.monotonic() < end:
             if self._header_seq != seq:
                 try:
                     return {"missed": int(self.header["missed"]), "invalid": int(self.header["invalid"])}
@@ -526,7 +528,9 @@ class SerialLink(Link):
                 if r[0] == "E":
                     raise HubError(f"the board refused pins {a},{b}: {r[1]}")
                 if (r[1], r[2]) == (int(a), int(b)):
-                    self._fresh_header()
+                    if not (self._fresh_header() or self._fresh_header()):
+                        raise HubError("the board took the pins but did not send its header again; run the "
+                                       "command once more to check")
                     return r[3]
             time.sleep(0.02)
         raise HubError("the board did not confirm the pins")
@@ -720,7 +724,7 @@ def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None
 def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
-    state = {"trial": None, "health0": None, "bad0": 0}
+    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False}
     busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
 
     async def page(_):
@@ -762,11 +766,13 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             kind = m.get("k")
             try:
                 if kind == "x":                       # clock exchange: stamped by the board itself
+                    if not link.connected:
+                        continue                      # /status already says so; 50 times a second need not
                     try:
                         t_us = await link.ping()
-                    except HubError:
-                        continue                      # no board: /status already says so, 50 times a second need not
-                    await sock.send_json({"k": "x", "s": m["s"], "rx": t_us, "tx": t_us})
+                    except (HubError, asyncio.TimeoutError):
+                        continue                      # a lost exchange is simply not used; Start and Stop
+                    await sock.send_json({"k": "x", "s": m["s"], "rx": t_us, "tx": t_us})   # say if the board is gone
                 elif kind == "start":
                     async with busy:
                         if state["trial"]:
@@ -790,6 +796,9 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                         link.pause_recording()                      # nothing after Stop is kept
                         try:
                             health1 = await link.health() or await link.health()
+                            if health1 is None:       # no header: a restart since the Zero cannot be ruled out
+                                raise HubError("the board stopped answering, so the recording cannot be checked: "
+                                               "nothing was saved. Check the board, press Zero, and record again")
                         except HubError:
                             link.discard_recording()
                             state["trial"] = None

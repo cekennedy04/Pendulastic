@@ -163,5 +163,8 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
   speed (invalid transitions stay 0), that 500000 baud holds on a clone board's serial chip
   (damaged lines stay 0), how each phone's browser stamps motion events, and the real size of
   the board clock error. The checks above are where each of these shows up.
+- On an Uno, Nano or Mega, sending the header (at each Start and Stop) may hold the board up
+  long enough to skip one sample. If recordings on such a board always show exactly 1 missed
+  sample, that is the cause; note it and report it, the firmware can be changed.
 - The phone page has no automated tests of its own; its logic was exercised once by hand in a
   desktop browser against the simulated board.

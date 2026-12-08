@@ -664,7 +664,7 @@ def test_figures_timed_by_the_page_are_listed_but_not_pooled(tmp_path, monkeypat
     import json
     import encoder_delay_test as D
     import encoder_esp32_csv as E
-    for name in ("pf1204_001", "pf1204_002", "pf1204_003"):
+    for name in ("pf1204_001", "pf1204_002", "pf1204_003", "pf1204_004"):
         (tmp_path / f"{name}_phone.json").write_text(json.dumps({"phone_model": "Phone C", "trial": name}))
 
     class R:
@@ -672,12 +672,76 @@ def test_figures_timed_by_the_page_are_listed_but_not_pooled(tmp_path, monkeypat
 
     def fake(phone, enc):
         r = R()
-        r.delay_ms = {"pf1204_001": 20.0, "pf1204_002": 22.0, "pf1204_003": 60.0}[phone["trial"]]
-        r.flags = ["event_time_not_page_clock"] if phone["trial"] == "pf1204_003" else []
+        r.delay_ms = {"pf1204_001": 20.0, "pf1204_002": 22.0, "pf1204_003": 60.0, "pf1204_004": -30.0}[phone["trial"]]
+        r.flags = {"pf1204_003": ["event_time_not_page_clock"], "pf1204_004": ["coarse_clock", "negative_delay"]}.get(
+            phone["trial"], [])
         return r
     monkeypatch.setattr(D, "delay_ms", fake)
     monkeypatch.setattr(E, "read_esp32_csv", lambda path, **_: None)
     rows, models = H.summarise(str(tmp_path))
-    assert len(rows) == 3 and rows[2]["delay_ms"] == 60.0
-    assert (models[0]["n"], models[0]["median_delay_ms"], models[0]["max_delay_ms"]) == (2, 21.0, 22.0)
-    assert "negative_delay" in H.NOT_COMPARABLE
+    assert len(rows) == 4 and rows[2]["delay_ms"] == 60.0 and rows[3]["delay_ms"] == -30.0
+    assert (models[0]["n"], models[0]["median_delay_ms"], models[0]["min_delay_ms"], models[0]["max_delay_ms"]) == \
+        (2, 21.0, 20.0, 22.0)
+
+
+# ---------------------------------------------------------------- review 3: the whole path, page to board
+
+def _board_session(tmp_path, monkeypatch, body):
+    """The hub's own page protocol against a SerialLink on a stand-in board."""
+    board = FakeBoard()
+    _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+
+    async def run():
+        link = H.SerialLink(say=lambda *_: None)
+        link.loop = asyncio.get_running_loop()
+        runner = web.AppRunner(H.make_app(link, str(tmp_path)))
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with ClientSession() as s, s.ws_connect(f"http://127.0.0.1:{port}/ws") as ws:
+                async def ask(kind):
+                    await ws.send_json({"k": kind})
+                    return await ws.receive_json()
+                return await body(board, link, ask)
+        finally:
+            link.close()
+            await runner.cleanup()
+    return asyncio.run(run())
+
+
+def test_page_to_board_zero_is_needed_first_and_a_restart_saves_nothing(tmp_path, monkeypatch):
+    async def body(board, link, ask):
+        first = await ask("start")                   # a hub just started: nothing is known about the count
+        zeroed = await ask("zero")
+        started = await ask("start")
+        await asyncio.sleep(0.3)
+        board.tok = 0                                # the board restarts mid-recording
+        stopped = await ask("stop")
+        again = await ask("start")                   # and the next Start asks for Zero
+        await ask("zero")
+        ok = await ask("start")
+        await asyncio.sleep(0.3)
+        return first, zeroed, started, stopped, again, ok, await ask("stop")
+    first, zeroed, started, stopped, again, ok, saved = _board_session(tmp_path, monkeypatch, body)
+    assert first["k"] == "error" and "press Zero" in first["text"]
+    assert zeroed["k"] == "zeroed" and started["k"] == "started"
+    assert stopped["k"] == "error" and "restarted during the recording" in stopped["text"]
+    assert again["k"] == "error" and "press Zero" in again["text"]
+    assert ok["k"] == "started" and saved["k"] == "stopped"
+    assert [f for f in os.listdir(tmp_path) if f.endswith(".csv")] == [saved["encoder_file"]]
+
+
+def test_a_board_that_stops_answering_at_stop_saves_nothing(tmp_path, monkeypatch):
+    """Without the header after the recording, a restart since the Zero cannot be ruled out."""
+    async def body(board, link, ask):
+        await ask("zero")
+        await ask("start")
+        await asyncio.sleep(0.2)
+        board.silent = True
+        stopped = await ask("stop")
+        return stopped, await ask("stop")
+    stopped, again = _board_session(tmp_path, monkeypatch, body)
+    assert stopped["k"] == "error" and "stopped answering" in stopped["text"]
+    assert again["text"] == "nothing is recording" and not [f for f in os.listdir(tmp_path) if f.endswith(".csv")]

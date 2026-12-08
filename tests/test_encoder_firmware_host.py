@@ -107,9 +107,9 @@ def test_commands(harness):
     assert 0 < ping[0][2] - before < 1100                                # stamped when it arrived
     assert r["after_zero"] == 0
     zero = [H.parse_line(ln) for ln in lines if ln.startswith("Z,")]
-    assert len(zero) == 1 and zero[0][1] == 7041                         # the hub's number, confirmed
+    assert len(zero) == 1 and zero[0][1] == 2000000000                         # the hub's number, confirmed
     heads = [H.parse_line(ln)[1] for ln in lines if ln.startswith("#")]
-    assert heads[0]["tok"] == "0" and heads[-1]["tok"] == "7041"         # 0 at start: how a restart shows
+    assert heads[0]["tok"] == "0" and heads[-1]["tok"] == "2000000000"         # 0 at start: how a restart shows
     assert all("sum" in h for h in heads)                                # and every header passed its check
     assert sum(ln.startswith("E,bad pins") for ln in lines) == 4         # the light, a repeat, one pin, no such pin
     assert "A,4,5,stored" in lines
