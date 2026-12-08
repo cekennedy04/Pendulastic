@@ -1672,7 +1672,8 @@ if (typeof document !== 'undefined') {
       // the chart, so overstating it is the one thing it must not do.
       const withTrials = sessions.filter((s) => (trialsBySession[s.id] || []).length > 0);
       return {
-        points: sessionSeries(sessions, trialsBySession, { scoreOf: scoreStoredTrial }),
+        points: sessionSeries(sessions, trialsBySession,
+          { scoreOf: scoreStoredTrial, groupScoreOf: publishedGroupScore }),
         mas: masSeries(mas),
         deviceSessions: withTrials.filter((s) => !s.imported).length,
         importedSessions: withTrials.filter((s) => s.imported).length,
@@ -1824,6 +1825,29 @@ if (typeof document !== 'undefined') {
   // from the live result, so the trial just recorded counts exactly once and
   // the number on screen is the one an export would reproduce. A trial the
   // app's gate refuses is left out, as it is from the earlier score.
+  // A trial the app's gate refuses (or cannot judge) is left out of a leg's
+  // published score.
+  function refusedByGate(trial) {
+    const s = ptScoreForStoredTrial(trial);
+    return !s || s.excursion_reason != null;
+  }
+
+  // The published score of one group of stored trials (one leg in one
+  // session), or null: no wasm, no qualifying trial, or trials recorded
+  // before the published parameters were stored.
+  function publishedGroupScore(group) {
+    if (!wasmApi || typeof wasmApi.published_score_from_trials !== 'function') return null;
+    if (!group || group.length === 0) return null;
+    const list = legPublishedTrials(group, group[0].side, refusedByGate);
+    if (list.length === 0) return null;
+    try {
+      const r = JSON.parse(wasmApi.published_score_from_trials(JSON.stringify(list)));
+      return Number.isFinite(r.score) ? r.score : null;
+    } catch {
+      return null;
+    }
+  }
+
   let publishedToken = 0;
   async function renderPublishedFor(sessionId, side) {
     const wrap = el('published-score');
@@ -1836,10 +1860,7 @@ if (typeof document !== 'undefined') {
       }
       if (wasmApi && typeof wasmApi.published_score_from_trials === 'function' && sessionId) {
         const trials = await getAll(db, STORES.trials, 'by_session', sessionId);
-        const list = legPublishedTrials(trials, side, (t) => {
-          const s = ptScoreForStoredTrial(t);
-          return !s || s.excursion_reason != null;
-        });
+        const list = legPublishedTrials(trials, side, refusedByGate);
         if (list.length > 0) {
           view = publishedView(JSON.parse(wasmApi.published_score_from_trials(JSON.stringify(list))));
         }

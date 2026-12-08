@@ -39,7 +39,7 @@ export function footingOf(trial) {
 // under a leg they were never attributed to would invent a clinical fact --
 // the same reason app.js used to export `side: null` rather than defaulting to
 // 'left'.
-export function sessionSeries(sessions, trialsBySession, { scoreOf }) {
+export function sessionSeries(sessions, trialsBySession, { scoreOf, groupScoreOf = null }) {
   const out = [];
   const ordered = [...(sessions || [])].sort((a, b) => a.timestamp - b.timestamp);
 
@@ -73,7 +73,11 @@ export function sessionSeries(sessions, trialsBySession, { scoreOf }) {
         footing,
         convention,
         a0: median(group.map((t) => t.params && t.params.a0_deg)),
-        pt7: median(group.map((t) => scoreOf(t))),
+        // `pt7` is the series key the charts and exports already use. With
+        // `groupScoreOf` it holds the published score of the leg in this
+        // session (one number from the mean of the group's trials), which is
+        // what the app shows; without it, the median of per-trial scores.
+        pt7: groupScoreOf ? groupScoreOf(group) : median(group.map((t) => scoreOf(t))),
         n: group.length,
         thin: group.length < 2,
         anyUnmeasured: group.some((t) => (t.unmeasured || []).length > 0),

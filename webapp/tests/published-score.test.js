@@ -53,3 +53,33 @@ test('no qualifying trial, or an older core, shows nothing rather than a zero', 
   assert.equal(publishedView({ n_trials: 0, score: null, state: 'provisional', mean: null }), null);
   assert.equal(publishedView({ n_trials: 2, score: null, state: 'invalid_input' }), null);
 });
+
+// ---- the five-term score is off the screen (owner decision 2026-12-08) ----
+import { readFileSync } from 'node:fs';
+import { sessionSeries } from '../src/views/trends.js';
+
+test('every five-term score element is marked never-displayed, and the gate note is not', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.legacy-score\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  for (const id of ['pt-score-disclaimer', 'pt-score-unmeasured', 'pt-score-summary', 'metric-list',
+    'pt-score-breakdown-label', 'pt-score-breakdown', 'param-select']) {
+    assert.match(html, new RegExp(`id="${id}" class="legacy-score"`), id);
+  }
+  assert.doesNotMatch(html, /id="pt-score-excursion" class="legacy-score"/);
+  assert.doesNotMatch(html, /id="published-score"[^>]*legacy-score/);
+  assert.doesNotMatch(html, /PT7 composite/);
+});
+
+test('a trend point is the leg score of the session group, not a median of trial scores', () => {
+  const sessions = [{ id: 's1', timestamp: 10 }];
+  const t = (n) => ({ ...trial({ timestamp: n }), session_id: 's1', params: { a0_deg: 50 } });
+  const seen = [];
+  const points = sessionSeries(sessions, { s1: [t(1), t(2), t(3)] }, {
+    scoreOf: () => { throw new Error('per-trial score must not be used'); },
+    groupScoreOf: (group) => { seen.push(group.length); return 0.2; },
+  });
+  assert.equal(points.length, 1);
+  assert.equal(points[0].pt7, 0.2);
+  assert.deepEqual(seen, [3]);
+});

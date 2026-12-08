@@ -14,8 +14,9 @@ const LEG_COLORS = { left: '#1D4ED8', right: '#B45309', unset: '#4B5563' };
 // DOM around it: an exported figure travels without its page, and a caveat
 // that lives outside the image does not survive being pasted into a slide.
 export const PT7_CAPTIONS = [
-  'PT7 is non-monotonic in severity: a worsening leg can trend downward.',
-  'Recomputed against the current HEALTHY_REF -- recalibration moves this whole curve.',
+  'PT score as published (Popovic-Maneski 2018, eq. 1), from the mean of the trials of each leg in a session.',
+  'Two-sided: it rises with any difference from the control average, in either direction.',
+  'Recomputed against the current control reference -- a new reference moves this whole curve.',
 ];
 
 // Maps a value onto a canvas y coordinate. Canvas y grows downward, so the
