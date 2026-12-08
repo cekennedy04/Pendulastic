@@ -47,8 +47,9 @@ def test_one_changed_or_dropped_digit_fails_the_check():
     assert H.parse_line(good) == ("S", 123456, 1042)
     assert H.parse_line(good.replace("1042", "1043")) == ("X",)
     assert H.parse_line(good.replace("1042", "102")) == ("X",)
-    assert H.parse_line(good.replace("123456", "123465")) == ("S", 123465, 1042) or True   # see next line
-    # A plain sum cannot see two characters swapped; the hub's time and gap checks catch that case.
+    # What a plain sum cannot see: two characters changing places. A serial link loses or flips
+    # characters, it does not reorder them; the file's time and gap checks are the net for the rest.
+    assert H.parse_line(good.replace("123456", "123465")) == ("S", 123465, 1042)
 
 
 def test_lines_from_older_firmware_are_recognised_but_not_used():
@@ -223,7 +224,13 @@ def test_summary_groups_delay_by_phone_model(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- any board: protocol 1.0
 
-HEADER = "# pendulastic-board fw=1.1.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0"
+def headed(text):
+    """A header line as firmware 1.2.0 sends it: with its check sum on the end."""
+    return f"{text} sum={H.line_sum(text)}"
+
+
+HEADER = headed("# pendulastic-board fw=1.2.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 "
+                "invalid=0 tok=0")
 
 
 def test_new_board_lines_are_parsed():
@@ -231,7 +238,9 @@ def test_new_board_lines_are_parsed():
     assert kind == "H" and (h["board"], h["rate"], h["cfg"], h["invalid"]) == ("uno", "500", "default", "0")
     assert H.parse_line("A,4,5,stored") == ("A", 4, 5, "stored")
     assert H.parse_line("E,bad pins: two different pins") == ("E", "bad pins: two different pins")
-    assert H.firmware_version(h) == (1, 1, 0) and H.firmware_version({"fw": "0.2.0"}) < H.FIRMWARE_MIN
+    assert H.parse_line(HEADER.replace("cpr=2400", "cpr=240")) == ("X",)      # a digit lost on the wire
+    assert H.parse_line(summed("Z,7041,123456")) == ("Z", 7041, 123456)
+    assert H.firmware_version(h) == (1, 2, 0) and H.firmware_version({"fw": "0.2.0"}) < H.FIRMWARE_MIN
 
 
 def test_a_line_is_only_used_once_its_newline_arrives():
@@ -282,21 +291,28 @@ class FakeBoard:
         self.out, self.closed, self.missed, self.invalid = b"", False, 0, 0
         self.pins = "2,3"
         self.written = b""
-        self.t_us, self.streaming = 1000, True
+        self.t_us, self.streaming, self.tok, self.dead = 1000, True, 0, False
 
     def _head(self):
-        h = self.header.replace("pins=2,3", f"pins={self.pins}")
-        return h.replace("missed=0", f"missed={self.missed}").replace("invalid=0", f"invalid={self.invalid}")
+        h, had_sum = self.header.rsplit(" sum=", 1)[0], " sum=" in self.header
+        h = h.replace("pins=2,3", f"pins={self.pins}").replace("tok=0", f"tok={self.tok}")
+        h = h.replace("missed=0", f"missed={self.missed}").replace("invalid=0", f"invalid={self.invalid}")
+        return headed(h) if had_sum else h
 
     def _s(self, text):
         return (text if self.old_lines else summed(text)) + "\n"
 
     def write(self, data):
+        if self.dead:
+            raise OSError("the port is gone")
         self.written += data
         if self.silent:
             return
         for cmd in data.decode().split():
-            if cmd == "i":
+            if cmd.startswith("z"):
+                self.tok = int(cmd[1:])
+                self.out += self._s(f"Z,{self.tok},{self.t_us}").encode()
+            elif cmd == "i":
                 self.out += (self._head() + "\n").encode()
             elif cmd.startswith("p"):
                 self.out += self._s(f"P,{cmd[1:]},123456").encode()
@@ -380,7 +396,7 @@ def test_old_firmware_is_refused(monkeypatch):
     old = "# pendulastic-teensy fw=0.2.0 cpr=2400 rate=1000 pins=2,3 missed=0"
     board = FakeBoard(header=old, old_lines=True)
     _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
-    with pytest.raises(H.HubError, match="0.2.0.*needs 1.1.0"):
+    with pytest.raises(H.HubError, match="0.2.0.*needs 1.2.0"):
         H.SerialLink()
     assert board.closed
 
@@ -509,7 +525,7 @@ def test_a_restarted_board_must_be_zeroed_before_recording(tmp_path):
             await ws.send_json({"k": "start"})
             return refused, await ws.receive_json()
     refused, started = asyncio.run(_session(tmp_path, body))
-    assert refused["k"] == "error" and "restarted" in refused["text"] and "Zero" in refused["text"]
+    assert refused["k"] == "error" and "not been zeroed" in refused["text"] and "Zero" in refused["text"]
     assert started["k"] == "started"
 
 
@@ -519,42 +535,111 @@ def test_a_restart_during_a_recording_saves_nothing(tmp_path):
     assert not [f for f in os.listdir(tmp_path) if f.endswith(".csv")]
 
 
-def test_the_link_notices_a_restart_two_ways(monkeypatch):
-    """A board sends its header unasked only when it starts; and its clock never runs backwards."""
-    monkeypatch.setattr(H.SerialLink, "HEADER_WAIT_S", 0.05)
-    for how in ("header", "clock"):
-        board = FakeBoard()
-        _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
-        link = H.SerialLink(say=lambda *_: None)
-        try:
-            time.sleep(0.2)
-            assert not link.restarted
-            link.start_recording()
-            if how == "header":
-                board.out += (HEADER + "\n").encode()
-            else:
-                board.t_us = 0
-            time.sleep(0.2)
-            assert link.restarted and link._restart_in_recording, how
-            link.zero()
-            assert not link.restarted
-        finally:
-            link.close()
-
-
-def test_a_header_asked_for_is_not_a_restart_and_a_damaged_one_changes_nothing(monkeypatch):
+def _zeroed_link(monkeypatch):
     board = FakeBoard()
     _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
     link = H.SerialLink(say=lambda *_: None)
+    assert link.restarted                       # nothing is known about the count until a Zero
+    asyncio.run(link.zero())
+    assert not link.restarted and board.tok == link.token and link.token > 0
+    return board, link
+
+
+@pytest.mark.parametrize("how", ["asked header", "unasked header", "header glued to a cut line",
+                                 "clock back", "clock back from the upper half"])
+def test_the_link_notices_a_restart(monkeypatch, how):
+    """After a restart the board no longer holds the number of the last Zero, and says so in
+    every header; its clock also starts again. Either is enough."""
+    board, link = _zeroed_link(monkeypatch)
     try:
-        assert link._fresh_header() and not link.restarted
+        assert asyncio.run(link.health()) == {"missed": 0, "invalid": 0} and not link.restarted
+        if how == "clock back from the upper half":
+            board.t_us = 3_000_000_000           # 50 minutes up: past half of the 32-bit clock
+            time.sleep(0.1)
+            assert not link.restarted
+        link.start_recording()
         bad0 = link.bad_lines
-        board.out += (HEADER.replace("cpr=2400", "cpr=240") + "\n").encode()     # a digit lost on the wire
-        board.out += b"S,123456,104\nS,1,2,3\n"
+        if how.startswith("clock"):
+            board.t_us = 1_700_000 if "upper" in how else 0
+        else:
+            board.tok = 0                        # what a restart does to it
+            if how == "asked header":
+                assert asyncio.run(link.health()) is not None
+            elif how == "unasked header":
+                board.out += (board._head() + "\n").encode()
+            else:
+                board.out += b"S,30000" + (board._head() + "\n").encode()
         time.sleep(0.2)
-        assert link.counts_per_rev == 2400 and link.bad_lines == bad0 + 2 and not link.restarted
+        assert link.restarted and link._restart_in_recording and link.token is None
+        if how == "header glued to a cut line":
+            assert link.bad_lines == bad0 + 1
+        asyncio.run(link.zero())
+        assert not link.restarted
     finally:
         link.close()
+
+
+def test_a_zero_the_board_does_not_confirm_is_not_believed(monkeypatch):
+    board = FakeBoard()
+    _boards(monkeypatch, {"COM9": board}, [Port("COM9")])
+    monkeypatch.setattr(H.SerialLink, "ZERO_WAIT_S", 0.1)
+    link = H.SerialLink(say=lambda *_: None)
+    try:
+        board.silent = True                      # the command is lost on the way
+        with pytest.raises(H.HubError, match="did not confirm the Zero"):
+            asyncio.run(link.zero())
+        assert link.restarted
+    finally:
+        link.close()
+
+
+def test_a_pulled_cable_is_an_error_not_a_crash(monkeypatch):
+    board, link = _zeroed_link(monkeypatch)
+    try:
+        board.dead = True
+        with pytest.raises(H.HubError, match="no longer connected"):
+            asyncio.run(link.health())
+        assert not link.connected and link.restarted
+    finally:
+        link._run = False
+
+
+def test_damaged_lines_of_every_kind_are_counted_and_change_nothing(monkeypatch):
+    board, link = _zeroed_link(monkeypatch)
+    try:
+        bad0 = link.bad_lines
+        lost_sum = HEADER.rsplit(" sum=", 1)[0]
+        for line in (HEADER.replace("cpr=2400", "cpr=240"),      # a digit lost: fails its sum
+                     HEADER.replace("invalid=0", "invalid=7"),    # a counter changed: fails its sum
+                     lost_sum,                                    # the sum itself lost
+                     "S,123456,104", "S,1,2,3", ",5000,12,44", "S5000,12,99"):
+            board.out += (line + "\n").encode()
+        time.sleep(0.3)
+        assert link.counts_per_rev == 2400 and link.bad_lines == bad0 + 7 and not link.restarted
+        assert asyncio.run(link.health()) == {"missed": 0, "invalid": 0}
+    finally:
+        link.close()
+
+
+def test_zero_is_refused_while_recording_and_the_board_gone_ends_the_recording(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            await ws.receive_json()
+            await ws.send_json({"k": "zero"})
+            refused = await ws.receive_json()
+
+            async def gone():
+                raise H.HubError("the board is no longer connected")
+            link.health = gone
+            await ws.send_json({"k": "stop"})
+            stopped = await ws.receive_json()
+            await ws.send_json({"k": "stop"})
+            return refused, stopped, await ws.receive_json()
+    refused, stopped, again = asyncio.run(_session(tmp_path, body))
+    assert refused["k"] == "error" and "Stop first" in refused["text"]
+    assert stopped["k"] == "error" and "no longer connected" in stopped["text"]
+    assert again["text"] == "nothing is recording" and not [f for f in os.listdir(tmp_path) if f.endswith(".csv")]
 
 
 def test_board_clock_rate_is_measured_against_the_laptop():
@@ -595,3 +680,4 @@ def test_figures_timed_by_the_page_are_listed_but_not_pooled(tmp_path, monkeypat
     rows, models = H.summarise(str(tmp_path))
     assert len(rows) == 3 and rows[2]["delay_ms"] == 60.0
     assert (models[0]["n"], models[0]["median_delay_ms"], models[0]["max_delay_ms"]) == (2, 21.0, 22.0)
+    assert "negative_delay" in H.NOT_COMPARABLE

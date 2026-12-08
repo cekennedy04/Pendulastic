@@ -22,15 +22,16 @@ time), so the bound covers the whole chain: Wi-Fi, this program and USB.
     python encoder_fixture_hub.py --simulate      # no board: a made-up swing, to try the page
 
 Protocol with the firmware, text lines at 500 or 1000 a second (the board says which):
-    board -> hub   "# pendulastic-board fw=1.1.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default
-                      missed=0 invalid=0"                                at start, and on "i"
+    board -> hub   "# pendulastic-board fw=1.2.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default
+                      missed=0 invalid=0 tok=0 sum=<sum>"                               at start, and on "i"
                    "S,<t_us>,<count>,<sum>"   every sample; t_us is the board's 32-bit micros()
                    "P,<id>,<t_us>,<sum>"      reply to a ping
                    <sum> is the sum of the characters before its comma, modulo 256. A line that
                    fails it is dropped and counted, never used.
                    "F,<pin>,<changes>" ... "F,done"                      reply to "f"
                    "A,<A>,<B>,stored|session"   "E,<text>"               reply to "a"
-    hub -> board   "p<id>"  ping     "z"  zero the count     "i"  send the header again
+                   "Z,<tok>,<t_us>,<sum>"     reply to "z<tok>"
+    hub -> board   "p<id>"  ping     "z<tok>"  zero the count    "i"  send the header again
                    "f"  watch every pin for 5 s     "a<A>,<B>"  use these encoder pins
 
 Every recording carries these, and the page warns about each that is not clean:
@@ -40,8 +41,11 @@ Every recording carries these, and the page warns about each that is not clean:
     damaged lines         lines that failed their check sum on the way to the laptop
     board clock ppm       how fast the board's clock ran against the laptop's (recordings of
                           5 s or more). A board without a crystal can be 1 % off.
-A board that restarts (power, cable) has lost its zero: the hub refuses to record until Zero
-is pressed again, and a recording it restarted in is not saved.
+Zero. The hub gives the board a fresh number with every Zero and the board repeats it in its
+header until it restarts (then it reads 0). The hub reads the header before and after every
+recording, so a restart of any kind (power, cable, reset button, the port being opened) cannot
+pass unseen: it refuses to record until Zero is pressed again with the arm at rest, and a
+recording a restart fell inside is not saved. Zero is needed once after the hub starts.
 
 Setting up a board:
     python encoder_fixture_hub.py --upload --board uno    # or teensy40, mega, nano, esp32, ... (erases what is there)
@@ -60,6 +64,7 @@ import ipaddress
 import json
 import math
 import os
+import random
 import socket
 import ssl
 import threading
@@ -74,7 +79,7 @@ MAX_RECORD_S = 300
 PING_TIMEOUT_S = 0.25
 BAUD = 500000
 FIRMWARE_DIR = "encoder_logger"
-FIRMWARE_MIN = (1, 1, 0)
+FIRMWARE_MIN = (1, 2, 0)
 #: USB makers whose serial ports are worth asking first (boards and the usual USB-serial chips).
 KNOWN_VIDS = (0x16C0, 0x2341, 0x2A03, 0x1A86, 0x10C4, 0x0403, 0x303A, 0x2E8A, 0x239A, 0x1B4F, 0x0483)
 BOARD_ALIASES = {
@@ -102,7 +107,7 @@ class Link:
         self._host = []                           # laptop time of each kept sample, seconds
         self.rec_host = []
         self._paused = False
-        self.restarted = False                    # the board restarted since the last Zero
+        self.restarted = False                    # the board's count is not known to start from a Zero
         self._restart_in_recording = False
         self.bad_lines = 0                        # lines whose check sum did not match
         self.last = (0, 0)
@@ -153,9 +158,13 @@ class Link:
         finally:
             self._pings.pop(pid, None)
 
-    def zero(self):
-        self._send("z\n")
-        self.restarted = False
+    async def zero(self):
+        """Zero the count. Raises HubError unless the board confirms it."""
+        raise NotImplementedError
+
+    def discard_recording(self):
+        with self._lock:
+            self._recording, self._host, self._paused = None, [], False
 
     async def health(self):
         """{"missed": n, "invalid": n} as the board counts them now, or None if it did not say."""
@@ -179,20 +188,27 @@ def line_sum(text: str) -> int:
 
 def parse_line(line: str):
     """One whole line from the board ->
-    ("S", t_us, count) | ("P", id, t_us) | ("F", pin, changes) | ("F", None, None) |
+    ("S", t_us, count) | ("P", id, t_us) | ("Z", token, t_us) | ("F", pin, changes) | ("F", None, None) |
     ("A", a, b, how) | ("E", text) | ("H", dict) |
     ("L",) a sample or ping line from firmware older than 1.1.0 (no check sum; not used) |
-    ("X",) a sample or ping line that arrived damaged | None for anything else."""
+    ("X",) a line that arrived damaged | None for anything else.
+    A header from firmware 1.2.0 on ends " sum=<sum>"; one that fails it is ("X",). A header
+    with no sum (older firmware) is returned without a "sum" key, for the caller to refuse."""
     line = line.strip()
     if not line:
         return None
     if line.startswith("# pendulastic-"):
-        return ("H", dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv))
+        h = dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv)
+        if "sum" in h:
+            cut = line.rfind(" sum=")
+            if not h["sum"].isdigit() or int(h["sum"]) != line_sum(line[:cut]) or line[cut + 5:] != h["sum"]:
+                return ("X",)
+        return ("H", h)
     if line.startswith("E,"):
         return ("E", line[2:])
     parts = line.split(",")
     try:
-        if parts[0] in ("S", "P"):
+        if parts[0] in ("S", "P", "Z"):
             if len(parts) == 3:
                 int(parts[1]), int(parts[2])
                 return ("L",)
@@ -206,7 +222,7 @@ def parse_line(line: str):
         if parts[0] == "A" and len(parts) == 4:
             return ("A", int(parts[1]), int(parts[2]), parts[3])
     except ValueError:
-        return ("X",) if parts[0] in ("S", "P") else None
+        return ("X",) if parts[0] in ("S", "P", "Z") else None
     return None
 
 
@@ -234,15 +250,22 @@ class MicrosClock:
         self._last32 = None
         self._high = 0
 
+    #: A wrap is only a wrap if the last sample was this close to the top and the new one this
+    #: close to the bottom. (The sample stream pauses for up to 6 s during a pin search.)
+    WRAP_EDGE = 10_000_000
+
+    def _wrapped(self, t: int) -> bool:
+        return self._last32 is not None and self._last32 > self.WRAP - self.WRAP_EDGE and t < self.WRAP_EDGE
+
     def went_back(self, t: int) -> bool:
         """True if `t` is earlier than the last sample and is not a wrap: a running board's
         clock never does that, so the board restarted."""
-        return self._last32 is not None and 0 < self._last32 - t <= self.WRAP // 2
+        return self._last32 is not None and t < self._last32 and not self._wrapped(t)
 
     def sample(self, t: int) -> int:
         if t >= self.WRAP:                        # a board that already sends more than 32 bits
             return t
-        if self._last32 is not None and self._last32 - t > self.WRAP // 2:
+        if self._last32 is not None and t < self._last32 and self._wrapped(t):
             self._high += self.WRAP
         self._last32 = t
         return self._high + t
@@ -273,9 +296,11 @@ class SerialLink(Link):
     """A real board. With no port named, each USB serial device is listened to in turn and the
     one already sending the fixture's lines is used. Nothing is written to a device until it has
     shown itself to be the fixture board: some other instrument on USB must not be sent
-    commands it could act on. A port named with --port is the owner's word and is asked at once."""
+    commands it could act on. (Opening a port does restart most Arduino-type boards; that
+    cannot be avoided, so unplug other such instruments or name the port.) A port named with
+    --port is the owner's word and is asked at once."""
     HELLO_S = 6.0            # an Uno restarts when its port is opened and takes about 2 s to speak
-    HEADER_WAIT_S = 2.0      # a header this long after it was asked for was not asked for
+    ZERO_WAIT_S = 1.0
 
     def __init__(self, port=None, say=print):
         super().__init__()
@@ -285,7 +310,8 @@ class SerialLink(Link):
         self._clock = MicrosClock()
         self.header = {}
         self._header_seq = 0
-        self._asked_at = 0.0
+        self.token = None                         # the number given with the last confirmed Zero
+        self._zero_ack = None
         self._ours = 0                            # sample lines seen, good or old-style
         self.pins = None
         self.found = collections.deque()
@@ -316,8 +342,9 @@ class SerialLink(Link):
             self._ser.close()
             raise HubError(f"the board runs fixture firmware {self.header.get('fw', '?')}; this hub needs "
                            f"{'.'.join(map(str, FIRMWARE_MIN))} or newer. Upload again with --upload.")
+        self._clock = MicrosClock()               # opening the port may have restarted the board
+        self.restarted = True                     # nothing is known about its count until a Zero
         self.connected = True
-        self.restarted = False
         self._run = True
         threading.Thread(target=self._reader, daemon=True).start()
         if self.header.get("cfg") == "default":
@@ -327,15 +354,14 @@ class SerialLink(Link):
     def _hello(self, ser, ask_at_once=False) -> bool:
         """True once this device has sent the fixture header. The header is only asked for after
         the device has sent sample lines of its own accord (or the port was named)."""
-        end, next_ask = time.time() + self.HELLO_S, 0.0
-        while time.time() < end:
-            if (ask_at_once or self._ours >= 3) and time.time() >= next_ask:
+        end, next_ask = time.monotonic() + self.HELLO_S, 0.0
+        while time.monotonic() < end:
+            if (ask_at_once or self._ours >= 3) and time.monotonic() >= next_ask:
                 try:
-                    self._asked_at = time.time()
                     ser.write(b"i\n")
                 except Exception:
                     return False
-                next_ask = time.time() + 0.5
+                next_ask = time.monotonic() + 0.5
             try:
                 data = ser.read(ser.in_waiting or 1)
             except Exception:
@@ -347,23 +373,33 @@ class SerialLink(Link):
         return False
 
     def _line(self, text):
+        cut = text.find("# pendulastic-")
+        if cut > 0:                               # a restart cut a sample line short; the header follows it
+            self.bad_lines += 1
+            text = text[cut:]
         try:
             got = parse_line(text)
         except Exception:
             got = ("X",)
         if got is None:
+            if text.strip() and self.connected:   # this firmware sends nothing the hub does not know
+                self.bad_lines += 1
             return
         if got[0] == "X":
             self.bad_lines += 1
         elif got[0] == "L":
             self._ours += 1
+            if self.connected:                    # a comma was lost: firmware this new sends no such line
+                self.bad_lines += 1
         elif got[0] == "S":
             self._ours += 1
-            if self._clock.went_back(got[1]) and self.connected:
+            if self.connected and self._clock.went_back(got[1]):
                 self._restart()
             self._sample(self._clock.sample(got[1]), got[2])
         elif got[0] == "P":
             self._ping_reply(got[1], self._clock.near(got[2]))
+        elif got[0] == "Z":
+            self._zero_ack = got[1]
         elif got[0] == "F":
             self.found.append((got[1], got[2]))
         elif got[0] in ("A", "E"):
@@ -372,16 +408,21 @@ class SerialLink(Link):
             self._header(got[1])
 
     def _header(self, h):
+        new_enough = firmware_version(h) >= FIRMWARE_MIN
+        if "sum" not in h and (self.connected or new_enough):
+            self.bad_lines += 1                   # lost its check sum on the way: not believed
+            return
         try:
             cpr, rate = int(h["cpr"]), int(h["rate"])
+            tok = int(h.get("tok", 0)) if new_enough else 0
         except (KeyError, ValueError):
             self.bad_lines += 1
             return
         if cpr <= 0 or rate <= 0 or (self.connected and (cpr, rate) != (self.counts_per_rev, self.sample_rate_hz)):
-            self.bad_lines += 1                   # a damaged header must not change the scale
+            self.bad_lines += 1
             return
-        if self.connected and time.time() - self._asked_at > self.HEADER_WAIT_S:
-            self._restart()                       # a board only sends it unasked when it starts
+        if self.connected and self.token is not None and tok != self.token:
+            self._restart()                       # the board no longer holds the number of the last Zero
         self.header = h
         self.firmware = f"{h.get('board', 'board')}-{h.get('fw', 'unknown')}"
         self.counts_per_rev, self.sample_rate_hz = cpr, rate
@@ -391,20 +432,41 @@ class SerialLink(Link):
     def _restart(self):
         """The board started again: its count is back at 0 wherever the arm was, and its clock
         is back near 0. A recording under way is no longer one recording."""
-        self.restarted = True
         self._clock = MicrosClock()
         with self._lock:
-            self._restart_in_recording = self._recording is not None
+            self.restarted = True
+            self.token = None
+            self._restart_in_recording |= self._recording is not None
 
     def _reader(self):
         while self._run:
             try:
                 data = self._ser.read(self._ser.in_waiting or 1)
             except Exception:
-                self.connected = False
+                self._lost()
                 return
             for line in self._buf.feed(data):
                 self._line(line)
+
+    def _lost(self):
+        """The port is gone (cable pulled, or a native-USB board restarted)."""
+        self.connected = False
+        with self._lock:
+            self.restarted = True
+            self.token = None
+            self._restart_in_recording |= self._recording is not None
+
+    async def zero(self):
+        token = random.randint(1, 2_000_000_000)
+        self._zero_ack = None
+        self._send(f"z{token}\n")
+        for _ in range(int(self.ZERO_WAIT_S / 0.005)):
+            if self._zero_ack == token:
+                with self._lock:
+                    self.token, self.restarted = token, False
+                return
+            await asyncio.sleep(0.005)
+        raise HubError("the board did not confirm the Zero. Press Zero again")
 
     def describe(self) -> str:
         h = self.header
@@ -412,7 +474,7 @@ class SerialLink(Link):
 
     def _fresh_header(self, wait_s=0.6):
         seq = self._header_seq
-        self._ask()
+        self._send("i\n")
         end = time.time() + wait_s
         while time.time() < end:
             if self._header_seq != seq:
@@ -422,7 +484,7 @@ class SerialLink(Link):
 
     async def health(self):
         seq = self._header_seq
-        self._ask()
+        self._send("i\n")
         for _ in range(120):
             if self._header_seq != seq:
                 try:
@@ -469,12 +531,15 @@ class SerialLink(Link):
             time.sleep(0.02)
         raise HubError("the board did not confirm the pins")
 
-    def _ask(self):
-        self._asked_at = time.time()
-        self._send("i\n")
-
     def _send(self, text):
-        self._ser.write(text.encode("ascii"))
+        if not self.connected and self._run:
+            raise HubError("the board is no longer connected: check the cable, then start the hub again")
+        try:
+            self._ser.write(text.encode("ascii"))
+        except Exception:
+            self._lost()
+            raise HubError("the board is no longer connected: check the cable, then start the hub "
+                           "again") from None
 
     def close(self):
         self._run = False
@@ -523,7 +588,7 @@ class SimLink(Link):
     async def ping(self):
         return self.now_us()
 
-    def zero(self):
+    async def zero(self):
         self.restarted = False
 
     def _send(self, text):
@@ -549,8 +614,9 @@ def choose_pins(found):
 
 
 #: Flags that make a delay figure a different quantity from the others (timed when the page
-#: received the sample, not when the sensor took it), so it is listed but not pooled.
-NOT_COMPARABLE = {"event_time_not_page_clock"}
+#: received the sample, not when the sensor took it) or an impossible one, so it is listed but
+#: not pooled.
+NOT_COMPARABLE = {"event_time_not_page_clock", "negative_delay"}
 
 
 def summarise(out_dir):
@@ -655,6 +721,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
     state = {"trial": None, "health0": None, "bad0": 0}
+    busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
 
     async def page(_):
         return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
@@ -665,7 +732,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
         name, state["trial"] = state["trial"], None
         health0, state["health0"] = state["health0"], None
         bad = link.bad_lines - state["bad0"]
-        if link._restart_in_recording:
+        if link._restart_in_recording or link.restarted:
             raise HubError("the board restarted during the recording (power or cable): nothing was saved. "
                            "Put the arm at rest, press Zero, and record again")
         if len(rec) < 10:
@@ -695,30 +762,46 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             kind = m.get("k")
             try:
                 if kind == "x":                       # clock exchange: stamped by the board itself
-                    t_us = await link.ping()
+                    try:
+                        t_us = await link.ping()
+                    except HubError:
+                        continue                      # no board: /status already says so, 50 times a second need not
                     await sock.send_json({"k": "x", "s": m["s"], "rx": t_us, "tx": t_us})
                 elif kind == "start":
-                    if state["trial"]:
-                        raise HubError(f"{state['trial']} is still recording; stop it first")
-                    if link.restarted:
-                        raise HubError("the board has restarted, so its count is no longer measured from the "
-                                       "rest position: let the arm hang at rest, press Zero, then Start")
-                    if not link.connected:
-                        raise HubError("the board is no longer connected: check the cable and start the hub again")
-                    state["health0"] = await link.health()     # before the first sample is kept
-                    state["bad0"] = link.bad_lines
-                    state["trial"] = next_trial_name(out_dir)
-                    link.start_recording()
+                    async with busy:
+                        if state["trial"]:
+                            raise HubError(f"{state['trial']} is still recording; stop it first")
+                        if not link.connected:
+                            raise HubError("the board is no longer connected: check the cable and start the hub again")
+                        health0 = await link.health() or await link.health()     # also shows a restart
+                        if link.restarted:
+                            raise HubError("the encoder has not been zeroed since the board (or the hub) last "
+                                           "started: let the arm hang at rest, press Zero, then Start")
+                        if health0 is None:
+                            raise HubError("the board did not answer when asked for its counters; try Start again")
+                        state["health0"], state["bad0"] = health0, link.bad_lines
+                        state["trial"] = next_trial_name(out_dir)
+                        link.start_recording()
                     await sock.send_json({"k": "started", "trial": state["trial"]})
                 elif kind == "stop":
-                    if not state["trial"]:
-                        raise HubError("nothing is recording")
-                    link.pause_recording()                      # nothing after Stop is kept
-                    name, n, warn = stop_and_write(await link.health())
+                    async with busy:
+                        if not state["trial"]:
+                            raise HubError("nothing is recording")
+                        link.pause_recording()                      # nothing after Stop is kept
+                        try:
+                            health1 = await link.health() or await link.health()
+                        except HubError:
+                            link.discard_recording()
+                            state["trial"] = None
+                            raise
+                        name, n, warn = stop_and_write(health1)
                     await sock.send_json({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
                                           "samples": n, "warnings": warn})
                 elif kind == "zero":
-                    link.zero()
+                    async with busy:
+                        if state["trial"]:
+                            raise HubError("a recording is running: Zero would put a step in it. Stop first")
+                        await link.zero()
                     await sock.send_json({"k": "zeroed"})
             except asyncio.TimeoutError:
                 await sock.send_json({"k": "error", "text": "the board did not answer a clock ping"})

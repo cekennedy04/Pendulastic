@@ -46,7 +46,7 @@
 const $ = id => document.getElementById(id);
 let ws, recording = false, motionOn = false, trial = null, wake = null;
 let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
-let seen = 0, noRate = 0, lastInterval = null;
+let seen = 0, noRate = 0, noStamp = 0, lastInterval = null;
 
 // How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
 // privacy modes round to 100 ms, which makes a delay figure meaningless. The hub is told.
@@ -74,13 +74,13 @@ function connect() {
       if (rtt < bestRtt) { bestRtt = rtt; $("rtt").textContent = rtt.toFixed(1) + " ms"; }
       if (recording) { exchanges.push([m.s, m.rx, m.tx, recv]); $("nx").textContent = exchanges.length; }
     } else if (m.k === "started") {
-      trial = m.trial; recording = true; motion = []; hme = []; exchanges = [];
+      trial = m.trial; recording = true; motion = []; hme = []; exchanges = []; noStamp = 0;
       $("start").disabled = true; $("stop").disabled = false;
       say("Recording " + trial + ". Wait two seconds, then release.");
     } else if (m.k === "stopped") {
       recording = false; $("stop").disabled = true; $("start").disabled = false;
       finish(m);
-    } else if (m.k === "zeroed") { say("Encoder zeroed."); }
+    } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
     else if (m.k === "error") { say(m.text, "bad"); }
   };
 }
@@ -93,11 +93,18 @@ setInterval(async () => {
     const s = await (await fetch("/status")).json();
     $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
+    if (!s.recording && recording) {
+      // The hub ended the recording without saving it (a restart, or the board went away);
+      // its message is already on the page. Put the buttons back.
+      recording = false; $("stop").disabled = true; $("start").disabled = false;
+    } else if (!s.recording && !recording && !$("stop").disabled) {
+      $("stop").disabled = true; $("start").disabled = false;
+    }
     if (s.recording && !recording && $("stop").disabled) {
       // The page was reloaded while the hub was recording: let it be stopped from here.
       $("stop").disabled = false; $("start").disabled = true;
-      say("The hub is still recording " + s.recording + " (this page was reloaded, so the phone's part is " +
-          "lost). Press Stop to end it, then record again.", "bad");
+      say("The hub is recording " + s.recording + ", started from another page or before this page was " +
+          "reloaded (a reload loses the phone's part). Stop is available here.");
     }
   } catch (e) { $("board").textContent = "hub not reachable"; }
 }, 300);
@@ -109,7 +116,9 @@ function onMotion(e) {
   if (r.beta == null || r.gamma == null || r.alpha == null) noRate++;
   if (!recording) return;
   // The event's own stamp when the browser gives one; otherwise the time it reached the page.
-  const ts = (typeof e.timeStamp === "number" && e.timeStamp > 0) ? e.timeStamp : now;
+  const stamped = typeof e.timeStamp === "number" && e.timeStamp > 0;
+  const ts = stamped ? e.timeStamp : now;
+  if (!stamped) noStamp++;
   motion.push([ts, a.x, a.y, a.z, r.beta, r.gamma, r.alpha]);
   hme.push(now - ts);
   if (typeof e.interval === "number") lastInterval = e.interval;
@@ -152,7 +161,7 @@ async function finish(m) {
   }
   say("Saved " + m.encoder_file + ". Sending the phone recording…");
   const body = {version: 2, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
-                motion: motion, handler_minus_event_ms: hme, exchanges: exchanges,
+                motion: motion, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
                 clock_step_ms: clockStep(), motion_interval_reported: lastInterval};
   try {
     const r = await (await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},

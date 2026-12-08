@@ -21,16 +21,19 @@
 // "a<A>,<B>" changes them at once and stores them where the board has storage.
 //
 // Lines sent ('\n' ended):
-//   # pendulastic-board fw=1.1.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0
-//                                   at start and in reply to "i"
+//   # pendulastic-board fw=1.2.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default missed=0 invalid=0 tok=0 sum=<sum>
+//                                   at start and in reply to "i". tok is the number the hub gave with
+//                                   its last "z<tok>"; it is 0 again after any restart, which is how
+//                                   the hub knows the count no longer starts from its zero
 //   S,<t_us>,<count>,<sum>          every sample. t_us is micros(): 32 bits, wraps after 71.6 min;
 //                                   the hub carries the wraps
 //   P,<id>,<t_us>,<sum>             reply to "p<id>"
+//   Z,<tok>,<t_us>,<sum>            reply to "z<tok>": the count is now 0
 //                                   <sum> is the sum of the characters before its comma, modulo 256:
 //                                   a line damaged on a plain serial link is dropped, not believed
 //   F,<pin>,<changes> ... F,done    reply to "f"
 //   A,<A>,<B>,stored|session        reply to "a<A>,<B>"       E,<text>   a refused command
-// Commands ('\n' ended): "p<id>" ping, "z" zero the count, "i" header, "f" find pins, "a<A>,<B>" set pins.
+// Commands ('\n' ended): "p<id>" ping, "z<tok>" zero the count, "i" header, "f" find pins, "a<A>,<B>" set pins.
 //
 // Two health counters, both in the header line:
 //   missed   samples that were skipped because the loop ran late (the stream has a hole there)
@@ -39,7 +42,7 @@
 
 #include <Arduino.h>
 
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.2.0"
 
 const long COUNTS_PER_REV = 2400;          // 600 pulses per turn x 4 edges
 const unsigned long BAUD = 500000UL;       // exact on 16 MHz AVR; ignored by native-USB boards
@@ -97,6 +100,7 @@ int pin_a = DEFAULT_A, pin_b = DEFAULT_B;
 const char *cfg = "default";
 
 volatile long count = 0;
+unsigned long token = 0;                   // from the hub's last "z<tok>"; 0 since this start
 volatile uint8_t prev_state = 0;
 volatile unsigned long invalid = 0;
 unsigned long missed = 0;
@@ -206,47 +210,69 @@ static void send_pair(char tag, uint32_t a_is_unsigned, long b, bool b_signed, c
   Serial.write((const uint8_t *)line, (size_t)(p - line));
 }
 
-static void print_board() {
+// The header is sent in pieces; each piece is added to its check sum as it goes.
+static uint8_t head_sum;
+static void emit(const char *s) {
+  size_t n = 0;
+  for (; s[n]; n++) head_sum = (uint8_t)(head_sum + (uint8_t)s[n]);
+  Serial.write((const uint8_t *)s, n);
+}
+static void emit_u(unsigned long v) {
+  char b[12];
+  *put_u32(b, (uint32_t)v) = 0;
+  emit(b);
+}
+
+static void emit_board() {
 #if defined(ARDUINO_TEENSY40)
-  Serial.print(F("teensy40"));
+  emit("teensy40");
 #elif defined(ARDUINO_TEENSY41)
-  Serial.print(F("teensy41"));
+  emit("teensy41");
 #elif defined(TEENSYDUINO)
-  Serial.print(F("teensy"));
+  emit("teensy");
 #elif defined(ARDUINO_AVR_UNO)
-  Serial.print(F("uno"));
+  emit("uno");
 #elif defined(ARDUINO_AVR_NANO)
-  Serial.print(F("nano"));
+  emit("nano");
 #elif defined(ARDUINO_AVR_MEGA2560)
-  Serial.print(F("mega"));
+  emit("mega");
 #elif defined(ARDUINO_AVR_LEONARDO)
-  Serial.print(F("leonardo"));
+  emit("leonardo");
 #elif defined(ARDUINO_BOARD)
-  for (const char *s = ARDUINO_BOARD; *s; s++) Serial.print(*s == ' ' ? '_' : *s);
+  for (const char *s = ARDUINO_BOARD; *s; s++) {
+    char c[2] = {(char)(*s == ' ' ? '_' : *s), 0};
+    emit(c);
+  }
 #elif defined(__AVR__)
-  Serial.print(F("avr"));
+  emit("avr");
 #else
-  Serial.print(F("unknown"));
+  emit("unknown");
 #endif
 }
 
 static void header() {
-  Serial.print(F("# pendulastic-board fw=" FW_VERSION " board="));
-  print_board();
-  Serial.print(F(" cpr="));
-  Serial.print(COUNTS_PER_REV);
-  Serial.print(F(" rate="));
-  Serial.print(RATE_HZ);
-  Serial.print(F(" pins="));
-  Serial.print(pin_a);
-  Serial.print(',');
-  Serial.print(pin_b);
-  Serial.print(F(" cfg="));
-  Serial.print(cfg);
-  Serial.print(F(" missed="));
-  Serial.print(missed);
-  Serial.print(F(" invalid="));
-  Serial.println(read_invalid());
+  head_sum = 0;
+  emit("# pendulastic-board fw=" FW_VERSION " board=");
+  emit_board();
+  emit(" cpr=");
+  emit_u((unsigned long)COUNTS_PER_REV);
+  emit(" rate=");
+  emit_u(RATE_HZ);
+  emit(" pins=");
+  emit_u((unsigned long)pin_a);
+  emit(",");
+  emit_u((unsigned long)pin_b);
+  emit(" cfg=");
+  emit(cfg);
+  emit(" missed=");
+  emit_u(missed);
+  emit(" invalid=");
+  emit_u(read_invalid());
+  emit(" tok=");
+  emit_u(token);
+  uint8_t sum = head_sum;                     // of everything before " sum="
+  Serial.print(F(" sum="));
+  Serial.println(sum);
 }
 
 // Watch every safe pin for five seconds while the encoder is turned by hand.
@@ -354,6 +380,11 @@ static void handle(const char *c) {
     noInterrupts();
     count = 0;
     interrupts();
+    token = 0;
+    for (const char *d = c + 1; *d >= '0' && *d <= '9'; d++) token = token * 10UL + (unsigned long)(*d - '0');
+    char id[12];
+    *put_u32(id, (uint32_t)token) = 0;
+    send_pair('Z', micros(), 0, false, id);   // the hub waits for this before it trusts the zero
   } else if (c[0] == 'i') {
     header();
   } else if (c[0] == 'f') {

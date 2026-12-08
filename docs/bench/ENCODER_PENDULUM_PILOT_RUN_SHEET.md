@@ -1,7 +1,7 @@
 # Encoder pendulum pilot: run sheet
 
 Status 2026-12-08: written before any hardware has run. The laptop program and the phone page
-are tested against a simulated encoder only. The board program (firmware 1.1.0) builds for the
+are tested against a simulated encoder only. The board program (firmware 1.2.0) builds for the
 boards listed below and its logic passes on a simulated board; it has never run on a real one.
 The phone page has been run in a desktop browser only, never on a phone. Printed parts are
 drafts. Correct this sheet as each step is first done for real.
@@ -84,9 +84,18 @@ recording.
 - **Not reported:** if the board did not answer when asked for its counters, the file says
   `unknown` and angle analysis refuses it, the same as for a known signal error.
 
-If the board restarts (a knocked cable, a brown-out), its count starts again from 0 wherever
-the arm was. The hub notices, refuses to start a recording until Zero is pressed with the arm
-at rest, and does not save a recording the restart fell inside.
+**Zero comes first.** Press Zero with the arm hanging at rest once after the hub starts, and
+again whenever the page asks. The hub gives the board a new number with each Zero and the board
+confirms it; the page says "the board confirmed it". After any restart (a brown-out, the reset
+button, the hub opening the port) the board has forgotten that number, and the hub reads it
+before and after every recording. So it refuses to start a recording until Zero is pressed, and
+does not save a recording a restart fell inside. Zero is refused while a recording is running.
+
+If the USB cable comes out, the page shows "not connected". Plug it back in, start the hub
+again, and press Zero.
+
+Every line the board sends, the header included, carries a check sum; a line that fails it is
+dropped and counted, never used.
 
 When no port is named the hub only listens to each USB serial device, and sends nothing to one
 until it has seen the fixture's own lines coming from it.
@@ -103,7 +112,9 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
       the arm comes back to within 0.3 deg of 0.
 - [ ] Time 20 swings with a stopwatch: the period from the file agrees (checks the board's clock).
 - [ ] Note `board_clock_ppm` from a 30 s recording. Under 100 on a crystal board.
-- [ ] Pull the USB cable and plug it back in: the hub refuses to record until Zero is pressed.
+- [ ] Start the hub and press Start without Zero: it refuses and asks for Zero.
+- [ ] Press the board's reset button (if it has one), then Start: it refuses and asks for Zero.
+- [ ] Pull the USB cable: the page shows "not connected" and Start gives a plain message.
 - [ ] Once, leave the hub running for 75 minutes and record a swing: time runs on through the
       board clock's 71.6 minute wrap.
 - [ ] Hold the arm on the 20, 40 and 60 deg pegs: note what the page reads at each.

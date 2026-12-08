@@ -63,7 +63,7 @@ def make(tmp_path, *, seed=1, dur_s=60.0, delay_ms=DELAY_MS, drift_ppm=0.0, down
     tx = rx + 200.0
     recv = np.round(send + up + 0.2 + dn)
     phone = {"version": 1, "phone_model": "synthetic", "encoder_file": enc_path.name, "motion": motion,
-             "handler_minus_event_ms": list(3.0 + hme_spread_ms * rng.random(200)),
+             "handler_minus_event_ms": list(3.0 + hme_spread_ms * rng.random(len(motion))),
              "exchanges": np.c_[send, rx, tx, recv].tolist()}
     return phone, read_esp32_csv(enc_path), enc_path
 
@@ -392,3 +392,18 @@ def test_unknown_board_health_is_flagged(tmp_path):
     t = path.read_text().replace("t_us,count", "# missed_samples=unknown\n# invalid_transitions=unknown\nt_us,count", 1)
     path.write_text(t, newline="\n")
     assert "encoder_health_unknown" in D.delay_ms(phone, read_esp32_csv(path, allow_signal_errors=True)).flags
+
+
+def test_an_unstamped_or_unchecked_event_stream_says_so(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["events_without_stamp"] = 12
+    assert "event_time_not_page_clock" in D.delay_ms(phone, enc).flags
+    phone["events_without_stamp"] = 0
+    phone["handler_minus_event_ms"] = phone["handler_minus_event_ms"][:200]
+    assert D.delay_ms(phone, enc).flags == ["event_stamp_unchecked"]
+
+
+def test_a_short_recording_on_a_crystal_board_is_not_called_off(tmp_path):
+    """Over 8 s the fitted rate is loose by hundreds of ppm; that is not a board clock fault."""
+    phone, enc, _ = make(tmp_path, dur_s=8.0, drift_ppm=40.0, jitter_ms=6.0, n_exch=120)
+    assert "board_clock_off" not in D.delay_ms(phone, enc).flags

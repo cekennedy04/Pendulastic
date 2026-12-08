@@ -187,6 +187,10 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
         flags.append("event_time_not_page_clock")
     elif lag is not None and lag > EVENT_LAG_FLAG_MS:
         flags.append("event_stamp_offset")        # the delay may be understated by up to `lag`
+    elif lag is None:
+        flags.append("event_stamp_unchecked")     # the page did not say how late each event reached it
+    if phone.get("events_without_stamp") and "event_time_not_page_clock" not in flags:
+        flags.append("event_time_not_page_clock")  # the browser gave no stamp: the page used arrival times
     keep = np.isfinite(m[:, 0]) & np.isfinite(m[:, 4:7]).all(axis=1)
     if keep.sum() < 100:
         raise DelayTestError("this phone sent no rotation rate (it has no gyroscope, or the browser withholds "
@@ -205,7 +209,9 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
     if step_ms > ROUNDING_MS:
         flags.append("coarse_clock")
     clock = clock_offset(phone.get("exchanges", []), span_ms=(m[0, 0], m[-1, 0]), rounding_ms=rounding_ms)
-    if abs(clock.drift_ppm) > BOARD_CLOCK_FLAG_PPM:
+    # The fitted rate is only known to about twice the bound over the span; flag what is clear of that.
+    rate_slack_ppm = 2e6 * clock.bound_ms / max(m[-1, 0] - m[0, 0], 1.0)
+    if abs(clock.drift_ppm) - rate_slack_ppm > BOARD_CLOCK_FLAG_PPM:
         flags.append("board_clock_off")
     if len(hme) and np.percentile(hme, 99) - np.percentile(hme, 1) > TIMELINE_SPREAD_LIMIT_MS:
         flags.append("timeline_spread")
