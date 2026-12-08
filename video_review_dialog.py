@@ -598,7 +598,7 @@ class AnnotatedVideoReviewDialog(tk.Toplevel):
             dy = int(py * self._display_scale)
             _cv2.circle(overlay, (dx, dy), 6, (0, 255, 255), 2)
         rgb = _cv2.cvtColor(overlay, _cv2.COLOR_BGR2RGB)
-        self._photo = ImageTk.PhotoImage(Image.fromarray(rgb))
+        self._photo = ImageTk.PhotoImage(Image.fromarray(rgb), master=self._image_label)
         self._image_label.configure(image=self._photo)
 
     # ------------------------------------------------------------------

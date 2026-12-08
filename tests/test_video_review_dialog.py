@@ -2729,3 +2729,24 @@ def test_on_retrack_done_without_detection_info_reports_plain_complete_message(
     status = dlg.status_var.get().lower()
     assert status == "retrack complete from frame 0."
     dlg.destroy()
+
+
+@pytest.mark.skipif(not _CV2_OK, reason="cv2 not installed")
+def test_dialog_renders_when_another_tk_root_is_the_default(tmp_path, monkeypatch):
+    """An image made without master= belongs to tkinter's default root. With
+    more than one Tk() in the process (any other GUI test file run first) the
+    dialog's label then cannot find it: 'image "pyimageN" doesn't exist'."""
+    from video_review_dialog import AnnotatedVideoReviewDialog
+    video_path = str(tmp_path / "review.avi")
+    _write_test_video(video_path, 4)
+    r = _get_root()
+    other = tk.Tk()
+    other.withdraw()
+    monkeypatch.setattr(tk, "_default_root", other)
+    try:
+        dlg = AnnotatedVideoReviewDialog(
+            r, video_path, angles=[1.0] * 4, landmarks=[None] * 4,
+            fps=30.0, leg="right", engine=_FakeEngine())
+        dlg.destroy()
+    finally:
+        other.destroy()
