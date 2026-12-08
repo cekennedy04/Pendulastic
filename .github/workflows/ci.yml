@@ -189,6 +189,7 @@ jobs:
             tests/test_encoder_esp32_csv.py \
             tests/test_encoder_delay_test.py \
             tests/test_encoder_fixture_hub.py \
+            tests/test_encoder_firmware_host.py \
             tests/test_lateral_motion_by_group.py \
             tests/test_abstract_imu_optitrack.py \
             tests/test_lateral_swing_components.py \
