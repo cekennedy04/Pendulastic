@@ -29,6 +29,7 @@ import { renderFigure, figureName } from './trend-charts.js';
 import { isPending, makeMasRecord } from './mas-store.js';
 import { ALL_PT_KEYS, CANONICAL_KEYS, defaultSelection, selectionToCsv,
   toggleKey, selectionNotice, selectionRows } from './param-select.js';
+import { legPublishedTrials, publishedView } from './published-score.js';
 import { captureConventionNote, storedConventionNote } from './score-convention.js';
 
 const el = (id) => document.getElementById(id);
@@ -1816,6 +1817,53 @@ if (typeof document !== 'undefined') {
     }
   }
 
+  // ---- the published score, for one leg in one session --------------------
+  //
+  // Equation (1) of Popovic-Maneski et al. 2018 on the mean of the leg's
+  // trials (published-score.js). Read back from the stored trials rather than
+  // from the live result, so the trial just recorded counts exactly once and
+  // the number on screen is the one an export would reproduce. A trial the
+  // app's gate refuses is left out, as it is from the earlier score.
+  let publishedToken = 0;
+  async function renderPublishedFor(sessionId, side) {
+    const wrap = el('published-score');
+    if (!wrap) return;
+    const token = ++publishedToken;
+    let view = null;
+    try {
+      if (!wasmApi) {
+        await Promise.race([ensureWasm(), new Promise((r) => setTimeout(r, WASM_WAIT_MS))]);
+      }
+      if (wasmApi && typeof wasmApi.published_score_from_trials === 'function' && sessionId) {
+        const trials = await getAll(db, STORES.trials, 'by_session', sessionId);
+        const list = legPublishedTrials(trials, side, (t) => {
+          const s = ptScoreForStoredTrial(t);
+          return !s || s.excursion_reason != null;
+        });
+        if (list.length > 0) {
+          view = publishedView(JSON.parse(wasmApi.published_score_from_trials(JSON.stringify(list))));
+        }
+      }
+    } catch {
+      view = null;
+    }
+    if (token !== publishedToken) return;   // a newer request owns the panel
+    wrap.hidden = view === null;
+    if (view === null) return;
+    el('published-score-value').textContent = view.value;
+    el('published-score-trials').textContent = `(${view.trials})`;
+    const stateEl = el('published-score-state');
+    stateEl.textContent = view.stateText;
+    stateEl.className = `published-${view.state}`;
+    el('published-score-note').textContent = view.note;
+    // Labels are constants of published-score.js and the cells are numbers it
+    // formatted, so there is no free text here to escape.
+    el('published-score-terms').innerHTML =
+      '<tr><th></th><th>this leg</th><th>controls</th><th>adds</th></tr>'
+      + view.rows.map((r) =>
+        `<tr><td>${r.label}</td><td>${r.leg}</td><td>${r.control}</td><td>${r.term}</td></tr>`).join('');
+  }
+
   // ---- per-parameter selection panel -------------------------------------
   //
   // Which parameters belong in the score is an open question (see
@@ -2038,6 +2086,7 @@ if (typeof document !== 'undefined') {
       if (stored && typeof stored.score === 'number') renderPtScore(stored);
       else renderNoPtScore(!wasmApi && t.params ? 'score not available' : 'not scorable');
       el('pt-score-label').textContent = STORED_SCORE_LABEL;
+      renderPublishedFor(t.session_id, t.side);
       // The export controls export the LAST CAPTURE's raw log (exportSession),
       // not this trial's. This trial's log leaves the device with the session
       // export.
@@ -2395,6 +2444,7 @@ if (typeof document !== 'undefined') {
                                          action.paramsDetrended, action.ptScoreDetrended, action.lateralMotion,
                                          action.detrendedRefusal, action.scoringQuality,
                                          action.scoringQualityDetrended, action.provenance, action.axisFit))
+        .then(() => renderPublishedFor(currentSession && currentSession.id, currentSide))
         .catch((err) => {
           el('session-status').textContent =
             `trial was scored but NOT saved: ${err instanceof Error ? err.message : String(err)}`;

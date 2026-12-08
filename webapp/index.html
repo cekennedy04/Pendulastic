@@ -238,7 +238,22 @@
            shows the live one and the stored record holds the analysis one, so
            this line is set on every result and every reopened trial. -->
       <p id="convention-note" class="field-status" hidden></p>
+      <!-- The PT score as published (Popovic-Maneski 2018, eq. 1): one number
+           for this leg in this session, from the mean of its trials. -->
+      <div id="published-score" hidden>
+        <p id="published-score-title"><strong>PT score, as published</strong></p>
+        <div id="published-score-summary">
+          <span id="published-score-value">&mdash;</span>
+          <span id="published-score-trials"></span>
+          <span id="published-score-state"></span>
+        </div>
+        <table id="published-score-terms"></table>
+        <p id="published-score-note" class="field-status"></p>
+      </div>
       <div id="pt-score" hidden>
+        <p id="pt-score-legacy-note" class="field-status">
+          Earlier five-term app score, kept for comparison.
+        </p>
         <p id="pt-score-disclaimer">
           Composite score &mdash; research capture only, see the banner above.
           <strong>Lower is healthier.</strong> Unbounded above &mdash; not a

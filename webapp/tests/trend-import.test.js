@@ -29,8 +29,8 @@ test('a v1 manifest parses with no mas block', () => {
 // Named, not a generic failure: the operator needs to know WHICH version they
 // handed over so they can tell an old export from a corrupt file.
 test('an unknown schema is refused by name', () => {
-  const bad = JSON.stringify({ ...JSON.parse(manifestV2), schema: 'pendulastic/session-export/v9' });
-  assert.throws(() => parseManifest(bad), /v9/);
+  const bad = JSON.stringify({ ...JSON.parse(manifestV2), schema: 'pendulastic/session-export/v10' });
+  assert.throws(() => parseManifest(bad), /v10/);
 });
 
 test('a file that is not JSON at all fails with a readable message', () => {

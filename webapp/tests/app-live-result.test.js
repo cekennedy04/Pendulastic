@@ -150,6 +150,18 @@ test('the capture screen shows the live score and says so', () => {
   );
 });
 
+test('the first trial of a leg shows the published score as provisional', async () => {
+  const { record } = first;
+  for (const k of ['R2n', 'N', 'phi_max_rad', 'omega_max_rad_s', 'omega_min_rad_s', 'f', 'area_pct']) {
+    assert.ok(Number.isFinite(record.published[k]), `stored published ${k}`);
+  }
+  await until(() => el('published-score').hidden === false, 'the published score panel');
+  assert.match(el('published-score-value').textContent, /^\d+\.\d{3}$/);
+  assert.equal(el('published-score-trials').textContent, '(1 trial)');
+  assert.equal(el('published-score-state').textContent, 'provisional: 1 of 3 trials');
+  assert.match(el('published-score-terms').innerHTML, /Relaxation index R2n/);
+});
+
 test('a refused analysis pass stores the live numbers and both screens say so', { timeout: 30000 }, async () => {
   second = await capture({ samples: swing({ peak: 2.0, decay: 0.7, bias: 0.02 }), refuse: 'insufficient_samples' });
   const { result, record } = second;
