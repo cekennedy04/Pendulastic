@@ -215,6 +215,37 @@ pub fn score_formula_id() -> String {
     crate::pt_score::SCORE_FORMULA_ID.to_string()
 }
 
+/// The published score (`published_score::FORMULA_ID`) for one subject, from
+/// a JSON array of that subject's per-trial `"published"` objects as `finish`
+/// emits them. The parameters are averaged first, as the paper does:
+/// `{"formula","n_trials","mean","terms","score","state","healthy",
+/// "control_range_max"}`.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn published_score_from_trials(trials_json: &str) -> String {
+    crate::published_score::published_score_from_trials_json(trials_json)
+}
+
+/// The healthy-group means the published score is computed against, and the
+/// band constants: `{"formula","reference":{..},"control_range_max",
+/// "min_trials_for_band"}`.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn published_healthy_reference() -> String {
+    crate::published_score::published_healthy_reference_json()
+}
+
+/// The id of the published formula, so a record can carry it from the wasm
+/// that scored it rather than from a JS copy.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn published_formula_id() -> String {
+    crate::published_score::FORMULA_ID.to_string()
+}
+
 /// The replay footing trials are scored on ([`replay::SCORING_FOOTING`]).
 /// A record without it predates crate 0.4.0 and was scored on the old app
 /// footing (50 ms ticks, EMA 0.3, no flex projection).

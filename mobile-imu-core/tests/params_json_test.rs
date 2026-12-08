@@ -162,6 +162,16 @@ fn finite_params() -> PtParams {
         drift_slope_deg_s: 0.0,
         drift_correction_rejected: None,
         quality_flags: Vec::new(),
+        published: mobile_imu_core::scoring::PublishedParams {
+            r2n: 0.9,
+            n: 5.0,
+            phi_max_rad: 0.6,
+            omega_max_rad_s: 5.0,
+            omega_min_rad_s: -4.0,
+            f: 1.0,
+            area_pct: 20.0,
+            n_no_window: 6.0,
+        },
     }
 }
 
