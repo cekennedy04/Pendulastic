@@ -33,7 +33,7 @@
 
 <div class="card">
   <label for="model">Phone (model, case on or off)</label>
-  <input id="model" placeholder="e.g. iPhone 14, case on">
+  <input id="model" placeholder="e.g. iPhone 14 or Pixel 8, case on">
   <button id="enable">Enable motion</button>
   <button id="zero" class="plain">Zero encoder (arm hanging still)</button>
   <button id="start" disabled>Start</button>
@@ -46,12 +46,26 @@
 const $ = id => document.getElementById(id);
 let ws, recording = false, motionOn = false, trial = null, wake = null;
 let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
+let seen = 0, noRate = 0, noStamp = 0, lastInterval = null;
+let changedAt = 0;        // when Start or Stop last took effect: /status may lag behind it for a moment
+
+// How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
+// privacy modes round to 100 ms, which makes a delay figure meaningless. The hub is told.
+// Watched for 300 ms so that a 100 ms step is seen; null means the clock never moved.
+function clockStep() {
+  let step = Infinity, last = performance.now();
+  const end = last + 300;
+  for (let t = last; t < end; t = performance.now()) {
+    if (t > last) { step = Math.min(step, t - last); last = t; }
+  }
+  return isFinite(step) ? step : null;
+}
 
 function say(text, cls) { $("msg").textContent = text; $("msg").className = cls || ""; }
 
 function connect() {
   ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
-  ws.onopen = () => { $("start").disabled = false; };
+  ws.onopen = () => { $("start").disabled = recording; };
   ws.onclose = () => { $("start").disabled = true; setTimeout(connect, 1000); };
   ws.onmessage = ev => {
     const recv = performance.now();
@@ -61,13 +75,13 @@ function connect() {
       if (rtt < bestRtt) { bestRtt = rtt; $("rtt").textContent = rtt.toFixed(1) + " ms"; }
       if (recording) { exchanges.push([m.s, m.rx, m.tx, recv]); $("nx").textContent = exchanges.length; }
     } else if (m.k === "started") {
-      trial = m.trial; recording = true; motion = []; hme = []; exchanges = [];
+      trial = m.trial; recording = true; changedAt = performance.now(); motion = []; hme = []; exchanges = []; noStamp = 0;
       $("start").disabled = true; $("stop").disabled = false;
       say("Recording " + trial + ". Wait two seconds, then release.");
     } else if (m.k === "stopped") {
-      recording = false; $("stop").disabled = true; $("start").disabled = false;
+      recording = false; changedAt = performance.now(); $("stop").disabled = true; $("start").disabled = false;
       finish(m);
-    } else if (m.k === "zeroed") { say("Encoder zeroed."); }
+    } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
     else if (m.k === "error") { say(m.text, "bad"); }
   };
 }
@@ -78,16 +92,38 @@ setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: "x
 setInterval(async () => {
   try {
     const s = await (await fetch("/status")).json();
-    $("board").textContent = s.connected ? s.firmware : "not connected";
+    $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
+    if (performance.now() - changedAt < 1500) return;      // a reply sent before the change must not undo it
+    if (!s.recording && recording) {
+      // The hub ended the recording without saving it (a restart, or the board went away);
+      // its message is already on the page. Put the buttons back.
+      recording = false; $("stop").disabled = true; $("start").disabled = false;
+    } else if (!s.recording && !recording && !$("stop").disabled) {
+      $("stop").disabled = true; $("start").disabled = false;
+    }
+    if (s.recording && !recording && $("stop").disabled) {
+      // The page was reloaded while the hub was recording: let it be stopped from here.
+      $("stop").disabled = false; $("start").disabled = true;
+      say("The hub is recording " + s.recording + ", started from another page or before this page was " +
+          "reloaded (a reload loses the phone's part). Stop is available here.");
+    }
   } catch (e) { $("board").textContent = "hub not reachable"; }
 }, 300);
 
 function onMotion(e) {
-  if (!recording) return;
+  const now = performance.now();
+  seen++;
   const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
-  motion.push([e.timeStamp, a.x, a.y, a.z, r.beta, r.gamma, r.alpha]);
-  hme.push(performance.now() - e.timeStamp);
+  if (r.beta == null || r.gamma == null || r.alpha == null) noRate++;
+  if (!recording) return;
+  // The event's own stamp when the browser gives one; otherwise the time it reached the page.
+  const stamped = typeof e.timeStamp === "number" && e.timeStamp > 0;
+  const ts = stamped ? e.timeStamp : now;
+  if (!stamped) noStamp++;
+  motion.push([ts, a.x, a.y, a.z, r.beta, r.gamma, r.alpha]);
+  hme.push(now - ts);
+  if (typeof e.interval === "number") lastInterval = e.interval;
   if (motion.length % 30 === 0) $("nm").textContent = motion.length;
 }
 
@@ -96,36 +132,59 @@ $("enable").onclick = async () => {
     if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) {
       if (await DeviceMotionEvent.requestPermission() !== "granted") { say("Motion permission was refused.", "bad"); return; }
     }
+    if (typeof DeviceMotionEvent === "undefined") { say("This browser has no motion sensor access.", "bad"); return; }
     window.addEventListener("devicemotion", onMotion);
     motionOn = true; $("enable").disabled = true; $("enable").textContent = "Motion enabled";
+    setTimeout(() => {
+      if (seen === 0) {
+        say("No motion data is arriving. Check that the address starts with https, that this is the phone's " +
+            "standard browser (Safari on iPhone, Chrome on Android), and that motion access is allowed for it " +
+            "in the phone's settings. Then reload the page.", "bad");
+      } else if (noRate > seen / 2) {
+        say("This phone is sending motion without rotation rate (no gyroscope, or the browser withholds it). " +
+            "The encoder file can still be recorded, but no delay figure can be given.", "bad");
+      }
+    }, 3000);
     if (navigator.wakeLock) { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
   } catch (e) { say("Could not enable motion: " + e, "bad"); }
 };
 
-$("zero").onclick = () => ws.send(JSON.stringify({k: "zero"}));
-$("start").onclick = () => ws.send(JSON.stringify({k: "start"}));
-$("stop").onclick = () => ws.send(JSON.stringify({k: "stop"}));
+function tell(kind) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: kind}));
+  else say("The laptop program is not reachable. Check that it is running and the phone is on the same Wi-Fi.", "bad");
+}
+$("zero").onclick = () => tell("zero");
+$("start").onclick = () => tell("start");
+$("stop").onclick = () => tell("stop");
 
 async function finish(m) {
   $("nm").textContent = motion.length;
+  const warn = (m.warnings && m.warnings.length) ? "\nENCODER WARNING: " + m.warnings.join(" ") : "";
   if (!motionOn || motion.length < 100) {
-    say("Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page.");
+    say("Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." + warn,
+        warn ? "bad" : "");
     return;
   }
   say("Saved " + m.encoder_file + ". Sending the phone recording…");
-  const body = {version: 1, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
-                motion: motion, handler_minus_event_ms: hme, exchanges: exchanges};
+  const body = {version: 2, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
+                motion: motion, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
+                clock_step_ms: clockStep(), motion_interval_reported: lastInterval};
   try {
     const r = await (await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},
                                               body: JSON.stringify(body)})).json();
     if (r.delay) {
       say(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
-          " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : ""), "good");
-    } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused, "bad"); }
-    else { say(m.trial + " saved."); }
+          " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn,
+          warn ? "bad" : "good");
+    } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused + warn, "bad"); }
+    else { say(m.trial + " saved." + warn, warn ? "bad" : ""); }
   } catch (e) { say("The phone recording could not be sent: " + e, "bad"); }
 }
 
+if (!window.isSecureContext && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") {
+  say("This page was opened without https, so the phone will not give it motion data. Open the https address the " +
+      "laptop printed.", "bad");
+}
 connect();
 </script>
 </body>

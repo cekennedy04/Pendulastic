@@ -1,8 +1,10 @@
 # Encoder pendulum pilot: run sheet
 
-Status 2026-12-04: written before any hardware has run. The laptop program and the phone page
-are tested against a simulated encoder only. The firmware compiles but has never run on the
-board. Printed parts are drafts. Correct this sheet as each step is first done for real.
+Status 2026-12-08: written before any hardware has run. The laptop program and the phone page
+are tested against a simulated encoder only. The board program (firmware 1.2.0) builds for the
+boards listed below and its logic passes on a simulated board; it has never run on a real one.
+The phone page has been run in a desktop browser only, never on a phone. Printed parts are
+drafts. Correct this sheet as each step is first done for real.
 
 Design: `docs/plans/2026-12-04-001-design-encoder-pendulum-fixture-hardware.md`.
 Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validation.md`.
@@ -10,41 +12,129 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
 ## What is on the bench
 
 - Orange 3806-OPTI-600-AB-OC encoder (0.15 deg per count: pilot only).
-- Teensy 4.0 on a lab-made carrier board, USB to the laptop.
-- Printed bracket, arm, phone cradle and release peg plate (`fixture_cad/`, branch
+- A small board, USB to the laptop. Any Arduino-compatible board works; the one on hand is
+  believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
+- Printed bracket, arm, armband block and release pins (`fixture_cad/`, branch
   `feat/fixture-printed-pilot`). The arm hangs on the encoder itself: phone only, no weights.
+
+## Boards
+
+One program, `fixture_firmware/encoder_logger`, for all of them. It needs no extra libraries.
+
+| Board | Name for `--board` | Sample rate | Signal level | Built here |
+|---|---|---|---|---|
+| Teensy 4.0 / 4.1 | `teensy40`, `teensy41` | 1000 Hz | 3.3 V only | yes |
+| Arduino Uno, Nano | `uno`, `nano` | 500 Hz | 5 V | yes |
+| Arduino Mega, Leonardo, Micro | `mega`, `leonardo`, `micro` | 500 Hz | 5 V | yes |
+| Arduino Uno R4 Minima / WiFi | `unor4minima`, `unor4wifi` | 1000 Hz | 5 V | yes |
+| ESP32, ESP8266, Raspberry Pi Pico, SAMD boards | `esp32`, `esp8266`, `pico`, or the arduino-cli name | 1000 Hz | 3.3 V only | by the repository's build check only |
+
+"Built here" means the program compiles for that board on the owner's laptop. No board has
+run it. The 8-bit boards send 500 samples a second because they cannot format 1000; joining
+samples 2 ms apart with straight lines costs under 0.01 deg on the hardest swing planned.
+
+On an Uno or Nano the encoder must be on pins 2 and 3 (the only two that can interrupt).
+
+**Board clocks.** Teensy, Leonardo/Micro, ESP32, ESP8266 and Pico are timed by a crystal (within
+0.01 %). Uno R3, Nano and Mega use a ceramic resonator (about 0.5 % off); Nano Every and Uno R4
+use an internal oscillator (1 to 2 % off, and it moves with temperature). The delay test fits the
+clock rate and stays valid up to 3 %; it flags `board_clock_off`. But every time in the encoder
+file is the board's own, so a swing frequency or period read from a file made on one of those
+boards is off by the same fraction. The hub measures the rate against the laptop for each
+recording of 5 s or more, writes it in the file (`board_clock_ppm`) and warns above 0.1 %. Times
+are never rescaled for you. For frequency work use a crystal board.
+
+**Pin checks.** On Uno R4 and SAMD boards the program cannot tell whether a pin can interrupt, so a
+wrong pin is accepted and simply never counts. The hub warns when the count never changes in a
+recording.
 
 ## One-time setup
 
-1. **Before plugging the encoder into a powered board**, measure the carrier's A and B lines
-   with a meter: they must idle at about 3.3 V, never 5 V. A Teensy 4.0 pin is damaged by 5 V.
-2. USB data cable from the Teensy to the laptop. Windows chimes when it sees the board.
-3. Put the firmware on the board. This erases the program that is on it now; get the board
+1. **Before plugging the encoder into a powered 3.3 V board**, measure the A and B lines with
+   a meter, encoder powered, shaft still: anything above about 3.4 V means there are pull-ups
+   to 5 V, which damages a 3.3 V board. (The board's own protection clamps the reading, so
+   "about 3.3 V" is not proof; above 3.4 V is the warning.) Also measure the encoder's supply:
+   it needs 5 V or more, and a USB port can give as little as 4.6 V.
+2. USB data cable from the board to the laptop. Windows chimes when it sees the board.
+3. Put the program on the board. This erases the program that is on it now; get the board
    owner's agreement first.
-   `python encoder_fixture_hub.py --upload`
-4. Find which pins the encoder is on, turning it by hand when asked, then store them.
+   `python encoder_fixture_hub.py --upload --board teensy40` (or the board's name from the table)
+4. Find which pins the encoder is on, turning it by hand when asked, then set them. Boards
+   with storage remember them; the hub says if this one does not.
    `python encoder_fixture_hub.py --find-pins`
    `python encoder_fixture_hub.py --set-pins A,B`
 5. Start the hub and open the address it prints on the phone (same Wi-Fi; a campus network
    that blocks device-to-device traffic needs the laptop's hotspot instead). Accept the
-   certificate warning once.
+   certificate warning once (iPhone: Show Details, then visit this website. Android: Advanced,
+   then Proceed). Use the phone's standard browser: Safari on iPhone, Chrome on Android.
    `python encoder_fixture_hub.py`
+
+## What the board reports with every recording
+
+- **Missed samples:** the board skipped readings because it was held up. The stream has holes;
+  a hole over 5 ms makes the file unreadable.
+- **Invalid transitions:** both encoder channels changed between two looks, so an edge was
+  lost or noise got in. The angle is then uncertain by 0.3 deg per event. The page shows a
+  warning, and angle analysis refuses the file. This encoder has no once-per-turn mark, so
+  this counter and the return-to-zero check are the only two defences against a slipped count.
+
+- **Damaged lines:** lines that failed their check sum between the board and the laptop and
+  were dropped (boards whose USB goes through a serial chip: Uno, Nano, Mega, ESP32, ESP8266).
+- **Board clock rate:** see "Board clocks" above.
+- **Not reported:** if the board did not answer when asked for its counters, the file says
+  `unknown` and angle analysis refuses it, the same as for a known signal error.
+
+**Zero comes first.** Press Zero with the arm hanging at rest once after the hub starts, and
+again whenever the page asks. The hub gives the board a new number with each Zero and the board
+confirms it; the page says "the board confirmed it". After any restart (a brown-out, the reset
+button, the hub opening the port) the board has forgotten that number, and the hub reads it
+before and after every recording. So it refuses to start a recording until Zero is pressed, and
+does not save a recording a restart fell inside. Zero is refused while a recording is running.
+
+If the USB cable comes out, the page shows "not connected". Plug it back in, start the hub
+again, and press Zero.
+
+Every line the board sends, the header included, carries a check sum; a line that fails it is
+dropped and counted, never used.
+
+When no port is named the hub only listens to each USB serial device, and sends nothing to one
+until it has seen the fixture's own lines coming from it.
+
+A clean recording has 0 of each. If invalid transitions appear, fit two pull-up resistors
+(2.2 to 4.7 kilohm, from A and from B to the board's logic voltage) and shorten the cable.
 
 ## Checks before the first real recording
 
 - [ ] Arm hanging still: press Zero. The page reads 0.0 deg and stays there.
-- [ ] Turn the arm one full turn and back: the page returns to 0.0 deg (no lost counts).
+- [ ] Turn the arm exactly one full turn against a mark: the page reads 360.0 or -360.0 deg.
+- [ ] Turn it back: the page returns to 0.0 deg (no lost counts).
+- [ ] Record 20 swings: the saved file shows 0 missed samples and 0 invalid transitions, and
+      the arm comes back to within 0.3 deg of 0.
+- [ ] Time 20 swings with a stopwatch: the period from the file agrees (checks the board's clock).
+- [ ] Note `board_clock_ppm` from a 30 s recording. Under 100 on a crystal board.
+- [ ] Start the hub and press Start without Zero: it refuses and asks for Zero.
+- [ ] Press the board's reset button (if it has one), then Start: it refuses and asks for Zero.
+- [ ] Pull the USB cable: the page shows "not connected" and Start gives a plain message.
+- [ ] Once, leave the hub running for 75 minutes and record a swing: time runs on through the
+      board clock's 71.6 minute wrap.
 - [ ] Hold the arm on the 20, 40 and 60 deg pegs: note what the page reads at each.
 - [ ] Shortest round trip on the page: note it. It limits how tight the delay bound can be.
 - [ ] `performance.now() - event.timeStamp` is not flagged (`timeline_spread`) on a test run.
 
 ## Delay test (page on the phone)
 
-1. Phone in the cradle, jaw tight, tether on. Type the phone model and case on or off.
+1. Phone in its mount, held firmly. Type the phone model and case on or off. Any phone with a
+   gyroscope works; the page says so if the phone sends no rotation rate, sends motion too
+   slowly, or its browser rounds the clock too coarsely to give a figure.
 2. Enable motion. Arm on a peg, held still.
 3. Start. Wait two seconds. Release. Do not touch the bench.
 4. When the arm has stopped, Stop. The page shows the delay and the clock bound, or says why
    it refused. A recording that starts mid-swing is flagged `release_not_recorded`.
+   Other flags to act on: `event_stamp_offset` (the browser's sensor stamps sit more than 5 ms
+   from the page's clock; the delay may read short by that much), `event_time_not_page_clock`
+   (the stamps were unusable, arrival times were used: the figure is listed but kept out of
+   the per-model median), `negative_delay` (below zero by more than the bound: something is
+   wrong, do not report it).
 5. Five swings per phone and per release angle. Then the next phone.
 
 Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone model.
@@ -67,5 +157,14 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- Arm 245 mm, not 500 mm.
+- Arm up to 375 mm, not 500 mm.
 - The delay bound includes Wi-Fi, the laptop and USB. Its size on real hardware is not known.
+- Only hardware can show: that the internal pull-ups are strong enough for this encoder at
+  speed (invalid transitions stay 0), that 500000 baud holds on a clone board's serial chip
+  (damaged lines stay 0), how each phone's browser stamps motion events, and the real size of
+  the board clock error. The checks above are where each of these shows up.
+- On an Uno, Nano or Mega, sending the header (at each Start and Stop) may hold the board up
+  long enough to skip one sample. If recordings on such a board always show exactly 1 missed
+  sample, that is the cause; note it and report it, the firmware can be changed.
+- The phone page has no automated tests of its own; its logic was exercised once by hand in a
+  desktop browser against the simulated board.

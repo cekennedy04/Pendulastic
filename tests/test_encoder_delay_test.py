@@ -63,7 +63,7 @@ def make(tmp_path, *, seed=1, dur_s=60.0, delay_ms=DELAY_MS, drift_ppm=0.0, down
     tx = rx + 200.0
     recv = np.round(send + up + 0.2 + dn)
     phone = {"version": 1, "phone_model": "synthetic", "encoder_file": enc_path.name, "motion": motion,
-             "handler_minus_event_ms": list(3.0 + hme_spread_ms * rng.random(200)),
+             "handler_minus_event_ms": list(3.0 + hme_spread_ms * rng.random(len(motion))),
              "exchanges": np.c_[send, rx, tx, recv].tolist()}
     return phone, read_esp32_csv(enc_path), enc_path
 
@@ -250,3 +250,160 @@ def test_recording_that_starts_mid_swing_is_flagged(tmp_path):
     phone, enc, _ = make(tmp_path, hold_s=0.0)
     r = D.delay_ms(phone, enc)
     assert "release_not_recorded" in r.flags and abs(r.delay_ms - DELAY_MS) < 1.0
+
+
+# ---------------------------------------------------------------- any phone, any browser
+
+def test_a_coarse_browser_clock_widens_the_bound_and_is_flagged(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    fine = D.delay_ms(phone, enc)
+    phone["clock_step_ms"] = 4.0
+    coarse = D.delay_ms(phone, enc)
+    assert "coarse_clock" in coarse.flags and "coarse_clock" not in fine.flags
+    assert coarse.bound_ms > fine.bound_ms + 2.0 and abs(coarse.delay_ms - DELAY_MS) < coarse.bound_ms
+
+
+def test_a_clock_rounded_to_100_ms_is_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["clock_step_ms"] = 100.0
+    with pytest.raises(D.DelayTestError, match="steps of 100 ms"):
+        D.delay_ms(phone, enc)
+
+
+def test_a_phone_without_rotation_rate_is_refused_in_plain_words(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = [[r[0], r[1], r[2], r[3], None, None, None] for r in phone["motion"]]
+    with pytest.raises(D.DelayTestError, match="no rotation rate"):
+        D.delay_ms(phone, enc)
+
+
+def test_a_few_empty_rotation_samples_are_dropped(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    for k in range(0, 200, 7):
+        phone["motion"][k][4:7] = [None, None, None]
+    assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.5
+
+
+def test_event_stamps_on_another_clock_fall_back_to_arrival_time(tmp_path):
+    """Some browsers stamp motion events with the time of day, not the page's clock. The page
+    also notes when each event reached it; that is used, and the result says so."""
+    phone, enc, _ = make(tmp_path)
+    epoch = 1.8e12
+    arrival_lag = 3.0
+    phone["handler_minus_event_ms"] = [arrival_lag - epoch] * len(phone["motion"])
+    phone["motion"] = [[r[0] + epoch] + r[1:] for r in phone["motion"]]
+    r = D.delay_ms(phone, enc)
+    assert "event_time_not_page_clock" in r.flags
+    assert abs(r.delay_ms - (DELAY_MS + arrival_lag)) < 1.5      # arrival is later than the sensor's own stamp
+
+
+def test_slow_motion_samples_are_flagged_and_very_slow_ones_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = phone["motion"][::2]                        # 30 a second
+    assert "slow_motion_rate" in D.delay_ms(phone, enc).flags
+    phone["motion"] = phone["motion"][::3]                        # 10 a second
+    with pytest.raises(D.DelayTestError, match="only every 100 ms"):
+        D.delay_ms(phone, enc)
+
+
+def test_board_health_is_carried_into_the_flags(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    enc.meta["missed_samples"], enc.meta["invalid_transitions"] = 2, 1
+    flags = D.delay_ms(phone, enc).flags
+    assert "encoder_missed_samples" in flags and "encoder_signal_errors" in flags
+
+
+# ---------------------------------------------------------------- review 2: boards without a crystal, odd stamps
+
+@pytest.mark.parametrize("ppm", [3000.0, -5000.0, 10000.0, -20000.0])
+def test_a_board_clock_far_off_still_gives_a_true_bound(tmp_path, ppm):
+    """An Uno R3 or Mega runs on a ceramic resonator (about 0.5 % off), a Nano Every or Uno R4
+    on an internal oscillator (1 to 2 %). The delay must come out right, and be flagged."""
+    phone, enc, _ = make(tmp_path, drift_ppm=ppm)
+    r = D.delay_ms(phone, enc)
+    assert abs(r.clock.drift_ppm - ppm) < 30.0
+    assert abs(r.delay_ms - DELAY_MS) <= max(1.0, r.bound_ms) and r.bound_ms <= 3.0
+    assert "board_clock_off" in r.flags
+
+
+def test_a_crystal_board_is_not_flagged(tmp_path):
+    assert "board_clock_off" not in D.delay_ms(*make(tmp_path, drift_ppm=80.0)[:2]).flags
+
+
+def test_a_clock_rate_past_the_limit_is_refused_not_bounded(tmp_path):
+    phone, enc, _ = make(tmp_path, drift_ppm=45000.0)
+    with pytest.raises(D.DelayTestError, match="3 %"):
+        D.delay_ms(phone, enc)
+
+
+def test_too_few_exchanges_to_pin_the_rate_is_refused(tmp_path, monkeypatch):
+    """If the rate limit is what holds the answer in, the bound would be the limit's, not the data's."""
+    monkeypatch.setattr(D, "MAX_DRIFT_PPM", 100.0)
+    phone, enc, _ = make(tmp_path, exch_to_s=2.0, n_exch=60, jitter_ms=8.0)
+    with pytest.raises(D.DelayTestError, match="pin the rate down"):
+        D.clock_offset(phone["exchanges"])
+
+
+def test_a_page_that_could_not_measure_its_clock_is_refused(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["version"] = 2
+    for missing in (None, 0):
+        phone["clock_step_ms"] = missing
+        with pytest.raises(D.DelayTestError, match="could not see this browser's clock move"):
+            D.delay_ms(phone, enc)
+    del phone["clock_step_ms"]
+    with pytest.raises(D.DelayTestError, match="could not see"):
+        D.delay_ms(phone, enc)
+    phone["clock_step_ms"] = 1.0
+    assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.0
+
+
+def test_a_constant_event_stamp_offset_is_flagged(tmp_path):
+    """If events are stamped 30 ms early on the page's clock the delay reads 30 ms short. The
+    page cannot tell that from a slow page, so the figure is flagged, not corrected."""
+    phone, enc, _ = make(tmp_path)
+    n = len(phone["motion"])
+    phone["handler_minus_event_ms"] = [3.0] * n
+    assert D.delay_ms(phone, enc).flags == []
+    phone["handler_minus_event_ms"] = [33.0] * n
+    assert "event_stamp_offset" in D.delay_ms(phone, enc).flags
+
+
+@pytest.mark.parametrize("lag", [-40.0, 400.0])
+def test_event_stamps_a_little_off_the_page_clock_fall_back_to_arrival(tmp_path, lag):
+    """An event cannot reach the page before it happened, nor wait 0.4 s in an idle page: the
+    stamps are on a clock shifted from the page's, and the arrival times are used instead."""
+    phone, enc, _ = make(tmp_path)
+    phone["motion"] = [[r[0] - lag] + r[1:] for r in phone["motion"]]
+    phone["handler_minus_event_ms"] = [lag] * len(phone["motion"])
+    r = D.delay_ms(phone, enc)
+    assert "event_time_not_page_clock" in r.flags and abs(r.delay_ms - DELAY_MS) < 1.5
+
+
+def test_a_delay_below_zero_beyond_the_bound_is_flagged(tmp_path):
+    phone, enc, _ = make(tmp_path, delay_ms=-15.0)
+    r = D.delay_ms(phone, enc)
+    assert "negative_delay" in r.flags and r.delay_ms + r.bound_ms < 0
+    assert "negative_delay" not in D.delay_ms(*make(tmp_path, delay_ms=0.0)[:2]).flags
+
+
+def test_unknown_board_health_is_flagged(tmp_path):
+    phone, _, path = make(tmp_path)
+    t = path.read_text().replace("t_us,count", "# missed_samples=unknown\n# invalid_transitions=unknown\nt_us,count", 1)
+    path.write_text(t, newline="\n")
+    assert "encoder_health_unknown" in D.delay_ms(phone, read_esp32_csv(path, allow_signal_errors=True)).flags
+
+
+def test_an_unstamped_or_unchecked_event_stream_says_so(tmp_path):
+    phone, enc, _ = make(tmp_path)
+    phone["events_without_stamp"] = 12
+    assert "event_time_not_page_clock" in D.delay_ms(phone, enc).flags
+    phone["events_without_stamp"] = 0
+    phone["handler_minus_event_ms"] = phone["handler_minus_event_ms"][:200]
+    assert D.delay_ms(phone, enc).flags == ["event_stamp_unchecked"]
+
+
+def test_a_short_recording_on_a_crystal_board_is_not_called_off(tmp_path):
+    """Over 8 s the fitted rate is loose by hundreds of ppm; that is not a board clock fault."""
+    phone, enc, _ = make(tmp_path, dur_s=8.0, drift_ppm=40.0, jitter_ms=6.0, n_exch=120)
+    assert "board_clock_off" not in D.delay_ms(phone, enc).flags

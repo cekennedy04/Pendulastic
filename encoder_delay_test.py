@@ -31,9 +31,27 @@ from scipy.signal import butter, filtfilt
 
 MIN_EXCHANGES = 50
 #: Browsers round `performance.now()` (Safari to 1 ms). Each phone stamp may be off by this much.
+#: The page measures its own clock's step and sends it; the larger of the two is used.
 ROUNDING_MS = 1.0
-#: The two clocks' rates are taken to differ by less than this.
-MAX_DRIFT_PPM = 1000.0
+#: Above this the page clock is too coarse to be worth a figure (some privacy modes round to 100 ms).
+MAX_CLOCK_STEP_MS = 20.0
+#: Motion samples slower than this cannot follow a swing through the 6 Hz filter.
+MAX_MOTION_INTERVAL_MS = 60.0
+SLOW_MOTION_INTERVAL_MS = 25.0
+#: `performance.now() - event.timeStamp` is how long an event waited before the page saw it:
+#: a few ms, never negative. Later than OTHER_TIMELINE_MS, or earlier than the clock's rounding
+#: allows, means the browser stamps motion events on some other clock; the time the page
+#: received each event is used instead (and the figure is flagged as a different quantity).
+#: Between EVENT_LAG_FLAG_MS and that, the stamp may carry a constant offset that would pass
+#: straight into the delay, so the figure is flagged.
+OTHER_TIMELINE_MS = 100.0
+EVENT_LAG_FLAG_MS = 5.0
+#: The two clocks' rates are taken to differ by less than this. A phone's clock is good to a
+#: few tens of ppm; a board without a crystal (Uno R3, Mega: ceramic resonator; Nano Every,
+#: Uno R4: internal oscillator) can be 0.5 to 2 % off, so the limit is 3 %.
+MAX_DRIFT_PPM = 30000.0
+#: Above this the board is not crystal-timed; the delay still holds, the file's times are flagged.
+BOARD_CLOCK_FLAG_PPM = 1000.0
 #: Lags searched, phone behind encoder. A real delay is not negative; the margin below zero
 #: is for the clock bound. Peaks of a swing repeat every half period, so the window is short.
 LAG_MIN_MS, LAG_MAX_MS = -50, 250
@@ -84,10 +102,11 @@ class DelayResult:
     flags: list = field(default_factory=list)
 
 
-def clock_offset(exchanges, span_ms=None) -> ClockFit:
+def clock_offset(exchanges, span_ms=None, rounding_ms=ROUNDING_MS) -> ClockFit:
     """`exchanges`: rows of [t_send_ms, board_rx_us, board_tx_us, t_recv_ms], phone stamps on
     the page's timeline. `span_ms`: the phone-time span (start, end) over which the offset is
-    needed; default, the span of the exchanges. See the module docstring for the bound."""
+    needed; default, the span of the exchanges. `rounding_ms`: how far the page's clock may
+    round a stamp. See the module docstring for the bound."""
     x = np.asarray(exchanges, float)
     if x.ndim != 2 or x.shape[1] != 4 or len(x) < MIN_EXCHANGES:
         raise DelayTestError(f"{0 if x.ndim != 2 else len(x)} clock exchanges; at least {MIN_EXCHANGES} "
@@ -105,7 +124,7 @@ def clock_offset(exchanges, span_ms=None) -> ClockFit:
     # offset(t) = base + o + s * (t - t_ref).  Request: offset(send) <= rx - send (+ rounding).
     # Reply: offset(recv) >= tx - recv (- rounding).
     A = np.r_[np.c_[np.ones(len(send)), send - t_ref], np.c_[-np.ones(len(recv)), -(recv - t_ref)]]
-    ub = np.r_[rx - send - base + ROUNDING_MS, -(tx - recv - base - ROUNDING_MS)]
+    ub = np.r_[rx - send - base + rounding_ms, -(tx - recv - base - rounding_ms)]
     lim = [(None, None), (-MAX_DRIFT_PPM * 1e-6, MAX_DRIFT_PPM * 1e-6)]
     ends = []
     for t in (a, b):
@@ -113,9 +132,18 @@ def clock_offset(exchanges, span_ms=None) -> ClockFit:
         lo = linprog(c, A_ub=A, b_ub=ub, bounds=lim, method="highs")
         hi = linprog(-c, A_ub=A, b_ub=ub, bounds=lim, method="highs")
         if lo.status != 0 or hi.status != 0:
-            raise DelayTestError("the clock exchanges do not fit one steady clock (no offset and rate satisfy "
-                                 "them all): the board restarted, the page reloaded, or a stamp is corrupt")
+            raise DelayTestError(f"the clock exchanges do not fit one steady clock (no offset, and no rate within "
+                                 f"{MAX_DRIFT_PPM / 1e4:g} % of the phone's, satisfies them all): the board "
+                                 f"restarted, the page reloaded, a stamp is corrupt, or the board's clock is "
+                                 f"further off than that")
         ends.append((float(lo.fun), float(-hi.fun)))
+    # If the rate limit itself is what holds the answer in, the bound is not the data's.
+    for sign in (1.0, -1.0):
+        r = linprog([0.0, -sign], A_ub=A, b_ub=ub, bounds=lim, method="highs")
+        if r.status != 0 or sign * r.x[1] >= MAX_DRIFT_PPM * 1e-6 * (1 - 1e-6):
+            raise DelayTestError(f"the clock exchanges allow the two clocks' rates to differ by "
+                                 f"{MAX_DRIFT_PPM / 1e4:g} % or more: the board's clock is too far off, or the "
+                                 f"exchanges are too few or too close together to pin the rate down")
     mid_a, mid_b = (0.5 * sum(e) for e in ends)
     slope = (mid_b - mid_a) / (b - a) if b > a else 0.0
     return ClockFit(offset_ms=base + 0.5 * (mid_a + mid_b), drift_ppm=slope * 1e6,
@@ -134,15 +162,65 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
     m = np.asarray(phone.get("motion", []), float)
     if m.ndim != 2 or m.shape[1] < 7 or len(m) < 100:
         raise DelayTestError("the phone file has fewer than 100 motion samples")
-    if np.any(np.diff(m[:, 0]) < 0):
-        raise DelayTestError("the phone's motion time stamps go backwards")
-    if "t0_us" not in encoder.meta:
-        raise DelayTestError("the encoder trace carries no board time (meta['t0_us']); read it with esp32_csv")
-    clock = clock_offset(phone.get("exchanges", []), span_ms=(m[0, 0], m[-1, 0]))
     flags = []
     hme = np.asarray(phone.get("handler_minus_event_ms", []), float)
+    try:
+        step_ms = float(phone.get("clock_step_ms") or 0.0)
+    except (TypeError, ValueError):
+        step_ms = 0.0
+    if not step_ms > 0 and int(phone.get("version") or 1) >= 2:
+        raise DelayTestError("the page could not see this browser's clock move while it measured it (a "
+                             "privacy setting is rounding it to a large step). Use the phone's standard "
+                             "browser with default settings")
+    if step_ms > MAX_CLOCK_STEP_MS:
+        raise DelayTestError(f"this browser's clock moves in steps of {step_ms:.0f} ms (limit "
+                             f"{MAX_CLOCK_STEP_MS:g} ms): a privacy setting is rounding it. Use the phone's "
+                             f"standard browser with default settings")
+    rounding_ms = max(ROUNDING_MS, step_ms)
+    lag = float(np.median(hme)) if len(hme) == len(m) and len(m) and np.isfinite(hme).all() else None
+    if lag is not None and (lag > OTHER_TIMELINE_MS or lag < -rounding_ms):
+        # This browser stamps motion events on a clock that is not the page's. The page's own
+        # reading at the moment each event arrived is on the right clock; it is a little later.
+        m = m.copy()
+        m[:, 0] = m[:, 0] + hme
+        hme = np.zeros(len(m))
+        flags.append("event_time_not_page_clock")
+    elif lag is not None and lag > EVENT_LAG_FLAG_MS:
+        flags.append("event_stamp_offset")        # the delay may be understated by up to `lag`
+    elif lag is None:
+        flags.append("event_stamp_unchecked")     # the page did not say how late each event reached it
+    if phone.get("events_without_stamp") and "event_time_not_page_clock" not in flags:
+        flags.append("event_time_not_page_clock")  # the browser gave no stamp: the page used arrival times
+    keep = np.isfinite(m[:, 0]) & np.isfinite(m[:, 4:7]).all(axis=1)
+    if keep.sum() < 100:
+        raise DelayTestError("this phone sent no rotation rate (it has no gyroscope, or the browser withholds "
+                             "it): the delay cannot be measured with this page")
+    m, hme = m[keep], (hme[keep] if len(hme) == len(keep) else hme)
+    if np.any(np.diff(m[:, 0]) < 0):
+        raise DelayTestError("the phone's motion time stamps go backwards")
+    interval = float(np.median(np.diff(m[:, 0])))
+    if interval > MAX_MOTION_INTERVAL_MS:
+        raise DelayTestError(f"the phone sent motion only every {interval:.0f} ms (limit "
+                             f"{MAX_MOTION_INTERVAL_MS:g} ms): too slow to follow the swing. Low-power mode?")
+    if interval > SLOW_MOTION_INTERVAL_MS:
+        flags.append("slow_motion_rate")
+    if "t0_us" not in encoder.meta:
+        raise DelayTestError("the encoder trace carries no board time (meta['t0_us']); read it with esp32_csv")
+    if step_ms > ROUNDING_MS:
+        flags.append("coarse_clock")
+    clock = clock_offset(phone.get("exchanges", []), span_ms=(m[0, 0], m[-1, 0]), rounding_ms=rounding_ms)
+    # The fitted rate is only known to about twice the bound over the span; flag what is clear of that.
+    rate_slack_ppm = 2e6 * clock.bound_ms / max(m[-1, 0] - m[0, 0], 1.0)
+    if abs(clock.drift_ppm) - rate_slack_ppm > BOARD_CLOCK_FLAG_PPM:
+        flags.append("board_clock_off")
     if len(hme) and np.percentile(hme, 99) - np.percentile(hme, 1) > TIMELINE_SPREAD_LIMIT_MS:
         flags.append("timeline_spread")
+    if encoder.meta.get("missed_samples"):
+        flags.append("encoder_missed_samples")
+    if encoder.meta.get("invalid_transitions"):
+        flags.append("encoder_signal_errors")
+    if encoder.meta.get("health_unknown"):
+        flags.append("encoder_health_unknown")
     rates = m[:, 4:7]
     axis = int(np.argmax(rates.var(axis=0)))
     phone_board_ms = clock.to_board_ms(m[:, 0])
@@ -202,6 +280,8 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
     seg = enc_angle[k0:k0 + len(grid)]
     mid = seg - np.median(seg[-max(1, len(seg) // 5):])
     n_cycles = float(np.sum(np.diff(np.signbit(mid).astype(int)) != 0)) / 2.0
+    if delay + clock.bound_ms < 0:
+        flags.append("negative_delay")            # a sensor cannot report a swing before it happens
     mid_phone_ms = float(np.median(m[:, 0]))
     raw_offset = float(clock.to_board_ms(mid_phone_ms) - mid_phone_ms)
     return DelayResult(delay_ms=float(delay), bound_ms=clock.bound_ms, lag_ms=float(delay - raw_offset),
@@ -222,7 +302,7 @@ def main(argv=None) -> int:
     try:
         if named and os.path.basename(named) != os.path.basename(x.encoder_csv):
             raise DelayTestError(f"the phone file was recorded with {named}, not {os.path.basename(x.encoder_csv)}")
-        r = delay_ms(phone, read_esp32_csv(x.encoder_csv))
+        r = delay_ms(phone, read_esp32_csv(x.encoder_csv, allow_signal_errors=True))
     except (DelayTestError, RuntimeError) as ex:
         print(f"REFUSED: {ex}")
         return 2

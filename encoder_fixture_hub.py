@@ -1,7 +1,8 @@
 """Laptop hub for the encoder pendulum: the phone and the encoder meet here.
 
-The Teensy counts the encoder and streams `(t_us, count)` over USB. This program reads that
-stream, serves one https page to the phone, and for every recording writes
+A small board (any Arduino-compatible one running fixture_firmware/encoder_logger) counts the
+encoder and streams `(t_us, count)` over USB. This program reads that stream, serves one https
+page to the phone, and for every recording writes
 
     <out>/pfMMDD_NNN.csv          encoder, in the logger format `encoder_esp32_csv` reads
     <out>/pfMMDD_NNN_phone.json   phone motion and clock exchanges, for `encoder_delay_test`
@@ -9,27 +10,45 @@ stream, serves one https page to the phone, and for every recording writes
 The phone never changes the Pendulastic app. Two uses:
 
 * Delay test: open the page on the phone, Enable motion, Start, release the arm, Stop. The
-  page records the motion sensor and swaps time stamps with the Teensy through this program
+  page records the motion sensor and swaps time stamps with the board through this program
   about 50 times a second; the delay and its bound come back on the page.
 * App trial: capture in the Pendulastic app as usual and use this page (on the laptop or a
   second device) only to Start and Stop the encoder file. Those are lined up by waveform later.
 
-Every clock exchange is stamped by the Teensy itself (one stamp serves as receive and send
+Every clock exchange is stamped by the board itself (one stamp serves as receive and send
 time), so the bound covers the whole chain: Wi-Fi, this program and USB.
 
-    python encoder_fixture_hub.py                 # Teensy on USB, found automatically
+    python encoder_fixture_hub.py                 # board on USB, found automatically
     python encoder_fixture_hub.py --simulate      # no board: a made-up swing, to try the page
 
-Protocol with the firmware (fixture_firmware/teensy40_encoder), text lines at 1 kHz:
-    board -> hub   "# pendulastic-teensy fw=0.1.0 cpr=2400 rate=1000"   once, and on "i"
-                   "S,<t_us>,<count>"                                    every sample
-                   "P,<id>,<t_us>"                                       reply to a ping
+Protocol with the firmware, text lines at 500 or 1000 a second (the board says which):
+    board -> hub   "# pendulastic-board fw=1.2.0 board=uno cpr=2400 rate=500 pins=2,3 cfg=default
+                      missed=0 invalid=0 tok=0 sum=<sum>"                               at start, and on "i"
+                   "S,<t_us>,<count>,<sum>"   every sample; t_us is the board's 32-bit micros()
+                   "P,<id>,<t_us>,<sum>"      reply to a ping
+                   <sum> is the sum of the characters before its comma, modulo 256. A line that
+                   fails it is dropped and counted, never used.
                    "F,<pin>,<changes>" ... "F,done"                      reply to "f"
-    hub -> board   "p<id>"  ping     "z"  zero the count     "i"  send the header again
-                   "f"  watch every pin for 5 s     "a<A>,<B>"  store the encoder pins, restart
+                   "A,<A>,<B>,stored|session"   "E,<text>"               reply to "a"
+                   "Z,<tok>,<t_us>,<sum>"     reply to "z<tok>"
+    hub -> board   "p<id>"  ping     "z<tok>"  zero the count    "i"  send the header again
+                   "f"  watch every pin for 5 s     "a<A>,<B>"  use these encoder pins
 
-Setting up a board whose wiring is not known:
-    python encoder_fixture_hub.py --upload        # put the firmware on the Teensy (erases what is there)
+Every recording carries these, and the page warns about each that is not clean:
+    missed samples        the stream has holes (a hole over 5 ms makes the file unreadable)
+    invalid transitions   the encoder signal lost an edge or picked up noise: the angle is
+                          uncertain by 0.3 degrees per event, and angle work refuses the file
+    damaged lines         lines that failed their check sum on the way to the laptop
+    board clock ppm       how fast the board's clock ran against the laptop's (recordings of
+                          5 s or more). A board without a crystal can be 1 % off.
+Zero. The hub gives the board a fresh number with every Zero and the board repeats it in its
+header until it restarts (then it reads 0). The hub reads the header before and after every
+recording, so a restart of any kind (power, cable, reset button, the port being opened) cannot
+pass unseen: it refuses to record until Zero is pressed again with the arm at rest, and a
+recording a restart fell inside is not saved. Zero is needed once after the hub starts.
+
+Setting up a board:
+    python encoder_fixture_hub.py --upload --board uno    # or teensy40, mega, nano, esp32, ... (erases what is there)
     python encoder_fixture_hub.py --find-pins     # turn the encoder by hand when asked
     python encoder_fixture_hub.py --set-pins 2,3  # the two pins it reported
 After a session:
@@ -45,18 +64,31 @@ import ipaddress
 import json
 import math
 import os
+import random
 import socket
 import ssl
 import threading
 import time
 
+import numpy as np
 from aiohttp import WSMsgType, web
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "fixture_hub_page.html")
 MAX_RECORD_S = 300
 PING_TIMEOUT_S = 0.25
-TEENSY_VID = 0x16C0
+BAUD = 500000
+FIRMWARE_DIR = "encoder_logger"
+FIRMWARE_MIN = (1, 2, 0)
+#: USB makers whose serial ports are worth asking first (boards and the usual USB-serial chips).
+KNOWN_VIDS = (0x16C0, 0x2341, 0x2A03, 0x1A86, 0x10C4, 0x0403, 0x303A, 0x2E8A, 0x239A, 0x1B4F, 0x0483)
+BOARD_ALIASES = {
+    "teensy40": "teensy:avr:teensy40", "teensy41": "teensy:avr:teensy41", "uno": "arduino:avr:uno",
+    "nano": "arduino:avr:nano", "mega": "arduino:avr:mega", "leonardo": "arduino:avr:leonardo",
+    "micro": "arduino:avr:micro", "unor4minima": "arduino:renesas_uno:minima",
+    "unor4wifi": "arduino:renesas_uno:unor4wifi", "esp32": "esp32:esp32:esp32",
+    "esp8266": "esp8266:esp8266:nodemcuv2", "pico": "rp2040:rp2040:rpipico",
+}
 
 
 class HubError(RuntimeError):
@@ -72,6 +104,12 @@ class Link:
     def __init__(self):
         self._lock = threading.Lock()
         self._recording = None
+        self._host = []                           # laptop time of each kept sample, seconds
+        self.rec_host = []
+        self._paused = False
+        self.restarted = False                    # the board's count is not known to start from a Zero
+        self._restart_in_recording = False
+        self.bad_lines = 0                        # lines whose check sum did not match
         self.last = (0, 0)
         self.connected = False
         self._pings = {}
@@ -82,8 +120,9 @@ class Link:
     def _sample(self, t_us, count):
         self.last = (t_us, count)
         with self._lock:
-            if self._recording is not None and len(self._recording) < MAX_RECORD_S * 1000:
+            if self._recording is not None and not self._paused and len(self._recording) < MAX_RECORD_S * 1000:
                 self._recording.append((t_us, count))
+                self._host.append(time.perf_counter())
 
     def _ping_reply(self, pid, t_us):
         fut = self._pings.pop(pid, None)
@@ -93,11 +132,18 @@ class Link:
     # called by the hub
     def start_recording(self):
         with self._lock:
-            self._recording = []
+            self._recording, self._host, self._paused = [], [], False
+            self._restart_in_recording = False
+
+    def pause_recording(self):
+        """Stop keeping samples but hold on to what was kept, until stop_recording()."""
+        with self._lock:
+            self._paused = True
 
     def stop_recording(self):
         with self._lock:
-            rec, self._recording = self._recording, None
+            rec, self._recording, self._paused = self._recording, None, False
+            self.rec_host, self._host = self._host, []
         return rec or []
 
     async def ping(self) -> int:
@@ -106,14 +152,26 @@ class Link:
         pid = self._ping_id
         fut = self.loop.create_future()
         self._pings[pid] = fut
-        self._send(f"p{pid}\n")
         try:
+            self._send(f"p{pid}\n")
             return await asyncio.wait_for(fut, PING_TIMEOUT_S)
         finally:
             self._pings.pop(pid, None)
 
-    def zero(self):
-        self._send("z\n")
+    async def zero(self):
+        """Zero the count. Raises HubError unless the board confirms it."""
+        raise NotImplementedError
+
+    def discard_recording(self):
+        with self._lock:
+            self._recording, self._host, self._paused = None, [], False
+
+    async def health(self):
+        """{"missed": n, "invalid": n} as the board counts them now, or None if it did not say."""
+        return {"missed": 0, "invalid": 0}
+
+    def describe(self) -> str:
+        return self.firmware
 
     def _send(self, text):
         raise NotImplementedError
@@ -122,74 +180,326 @@ class Link:
         pass
 
 
+def line_sum(text: str) -> int:
+    """The check the board puts at the end of its S and P lines: the sum of the characters
+    before the last comma, modulo 256."""
+    return sum(text.encode("ascii", "replace")) % 256
+
+
 def parse_line(line: str):
-    """One line from the board -> ("S", t_us, count) | ("P", id, t_us) | ("H", dict) | None."""
+    """One whole line from the board ->
+    ("S", t_us, count) | ("P", id, t_us) | ("Z", token, t_us) | ("F", pin, changes) | ("F", None, None) |
+    ("A", a, b, how) | ("E", text) | ("H", dict) |
+    ("L",) a sample or ping line from firmware older than 1.1.0 (no check sum; not used) |
+    ("X",) a line that arrived damaged | None for anything else.
+    A header from firmware 1.2.0 on ends " sum=<sum>"; one that fails it is ("X",). A header
+    with no sum (older firmware) is returned without a "sum" key, for the caller to refuse."""
     line = line.strip()
     if not line:
         return None
-    if line.startswith("# pendulastic-teensy"):
-        return ("H", dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv))
+    if line.startswith("# pendulastic-"):
+        h = dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv)
+        if "sum" in h:
+            cut = line.rfind(" sum=")
+            if not h["sum"].isdigit() or int(h["sum"]) != line_sum(line[:cut]) or line[cut + 5:] != h["sum"]:
+                return ("X",)
+        return ("H", h)
+    if line.startswith("E,"):
+        return ("E", line[2:])
     parts = line.split(",")
     try:
-        if parts[0] == "S" and len(parts) == 3:
-            return ("S", int(parts[1]), int(parts[2]))
-        if parts[0] == "P" and len(parts) == 3:
-            return ("P", int(parts[1]), int(parts[2]))
+        if parts[0] in ("S", "P", "Z"):
+            if len(parts) == 3:
+                int(parts[1]), int(parts[2])
+                return ("L",)
+            if len(parts) != 4 or int(parts[3]) != line_sum(line[:line.rindex(",")]):
+                return ("X",)
+            return (parts[0], int(parts[1]), int(parts[2]))
         if parts[0] == "F" and len(parts) == 2 and parts[1] == "done":
             return ("F", None, None)
         if parts[0] == "F" and len(parts) == 3:
             return ("F", int(parts[1]), int(parts[2]))
+        if parts[0] == "A" and len(parts) == 4:
+            return ("A", int(parts[1]), int(parts[2]), parts[3])
     except ValueError:
-        return None
+        return ("X",) if parts[0] in ("S", "P", "Z") else None
     return None
 
 
+class LineBuffer:
+    """Bytes in, whole lines out. A line is only handed on once its newline has arrived, so a
+    read that stops mid-line can never be taken for a shorter, valid-looking line."""
+
+    def __init__(self):
+        self._tail = b""
+
+    def feed(self, data: bytes):
+        chunks = (self._tail + data).split(b"\n")
+        self._tail = chunks.pop()
+        if len(self._tail) > 400:                 # not our protocol: do not grow without limit
+            self._tail = b""
+        return [c.decode("ascii", "replace") for c in chunks]
+
+
+class MicrosClock:
+    """The board sends its 32-bit micros(), which wraps every 71.6 minutes. Samples arrive
+    hundreds of times a second, so every wrap is seen; this carries them."""
+    WRAP = 1 << 32
+
+    def __init__(self):
+        self._last32 = None
+        self._high = 0
+
+    #: A wrap is only a wrap if the last sample was this close to the top and the new one this
+    #: close to the bottom. (The sample stream pauses for up to 6 s during a pin search.)
+    WRAP_EDGE = 10_000_000
+
+    def _wrapped(self, t: int) -> bool:
+        return self._last32 is not None and self._last32 > self.WRAP - self.WRAP_EDGE and t < self.WRAP_EDGE
+
+    def went_back(self, t: int) -> bool:
+        """True if `t` is earlier than the last sample and is not a wrap: a running board's
+        clock never does that, so the board restarted."""
+        return self._last32 is not None and t < self._last32 and not self._wrapped(t)
+
+    def sample(self, t: int) -> int:
+        if t >= self.WRAP:                        # a board that already sends more than 32 bits
+            return t
+        if self._last32 is not None and t < self._last32 and self._wrapped(t):
+            self._high += self.WRAP
+        self._last32 = t
+        return self._high + t
+
+    def near(self, t: int) -> int:
+        """A stamp that is not a sample (a ping reply): the full time closest to the last sample."""
+        if t >= self.WRAP or self._last32 is None:
+            return t
+        ref = self._high + self._last32
+        return min((self._high + t + k * self.WRAP for k in (-1, 0, 1)), key=lambda v: abs(v - ref))
+
+
+def firmware_version(header: dict):
+    try:
+        return tuple(int(v) for v in header.get("fw", "").split("."))
+    except ValueError:
+        return ()
+
+
+def usb_serial_ports():
+    """USB serial devices, likeliest boards first. A laptop's built-in COM port has no USB id."""
+    from serial.tools import list_ports
+    ports = [p for p in list_ports.comports() if p.vid is not None]
+    return sorted(ports, key=lambda p: (p.vid not in KNOWN_VIDS, p.device))
+
+
 class SerialLink(Link):
-    def __init__(self, port=None):
+    """A real board. With no port named, each USB serial device is listened to in turn and the
+    one already sending the fixture's lines is used. Nothing is written to a device until it has
+    shown itself to be the fixture board: some other instrument on USB must not be sent
+    commands it could act on. (Opening a port does restart most Arduino-type boards; that
+    cannot be avoided, so unplug other such instruments or name the port.) A port named with
+    --port is the owner's word and is asked at once."""
+    HELLO_S = 6.0            # an Uno restarts when its port is opened and takes about 2 s to speak
+    ZERO_WAIT_S = 1.0
+
+    def __init__(self, port=None, say=print):
         super().__init__()
         import serial
-        from serial.tools import list_ports
-        if port is None:
-            found = [p.device for p in list_ports.comports() if p.vid == TEENSY_VID]
-            if not found:
-                raise HubError("no Teensy found on USB (is the cable a data cable?). "
-                               "Name the port with --port, or try the page with --simulate.")
-            port = found[0]
-        self.port = port
-        self._ser = serial.Serial(port, 115200, timeout=0.5)
-        self.connected = True
-        self._run = True
+        self._serial = serial
+        self._buf = LineBuffer()
+        self._clock = MicrosClock()
+        self.header = {}
+        self._header_seq = 0
+        self.token = None                         # the number given with the last confirmed Zero
+        self._zero_ack = None
+        self._ours = 0                            # sample lines seen, good or old-style
         self.pins = None
         self.found = collections.deque()
+        self.replies = collections.deque()
+        self._ser = None
+        tried = []
+        for dev, label in ([(port, port)] if port else [(p.device, f"{p.device} ({p.description})")
+                                                        for p in usb_serial_ports()]):
+            try:
+                ser = serial.Serial(dev, BAUD, timeout=0.2)
+            except Exception as ex:
+                tried.append(f"{label}: could not be opened ({ex})")
+                continue
+            self._buf, self._clock, self.header, self._ours = LineBuffer(), MicrosClock(), {}, 0
+            self.bad_lines = 0
+            if self._hello(ser, ask_at_once=bool(port)):
+                self._ser, self.port = ser, dev
+                break
+            ser.close()
+            tried.append(f"{label}: not sending the fixture program's lines")
+        if self._ser is None:
+            if not tried:
+                raise HubError("no USB serial device is visible (is the cable a data cable, and the board plugged in?). "
+                               "Try the page with --simulate.")
+            raise HubError("no board running the fixture program was found:\n  " + "\n  ".join(tried) +
+                           "\nPut the program on the board first (--upload --board <name>), or name the port with --port.")
+        if firmware_version(self.header) < FIRMWARE_MIN:
+            self._ser.close()
+            raise HubError(f"the board runs fixture firmware {self.header.get('fw', '?')}; this hub needs "
+                           f"{'.'.join(map(str, FIRMWARE_MIN))} or newer. Upload again with --upload.")
+        self._clock = MicrosClock()               # opening the port may have restarted the board
+        self.restarted = True                     # nothing is known about its count until a Zero
+        self.connected = True
+        self._run = True
         threading.Thread(target=self._reader, daemon=True).start()
-        self._send("i\n")
+        if self.header.get("cfg") == "default":
+            say(f"NOTE: the board is using its default encoder pins ({self.pins}). If the angle does not move, "
+                f"run --find-pins.")
+
+    def _hello(self, ser, ask_at_once=False) -> bool:
+        """True once this device has sent the fixture header. The header is only asked for after
+        the device has sent sample lines of its own accord (or the port was named)."""
+        end, next_ask = time.monotonic() + self.HELLO_S, 0.0
+        while time.monotonic() < end:
+            if (ask_at_once or self._ours >= 3) and time.monotonic() >= next_ask:
+                try:
+                    ser.write(b"i\n")
+                except Exception:
+                    return False
+                next_ask = time.monotonic() + 0.5
+            try:
+                data = ser.read(ser.in_waiting or 1)
+            except Exception:
+                return False
+            for line in self._buf.feed(data):
+                self._line(line)
+            if self.header:
+                return True
+        return False
+
+    def _line(self, text):
+        cut = text.find("# pendulastic-")
+        if cut > 0:                               # a restart cut a sample line short; the header follows it
+            self.bad_lines += 1
+            text = text[cut:]
+        try:
+            got = parse_line(text)
+        except Exception:
+            got = ("X",)
+        if got is None:
+            if text.strip() and self.connected:   # this firmware sends nothing the hub does not know
+                self.bad_lines += 1
+            return
+        if got[0] == "X":
+            self.bad_lines += 1
+        elif got[0] == "L":
+            self._ours += 1
+            if self.connected:                    # a comma was lost: firmware this new sends no such line
+                self.bad_lines += 1
+        elif got[0] == "S":
+            self._ours += 1
+            if self.connected and self._clock.went_back(got[1]):
+                self._restart()
+            self._sample(self._clock.sample(got[1]), got[2])
+        elif got[0] == "P":
+            self._ping_reply(got[1], self._clock.near(got[2]))
+        elif got[0] == "Z":
+            self._zero_ack = got[1]
+        elif got[0] == "F":
+            self.found.append((got[1], got[2]))
+        elif got[0] in ("A", "E"):
+            self.replies.append(got)
+        else:
+            self._header(got[1])
+
+    def _header(self, h):
+        new_enough = firmware_version(h) >= FIRMWARE_MIN
+        if "sum" not in h and (self.connected or new_enough):
+            self.bad_lines += 1                   # lost its check sum on the way: not believed
+            return
+        try:
+            cpr, rate = int(h["cpr"]), int(h["rate"])
+            tok = int(h.get("tok", 0)) if new_enough else 0
+        except (KeyError, ValueError):
+            self.bad_lines += 1
+            return
+        if cpr <= 0 or rate <= 0 or (self.connected and (cpr, rate) != (self.counts_per_rev, self.sample_rate_hz)):
+            self.bad_lines += 1
+            return
+        if self.connected and self.token is not None and tok != self.token:
+            self._restart()                       # the board no longer holds the number of the last Zero
+        self.header = h
+        self.firmware = f"{h.get('board', 'board')}-{h.get('fw', 'unknown')}"
+        self.counts_per_rev, self.sample_rate_hz = cpr, rate
+        self.pins = h.get("pins")
+        self._header_seq += 1
+
+    def _restart(self):
+        """The board started again: its count is back at 0 wherever the arm was, and its clock
+        is back near 0. A recording under way is no longer one recording."""
+        self._clock = MicrosClock()
+        with self._lock:
+            self.restarted = True
+            self.token = None
+            self._restart_in_recording |= self._recording is not None
 
     def _reader(self):
         while self._run:
             try:
-                raw = self._ser.readline()
+                data = self._ser.read(self._ser.in_waiting or 1)
             except Exception:
-                self.connected = False
+                self._lost()
                 return
-            got = parse_line(raw.decode("ascii", "replace"))
-            if got is None:
-                continue
-            if got[0] == "S":
-                self._sample(got[1], got[2])
-            elif got[0] == "P":
-                self._ping_reply(got[1], got[2])
-            elif got[0] == "F":
-                self.found.append((got[1], got[2]))
-            else:
-                h = got[1]
-                self.firmware = "teensy40-" + h.get("fw", "unknown")
-                self.counts_per_rev = int(h.get("cpr", 0))
-                self.sample_rate_hz = int(h.get("rate", 1000))
-                self.pins = h.get("pins")
+            for line in self._buf.feed(data):
+                self._line(line)
+
+    def _lost(self):
+        """The port is gone (cable pulled, or a native-USB board restarted)."""
+        self.connected = False
+        with self._lock:
+            self.restarted = True
+            self.token = None
+            self._restart_in_recording |= self._recording is not None
+
+    async def zero(self):
+        token = random.randint(1, 2_000_000_000)
+        self._zero_ack = None
+        self._send(f"z{token}\n")
+        end = time.monotonic() + self.ZERO_WAIT_S
+        while time.monotonic() < end:
+            if self._zero_ack == token:
+                with self._lock:
+                    self.token, self.restarted = token, False
+                return
+            await asyncio.sleep(0.005)
+        raise HubError("the board did not confirm the Zero. Press Zero again")
+
+    def describe(self) -> str:
+        h = self.header
+        return f"{h.get('board', 'board')}, program {h.get('fw', '?')}, pins {h.get('pins', '?')} ({h.get('cfg', '?')})"
+
+    def _fresh_header(self, wait_s=0.6):
+        seq = self._header_seq
+        self._send("i\n")
+        end = time.time() + wait_s
+        while time.time() < end:
+            if self._header_seq != seq:
+                return self.header
+            time.sleep(0.005)
+        return None
+
+    async def health(self):
+        seq = self._header_seq
+        self._send("i\n")
+        end = time.monotonic() + 0.6
+        while time.monotonic() < end:
+            if self._header_seq != seq:
+                try:
+                    return {"missed": int(self.header["missed"]), "invalid": int(self.header["invalid"])}
+                except (KeyError, ValueError):
+                    return None
+            await asyncio.sleep(0.005)
+        return None
 
     def find_pins(self, say=print):
         """Which pins move while the encoder is turned by hand: [(pin, changes)], busiest first."""
         self.found.clear()
+        self.replies.clear()
         say("Turn the encoder back and forth by hand for five seconds, starting now...")
         self._send("f\n")
         end = time.time() + 8.0
@@ -198,17 +508,47 @@ class SerialLink(Link):
             while self.found:
                 pin, n = self.found.popleft()
                 if pin is None:
+                    refused = [r[1] for r in self.replies if r[0] == "E"]
+                    if refused:
+                        raise HubError(refused[0])
                     return sorted(out, key=lambda r: -r[1])
                 out.append((pin, n))
             time.sleep(0.05)
         raise HubError("the board did not finish the pin search (is the fixture firmware on it?)")
 
+    def set_pins(self, a: int, b: int) -> str:
+        """Tell the board which pins the encoder is on. Returns "stored" or "session" (a board
+        with no storage forgets at power-off); raises with the board's own words if it refuses."""
+        self.replies.clear()
+        self._send(f"a{int(a)},{int(b)}\n")
+        end = time.time() + 2.0
+        while time.time() < end:
+            while self.replies:
+                r = self.replies.popleft()
+                if r[0] == "E":
+                    raise HubError(f"the board refused pins {a},{b}: {r[1]}")
+                if (r[1], r[2]) == (int(a), int(b)):
+                    if not (self._fresh_header() or self._fresh_header()):
+                        raise HubError("the board took the pins but did not send its header again; run the "
+                                       "command once more to check")
+                    return r[3]
+            time.sleep(0.02)
+        raise HubError("the board did not confirm the pins")
+
     def _send(self, text):
-        self._ser.write(text.encode("ascii"))
+        if not self.connected and self._run:
+            raise HubError("the board is no longer connected: check the cable, then start the hub again")
+        try:
+            self._ser.write(text.encode("ascii"))
+        except Exception:
+            self._lost()
+            raise HubError("the board is no longer connected: check the cable, then start the hub "
+                           "again") from None
 
     def close(self):
         self._run = False
-        self._ser.close()
+        if self._ser is not None:
+            self._ser.close()
 
 
 class SimLink(Link):
@@ -252,8 +592,8 @@ class SimLink(Link):
     async def ping(self):
         return self.now_us()
 
-    def zero(self):
-        pass
+    async def zero(self):
+        self.restarted = False
 
     def _send(self, text):
         pass
@@ -277,6 +617,12 @@ def choose_pins(found):
     return tuple(sorted((a, b)))
 
 
+#: Flags that make a delay figure a different quantity from the others (timed when the page
+#: received the sample, not when the sensor took it) or an impossible one, so it is listed but
+#: not pooled.
+NOT_COMPARABLE = {"event_time_not_page_clock", "negative_delay"}
+
+
 def summarise(out_dir):
     """One row per saved delay recording and a line per phone model."""
     from encoder_delay_test import DelayTestError, delay_ms
@@ -289,7 +635,7 @@ def summarise(out_dir):
             phone = json.load(fh)
         row = {"trial": f[:-len("_phone.json")], "phone_model": (phone.get("phone_model") or "not given").strip()}
         try:
-            r = delay_ms(phone, read_esp32_csv(os.path.join(out_dir, row["trial"] + ".csv")))
+            r = delay_ms(phone, read_esp32_csv(os.path.join(out_dir, row["trial"] + ".csv"), allow_signal_errors=True))
             row.update(delay_ms=round(r.delay_ms, 2), bound_ms=round(r.bound_ms, 2), corr=round(r.corr, 4),
                        flags=";".join(r.flags), refused="")
         except (DelayTestError, RuntimeError, OSError) as ex:
@@ -297,7 +643,7 @@ def summarise(out_dir):
         rows.append(row)
     by_model = {}
     for r in rows:
-        if r["delay_ms"] is not None:
+        if r["delay_ms"] is not None and not set(r["flags"].split(";")) & NOT_COMPARABLE:
             by_model.setdefault(r["phone_model"], []).append(r)
     models = []
     for model, rs in sorted(by_model.items()):
@@ -316,27 +662,99 @@ def next_trial_name(out_dir, today=None):
     return f"{stem}{max(used, default=0) + 1:03d}"
 
 
+def recording_health(before, after):
+    """(missed samples, invalid transitions) during one recording from the board's running
+    totals read just before and just after it; None for a figure the board did not give."""
+    if not before or not after:
+        return None, None
+    out = []
+    for key in ("missed", "invalid"):
+        d = after[key] - before[key]
+        out.append(d if d >= 0 else None)         # the board restarted in between
+    return tuple(out)
+
+
+#: Recordings shorter than this give no board clock rate: the laptop's timing of USB data is
+#: only good to a fraction of a millisecond.
+CLOCK_RATE_MIN_S = 5.0
+#: A crystal is within 0.01 %. A board timed by a ceramic resonator or its internal oscillator
+#: (Uno R3, Mega, Nano Every, Uno R4) can be 0.5 to 2 % off, and every time in its file with it.
+CLOCK_RATE_WARN_PPM = 1000.0
+
+
+def board_clock_ppm(board_us, host_s):
+    """How fast the board's clock runs against the laptop's over one recording, in parts per
+    million (positive: the board counts more microseconds than really pass), or None if the
+    recording is too short. USB hands samples over late and in clumps but never early, so the
+    smallest (laptop - board) near each end is the one that was not held up."""
+    b, h = np.asarray(board_us, float), np.asarray(host_s, float) * 1e6
+    n = len(b)
+    if n != len(h) or n < 100 or b[-1] - b[0] < CLOCK_RATE_MIN_S * 1e6:
+        return None
+    k = max(10, n // 10)
+    d = h - b
+    i, j = int(np.argmin(d[:k])), n - k + int(np.argmin(d[n - k:]))
+    host_span = h[j] - h[i]
+    return float(((b[j] - b[i]) - host_span) / host_span * 1e6) if host_span > 0 else None
+
+
+def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None, moved=True):
+    warn = []
+    if bad_lines:
+        warn.append(f"{bad_lines} line(s) from the board arrived damaged and were dropped: the serial link is "
+                    f"losing data (cable, or a USB-to-serial chip that cannot keep up).")
+    if clock_ppm is not None and abs(clock_ppm) > CLOCK_RATE_WARN_PPM:
+        warn.append(f"The board's clock runs {abs(clock_ppm) / 1e4:.2f} % {'fast' if clock_ppm > 0 else 'slow'} "
+                    f"against the laptop's (this board has no crystal). The delay figure allows for it; any "
+                    f"frequency or period read from this file is off by the same fraction.")
+    if not moved:
+        warn.append("The encoder count never changed during this recording: wrong pins, the encoder is not "
+                    "powered, or the arm did not move.")
+    if missed is None or invalid is None:
+        warn.append("The board did not report its health counters for this recording.")
+    if missed:
+        warn.append(f"{missed} sample(s) were skipped by the board: the stream has holes.")
+    if invalid:
+        deg = 2 * 360.0 / counts_per_rev
+        warn.append(f"{invalid} invalid encoder transition(s): an edge was lost or noise got in. The angle may be "
+                    f"off by up to {invalid * deg:.1f} deg; check the wiring and pull-ups before trusting it.")
+    return warn
+
+
 def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
-    state = {"trial": None}
+    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False}
+    busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
 
     async def page(_):
         return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
 
-    def stop_and_write():
+    def stop_and_write(health1):
         from encoder_esp32_csv import write_esp32_csv
         rec = link.stop_recording()
         name, state["trial"] = state["trial"], None
+        health0, state["health0"] = state["health0"], None
+        bad = link.bad_lines - state["bad0"]
+        if link._restart_in_recording or link.restarted:
+            raise HubError("the board restarted during the recording (power or cable): nothing was saved. "
+                           "Put the arm at rest, press Zero, and record again")
         if len(rec) < 10:
             raise HubError("the board sent no samples during the recording")
         if not link.counts_per_rev:
             raise HubError("the board has not said how many counts per turn it has")
+        missed, invalid = recording_health(health0, health1)
+        ppm = board_clock_ppm([r[0] for r in rec], link.rec_host)
+        moved = max(r[1] for r in rec) != min(r[1] for r in rec)
         path = os.path.join(out_dir, name + ".csv")
         write_esp32_csv(path, [r[0] for r in rec], [r[1] for r in rec], counts_per_rev=link.counts_per_rev,
                         zero_count=0, rest_count_end=rec[-1][1], truncated=len(rec) >= MAX_RECORD_S * 1000,
-                        firmware=link.firmware, sample_rate_hz=link.sample_rate_hz)
-        return name, len(rec)
+                        firmware=link.firmware, sample_rate_hz=link.sample_rate_hz,
+                        extra={"missed_samples": "unknown" if missed is None else missed,
+                               "invalid_transitions": "unknown" if invalid is None else invalid,
+                               "damaged_lines": bad,
+                               "board_clock_ppm": "unknown" if ppm is None else round(ppm)})
+        return name, len(rec), health_warnings(missed, invalid, link.counts_per_rev, bad, ppm, moved)
 
     async def ws(request):
         sock = web.WebSocketResponse(heartbeat=20)
@@ -348,21 +766,51 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             kind = m.get("k")
             try:
                 if kind == "x":                       # clock exchange: stamped by the board itself
-                    t_us = await link.ping()
-                    await sock.send_json({"k": "x", "s": m["s"], "rx": t_us, "tx": t_us})
+                    if not link.connected:
+                        continue                      # /status already says so; 50 times a second need not
+                    try:
+                        t_us = await link.ping()
+                    except (HubError, asyncio.TimeoutError):
+                        continue                      # a lost exchange is simply not used; Start and Stop
+                    await sock.send_json({"k": "x", "s": m["s"], "rx": t_us, "tx": t_us})   # say if the board is gone
                 elif kind == "start":
-                    if state["trial"]:
-                        raise HubError(f"{state['trial']} is still recording; stop it first")
-                    state["trial"] = next_trial_name(out_dir)
-                    link.start_recording()
+                    async with busy:
+                        if state["trial"]:
+                            raise HubError(f"{state['trial']} is still recording; stop it first")
+                        if not link.connected:
+                            raise HubError("the board is no longer connected: check the cable and start the hub again")
+                        health0 = await link.health() or await link.health()     # also shows a restart
+                        if link.restarted:
+                            raise HubError("the encoder has not been zeroed since the board (or the hub) last "
+                                           "started: let the arm hang at rest, press Zero, then Start")
+                        if health0 is None:
+                            raise HubError("the board did not answer when asked for its counters; try Start again")
+                        state["health0"], state["bad0"] = health0, link.bad_lines
+                        state["trial"] = next_trial_name(out_dir)
+                        link.start_recording()
                     await sock.send_json({"k": "started", "trial": state["trial"]})
                 elif kind == "stop":
-                    if not state["trial"]:
-                        raise HubError("nothing is recording")
-                    name, n = stop_and_write()
-                    await sock.send_json({"k": "stopped", "trial": name, "encoder_file": name + ".csv", "samples": n})
+                    async with busy:
+                        if not state["trial"]:
+                            raise HubError("nothing is recording")
+                        link.pause_recording()                      # nothing after Stop is kept
+                        try:
+                            health1 = await link.health() or await link.health()
+                            if health1 is None:       # no header: a restart since the Zero cannot be ruled out
+                                raise HubError("the board stopped answering, so the recording cannot be checked: "
+                                               "nothing was saved. Check the board, press Zero, and record again")
+                        except HubError:
+                            link.discard_recording()
+                            state["trial"] = None
+                            raise
+                        name, n, warn = stop_and_write(health1)
+                    await sock.send_json({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
+                                          "samples": n, "warnings": warn})
                 elif kind == "zero":
-                    link.zero()
+                    async with busy:
+                        if state["trial"]:
+                            raise HubError("a recording is running: Zero would put a step in it. Stop first")
+                        await link.zero()
                     await sock.send_json({"k": "zeroed"})
             except asyncio.TimeoutError:
                 await sock.send_json({"k": "error", "text": "the board did not answer a clock ping"})
@@ -373,7 +821,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
     async def status(_):
         t_us, count = link.last
         cpr = link.counts_per_rev or 1
-        return web.json_response({"connected": link.connected, "firmware": link.firmware,
+        return web.json_response({"connected": link.connected, "firmware": link.firmware, "board": link.describe(),
                                   "counts_per_rev": link.counts_per_rev, "count": count,
                                   "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"]})
 
@@ -391,7 +839,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             from encoder_delay_test import DelayTestError, delay_ms
             from encoder_esp32_csv import read_esp32_csv
             try:
-                r = delay_ms(phone, read_esp32_csv(csv_path))
+                r = delay_ms(phone, read_esp32_csv(csv_path, allow_signal_errors=True))
                 out["delay"] = {"delay_ms": round(r.delay_ms, 2), "bound_ms": round(r.bound_ms, 2),
                                 "corr": round(r.corr, 4), "polarity": r.polarity, "flags": r.flags}
             except (DelayTestError, RuntimeError) as ex:
@@ -450,36 +898,74 @@ def find_arduino_cli():
     return None
 
 
-def upload_firmware() -> int:
-    """Compile and upload. Erases whatever program is on the Teensy."""
+def detected_boards(listing_json: str):
+    """[(port, fqbn, name)] from `arduino-cli board list --format json` (both layouts it has used)."""
+    try:
+        data = json.loads(listing_json)
+    except ValueError:
+        return []
+    ports = data.get("detected_ports", []) if isinstance(data, dict) else data
+    out = []
+    for entry in ports or []:
+        address = (entry.get("port") or {}).get("address") or entry.get("address")
+        for b in entry.get("matching_boards") or entry.get("boards") or []:
+            if address and b.get("fqbn"):
+                out.append((address, b["fqbn"], b.get("name", "")))
+    return out
+
+
+def upload_firmware(board=None, port=None) -> int:
+    """Compile and upload. Erases whatever program is on the board."""
     import subprocess
     cli = find_arduino_cli()
     if not cli:
-        print("STOPPED: arduino-cli not found (install the Arduino IDE and the Teensy board package)")
+        print("STOPPED: arduino-cli not found (install the Arduino IDE; it brings arduino-cli with it)")
         return 2
-    sketch = os.path.join(HERE, "fixture_firmware", "teensy40_encoder")
-    rc = subprocess.call([cli, "compile", "--fqbn", "teensy:avr:teensy40", sketch])
+    sketch = os.path.join(HERE, "fixture_firmware", FIRMWARE_DIR)
+    seen = detected_boards(subprocess.run([cli, "board", "list", "--format", "json"],
+                                          capture_output=True, text=True).stdout)
+    fqbn = BOARD_ALIASES.get(board.lower(), board) if board else None
+    if fqbn and ":" not in fqbn:
+        print(f"STOPPED: '{board}' is not a board name this program knows. Use one of "
+              f"{', '.join(sorted(BOARD_ALIASES))}, or the full name arduino-cli uses (like arduino:avr:uno).")
+        return 2
+    if fqbn is None:
+        if len(seen) != 1:
+            print("STOPPED: " + ("no board was recognised on USB" if not seen else
+                                 "more than one board is plugged in: " + ", ".join(f"{p} {n}" for p, _, n in seen)) +
+                  ". Say which with --board <name> (and --port <port> if needed). Names: " +
+                  ", ".join(sorted(BOARD_ALIASES)))
+            return 2
+        port, fqbn = port or seen[0][0], seen[0][1]
+    if port is None:
+        same = [p for p, f, _ in seen if f == fqbn]
+        usb = [p.device for p in usb_serial_ports()]
+        port = same[0] if same else (usb[0] if len(usb) == 1 else None)
+    rc = subprocess.call([cli, "compile", "--fqbn", fqbn, sketch])
     if rc:
+        print(f"STOPPED: the program did not build for {fqbn}. If the board package is missing, install it in the "
+              f"Arduino IDE (Tools > Board > Boards Manager).")
         return rc
-    boards = subprocess.run([cli, "board", "list"], capture_output=True, text=True).stdout
-    port = next((ln.split()[0] for ln in boards.splitlines() if "teensy" in ln.lower()), None)
     if not port:
-        print("STOPPED: the firmware compiles, but no Teensy is visible on USB (is the cable a data cable?)")
+        print(f"STOPPED: the program builds for {fqbn}, but the board's port is not clear (is the cable a data "
+              f"cable?). Name it with --port.")
         return 2
-    return subprocess.call([cli, "upload", "--fqbn", "teensy:avr:teensy40", "-p", port, sketch])
+    print(f"Uploading to {fqbn} on {port} ...", flush=True)
+    return subprocess.call([cli, "upload", "--fqbn", fqbn, "-p", port, sketch])
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--simulate", action="store_true", help="no board: a made-up swing")
-    ap.add_argument("--port", help="serial port of the Teensy (default: found by USB id)")
+    ap.add_argument("--port", help="serial port of the board (default: found by asking each USB serial device)")
+    ap.add_argument("--board", help="for --upload: " + ", ".join(sorted(BOARD_ALIASES)) + ", or an arduino-cli name")
     ap.add_argument("--out", default=os.path.join(HERE, "data", "fixture_sessions"), help="where recordings go")
     ap.add_argument("--http-port", type=int, default=8443)
     ap.add_argument("--no-tls", action="store_true", help="plain http on this laptop only, to check the page "
                     "(a phone needs https to give motion data)")
-    ap.add_argument("--upload", action="store_true", help="compile the firmware and put it on the Teensy")
+    ap.add_argument("--upload", action="store_true", help="compile the firmware and put it on the board (erases it)")
     ap.add_argument("--find-pins", action="store_true", help="report which pins move as the encoder is turned")
-    ap.add_argument("--set-pins", metavar="A,B", help="store the encoder pins on the board")
+    ap.add_argument("--set-pins", metavar="A,B", help="tell the board which two pins the encoder is on")
     ap.add_argument("--summarise", action="store_true", help="delay by phone model from the saved recordings")
     x = ap.parse_args(argv)
     if x.summarise:
@@ -492,15 +978,18 @@ def main(argv=None) -> int:
                   f"range {m['min_delay_ms']:+.2f} to {m['max_delay_ms']:+.2f}  worst bound +/-{m['worst_bound_ms']:.2f}")
         return 0
     if x.upload:
-        return upload_firmware()
+        return upload_firmware(x.board, x.port)
     if x.find_pins or x.set_pins:
         try:
             link = SerialLink(x.port)
-            time.sleep(0.5)
             if x.set_pins:
-                link._send(f"a{x.set_pins}\n")
-                time.sleep(1.5)
-                print(f"Asked the board to use pins {x.set_pins}; it restarts. Run --find-pins or start the hub to confirm.")
+                try:
+                    a, b = (int(v) for v in x.set_pins.split(","))
+                except ValueError:
+                    raise HubError("give the pins as two numbers, like --set-pins 2,3") from None
+                how = link.set_pins(a, b)
+                print(f"The board now reads the encoder on pins {link.pins}." +
+                      ("" if how == "stored" else " This board cannot remember them: set them again after each power-up."))
             else:
                 found = link.find_pins()
                 print("Pins that moved (pin, changes):", found or "none")
@@ -529,12 +1018,13 @@ def main(argv=None) -> int:
         runner = web.AppRunner(make_app(link, x.out))
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1" if x.no_tls else "0.0.0.0", x.http_port, ssl_context=ctx).start()
-        print(f"Board: {'simulated' if x.simulate else link.port}")
+        print(f"Board: {'simulated' if x.simulate else link.port + ' - ' + link.describe()}")
         if x.no_tls:
             print(f"On this laptop only:  http://127.0.0.1:{x.http_port}/")
         else:
             print(f"On the phone (same Wi-Fi as this laptop) open:  https://{ip}:{x.http_port}/")
-            print("Safari will warn about the certificate once: Show Details, then visit this website.")
+            print("The browser warns about the certificate once. iPhone: Show Details, then visit this website. "
+                  "Android: Advanced, then Proceed.")
         print(f"Recordings go to {x.out}\nCtrl+C to stop.", flush=True)
         await asyncio.Event().wait()
 
