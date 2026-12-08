@@ -149,3 +149,20 @@ def test_cancel_leaves_result_none():
     dlg = PersonPickerDialog(r, "fake.mp4", 0, frame, poses, "right")
     dlg.destroy()
     assert dlg.result is None
+
+
+def test_dialog_renders_when_another_tk_root_is_the_default(monkeypatch):
+    """An image made without master= belongs to tkinter's default root. With
+    more than one Tk() in the process (any other GUI test file run first) the
+    dialog's label then cannot find it: 'image "pyimageN" doesn't exist'."""
+    from pendulastic_app import PersonPickerDialog
+    r = _get_root()
+    other = tk.Tk()
+    other.withdraw()
+    monkeypatch.setattr(tk, "_default_root", other)
+    try:
+        dlg = PersonPickerDialog(r, "fake.mp4", 0, np.zeros((480, 640, 3), dtype=np.uint8),
+                                 [_make_pose(0.5)], "right")
+        dlg.destroy()
+    finally:
+        other.destroy()
