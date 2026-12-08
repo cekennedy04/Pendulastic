@@ -50,6 +50,11 @@ Choices the paper leaves open, made here and listed so they can be argued with:
   * The area runs from the first minimum to the end of the record, about the
     scorer's neutral angle. With no first minimum (a leg that never swings
     back) it runs from release, which reads as fully one-sided.
+  * With no first minimum, A1 is taken to the lowest point the curve reaches.
+  * phi_max is 0 when no maximum qualifies and f is 0 with fewer than four
+    extrema (the scorer's rule); each then costs a flat 1/7.
+  * The velocities are the derivative of the smoothed angle (the scorer's
+    own), not a gyroscope reading as in the paper.
   * Velocity sign: the fall from extension is flexion and is reported
     positive, as in the paper's healthy ranges (wmax > 0, wmin < 0).
 """
@@ -130,8 +135,17 @@ def popovic_params(p: Optional[Mapping]) -> Optional[dict]:
         p_plus = p_minus = 0.0
     total = p_plus + p_minus
 
+    # A1 is "the difference between the starting angle and the maximum flexion
+    # (the first minimum in the goniogram)": signed, so a leg whose first
+    # minimum stops ABOVE neutral gets A1 < A0. The app scorer's own R2n adds
+    # the trough's absolute distance from neutral instead, which cannot go
+    # below 0.625 once a trough exists; that value is not used here.
+    a0 = float(p["A0_deg"])
+    low = float(phi[start]) if first_tr is not None else float(np.nanmin(phi_s))
+    r2n = (a0 - low) / (1.6 * a0) if a0 > 1e-3 else 0.0
+
     return {
-        "R2n": float(p["R2n"]),
+        "R2n": float(r2n),
         "N": float(len(peaks)),
         "phi_max_rad": float(np.deg2rad(phi[peaks[0]])) if len(peaks) else 0.0,
         "omega_max_rad_s": float(np.deg2rad(-np.nanmin(omega))),

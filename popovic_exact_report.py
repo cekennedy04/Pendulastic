@@ -81,12 +81,26 @@ def reference(leg_map: dict, without_pid=None):
     return pop.healthy_reference(means)
 
 
-def score_legs(leg_map: dict) -> dict:
+REFERENCE_CURVE = "shank_filled"
+
+
+def scored(trials: list, curve: str, gate: str) -> dict:
+    """Legs of `curve`, scored against healthy values from REFERENCE_CURVE.
+    Too few control people have phone data, so phone curves never supply
+    their own healthy values."""
+    lm = legs(trials, curve, gate)
+    return score_legs(lm, lm if curve == REFERENCE_CURVE or not curve.startswith("phone")
+                      else legs(trials, REFERENCE_CURVE, gate))
+
+
+def score_legs(leg_map: dict, ref_map: dict = None) -> dict:
     """Adds "popovic" (leg mean against the reference; controls against the
-    leave-one-person-out reference), "terms" and "trial_scores" to each leg."""
-    full = reference(leg_map)
+    leave-one-person-out reference), "terms" and "trial_scores" to each leg.
+    Healthy values come from `ref_map` (default: `leg_map` itself)."""
+    ref_map = leg_map if ref_map is None else ref_map
+    full = reference(ref_map)
     for leg in leg_map.values():
-        ref = reference(leg_map, leg["pid"]) if leg["group"] == "control" else full
+        ref = reference(ref_map, leg["pid"]) if leg["group"] == "control" else full
         leg["ref_is_loo"] = leg["group"] == "control"
         if ref is None:
             leg["popovic"], leg["terms"], leg["trial_scores"] = None, None, []
@@ -174,7 +188,7 @@ def table_groups(trials):
     rows = [head]
     for curve in CURVES:
         for gate in GATES:
-            lm = score_legs(legs(trials, curve, gate))
+            lm = scored(trials, curve, gate)
             for group in ("control", "stroke", "MS", "ungrouped"):
                 g = [v for v in lm.values() if v["group"] == group and v["popovic"] is not None]
                 if not g:
@@ -195,7 +209,7 @@ def table_separation(trials):
     rows = [head]
     for curve in CURVES:
         for gate in GATES:
-            lm = score_legs(legs(trials, curve, gate))
+            lm = scored(trials, curve, gate)
             ctl = [v for v in lm.values() if v["group"] == "control" and v["popovic"] is not None]
             pat = [v for v in lm.values() if v["group"] in ("stroke", "MS") and v["popovic"] is not None]
             if not ctl or not pat:
@@ -214,7 +228,7 @@ def table_retest(trials):
             "current: ICC(1,1)", "current: within-leg SD", "current: SD / median"]
     rows = [head]
     for curve in CURVES:
-        lm = score_legs(legs(trials, curve, "gated"))
+        lm = scored(trials, curve, "gated")
         g = [v for v in lm.values() if v["popovic"] is not None and len(v["trials"]) >= 2]
         if len(g) < 2:
             continue
@@ -235,7 +249,7 @@ def table_gate(trials):
     rows = [head]
     for curve in CURVES:
         for gate in GATES:
-            lm = score_legs(legs(trials, curve, gate))
+            lm = scored(trials, curve, gate)
             g = [v["trial_scores"] for v in lm.values() if v["popovic"] is not None and len(v["trials"]) >= 2]
             if len(g) < 2:
                 continue
@@ -278,7 +292,7 @@ def table_phone_vs_optical(trials, phone="phone_stored", optical="shank_filled",
 def table_terms(trials, curve="shank_filled", gate="gated"):
     head = ["group", "legs"] + [f"term: {k}" for k in pop.KEYS] + ["score (mean of legs)"]
     rows = [head]
-    lm = score_legs(legs(trials, curve, gate))
+    lm = scored(trials, curve, gate)
     for group in ("control", "stroke", "MS", "ungrouped"):
         g = [v for v in lm.values() if v["group"] == group and v["terms"] is not None]
         if g:
@@ -294,7 +308,7 @@ def table_bands(trials):
     rows = [head]
     for curve in CURVES:
         for gate in GATES:
-            lm = score_legs(legs(trials, curve, gate))
+            lm = scored(trials, curve, gate)
             ctl = [v["popovic"] for v in lm.values() if v["group"] == "control" and v["popovic"] is not None]
             pat = [v["popovic"] for v in lm.values() if v["group"] in ("stroke", "MS") and v["popovic"] is not None]
             if len(ctl) < 3:
@@ -303,6 +317,70 @@ def table_bands(trials):
                          max(ctl), float(np.mean(ctl) + 2 * np.std(ctl, ddof=1)),
                          f"{sum(x > pct(ctl, 90) for x in pat)} of {len(pat)}",
                          f"{sum(x > max(ctl) for x in pat)} of {len(pat)}"])
+    return rows
+
+
+def table_cut_uncertainty(trials, n_boot: int = 2000, seed: int = 0):
+    """How far the control-derived cut moves when control PEOPLE are resampled."""
+    head = ["curve", "control legs", "people", "statistic", "value", "bootstrap 2.5 %", "bootstrap 97.5 %"]
+    rows = [head]
+    rng = np.random.default_rng(seed)
+    for curve in ("shank_filled", "loader"):
+        lm = scored(trials, curve, "gated")
+        by_pid = defaultdict(list)
+        for v in lm.values():
+            if v["group"] == "control" and v["popovic"] is not None:
+                by_pid[v["pid"]].append(v["popovic"])
+        pids = sorted(by_pid)
+        if len(pids) < 3:
+            continue
+        stats = {"90th percentile": lambda x: pct(x, 90), "largest": max,
+                 "mean + 2 SD": lambda x: float(np.mean(x) + 2 * np.std(x, ddof=1))}
+        every = [s for p in pids for s in by_pid[p]]
+        for name, fn in stats.items():
+            boot = []
+            for _ in range(n_boot):
+                pick = [s for p in rng.choice(pids, len(pids)) for s in by_pid[p]]
+                if len(pick) > 1:
+                    boot.append(fn(pick))
+            rows.append([CURVE_LABELS[curve], len(every), len(pids), name, fn(every),
+                         pct(boot, 2.5), pct(boot, 97.5)])
+    return rows
+
+
+def table_release_height(trials, curve="shank_filled"):
+    """Three terms are in absolute units, so the score moves with how far the
+    leg fell (A0). Control trials, by third of A0."""
+    head = ["A0 third", "control trials", "A0 range deg", "published score (median)",
+            "current score (median)"]
+    rows = [head]
+    lm = scored(trials, curve, "gated")
+    pts_ = [(c["A0_deg"], s, c["current_pt"]) for v in lm.values()
+            if v["group"] == "control" and v["popovic"] is not None
+            for c, s in zip(v["trials"], v["trial_scores"])]
+    if len(pts_) < 6:
+        return rows
+    pts_.sort()
+    for name, part in zip(("lowest", "middle", "highest"), np.array_split(np.array(pts_), 3)):
+        rows.append([name, len(part), f"{part[0, 0]:.0f} to {part[-1, 0]:.0f}",
+                     float(np.median(part[:, 1])), float(np.median(part[:, 2]))])
+    return rows
+
+
+def table_trial_count(trials):
+    """One trial against the leg's all-trial score, and the bias of averaging
+    scores instead of parameters."""
+    head = ["curve", "legs with 3+ trials", "mean |single trial - leg score|",
+            "90th percentile of that", "mean of trial scores minus score of mean parameters"]
+    rows = [head]
+    for curve in CURVES:
+        lm = scored(trials, curve, "gated")
+        g = [v for v in lm.values() if v["popovic"] is not None and len(v["trials"]) >= 3]
+        if not g:
+            continue
+        d = np.concatenate([np.abs(np.array(v["trial_scores"]) - v["popovic"]) for v in g])
+        bias = float(np.mean([np.mean(v["trial_scores"]) - v["popovic"] for v in g]))
+        rows.append([CURVE_LABELS[curve], len(g), float(d.mean()), pct(d, 90), bias])
     return rows
 
 
@@ -329,7 +407,7 @@ def table_legs(trials):
     rows = [head]
     for curve in CURVES:
         for gate in GATES:
-            lm = score_legs(legs(trials, curve, gate))
+            lm = scored(trials, curve, gate)
             for key in sorted(lm):
                 v = lm[key]
                 rows.append([CURVE_LABELS[curve], gate, key, v["group"], v["baseline"], len(v["trials"]),
@@ -376,7 +454,10 @@ README = [
     ["Gate", "'all' = every measured trial, as the paper does. 'gated' = only trials the app's current gates "
              "accept (excursion 30-120 deg, 2 s minimum, an oscillation found)."],
     ["Curves", "OptiTrack shank with gaps filled; OptiTrack knee angle (loader); phone replay, stored and "
-               "on-screen conventions. Phone trials are scored against the OptiTrack healthy values."],
+               "on-screen conventions. Phone legs are ALWAYS scored against the OptiTrack shank healthy "
+               "values (one control person has phone data, too few to derive phone ones)."],
+    ["R2n", "A1 is the start angle minus the first minimum, signed, as the paper words it. The app scorer's "
+            "own R2n adds the trough's distance from neutral and cannot go below 0.625; it is not used here."],
     ["Cautions", "No score here is compared with a MAS grade. Group is confounded with recording period "
                  "(lateral tilt reads higher after 2026-08-01). Every control leg is assumed healthy, none was "
                  "examined. The paper's printed healthy scores (0.38-0.93) cannot be reproduced from its own "
@@ -397,6 +478,9 @@ def build(trials: list) -> dict:
         "phone_vs_optical": table_phone_vs_optical(trials),
         "terms": table_terms(trials),
         "band_candidates": table_bands(trials),
+        "cut_uncertainty": table_cut_uncertainty(trials),
+        "release_height": table_release_height(trials),
+        "trials_per_score": table_trial_count(trials),
         "N_window": table_window(trials),
         "leg_rows": table_legs(trials),
         "trial_rows": table_trials(trials),

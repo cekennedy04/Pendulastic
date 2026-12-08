@@ -47,62 +47,96 @@ Two things in the paper itself:
 
 ## Results
 
+Second run, after an independent review (same day). The review found that the first run scored
+phone legs against healthy values from the one control person with phone data, and that the
+scorer's own R2n cannot fall below 0.625; both are corrected here. Phone legs are always scored
+against the OptiTrack shank healthy values, and R2n uses A1 = start angle minus the first
+minimum, signed, as the paper words it.
+
 321 trials found; 246 OptiTrack shank and 154 phone trials used after the gate and exclusions.
 
 **Healthy values** (OptiTrack shank, gaps filled; 15 control legs, 8 people, 54 trials):
 
 | | R2n | N | φmax rad | ωmax rad/s | ωmin rad/s | f Hz | area % |
 |---|---|---|---|---|---|---|---|
-| our controls | 0.935 | 5.03 | 0.649 | 5.25 | −4.10 | 0.907 | 22.8 |
-| leave-one-person-out | 0.913-0.963 | 4.87-5.20 | 0.626-0.677 | 5.00-5.51 | −4.28 to −3.91 | 0.894-0.915 | 19.7-26.3 |
-| SD across legs | 0.149 | 1.21 | 0.123 | 0.86 | 0.70 | 0.053 | 18.0 |
+| our controls | 0.928 | 5.03 | 0.649 | 5.25 | −4.10 | 0.907 | 22.8 |
+| SD across legs | 0.154 | 1.21 | 0.123 | 0.86 | 0.70 | 0.053 | 18.0 |
 | paper's healthy group | 1.05 | 7.28 | 0.70 | 5.96 | −4.84 | 0.96 | 6.94 |
 
 The area is the unstable one: three times the paper's, with an SD nearly as large as its mean.
+On the knee-angle curve the velocities are 6.10 and −4.97, so the healthy values depend on
+which optical curve they are taken from.
 
-**The gate** (published score, single trials):
+**The gate** (published score, single trials; first run): OptiTrack shank ICC 0.05 with no gate,
+0.49 with it; the largest single-trial score falls from 8.87 to 1.16. The gate is kept.
 
-| curve | gate | ICC(1,1) | within-leg SD | largest score |
+**Repeat trials on the same leg** (gated, ICC(1,1)):
+
+| curve | published | current |
+|---|---|---|
+| phone, stored | 0.57 | 0.62 |
+| phone, on-screen | 0.66 | 0.58 |
+| OptiTrack knee angle | 0.64 | 0.49 |
+| OptiTrack shank | 0.49 | 0.71 |
+
+Mixed. Neither score is consistently the more repeatable one.
+
+**Phone against OptiTrack, same trial** (134 pairs): published score mean difference −0.002,
+mean absolute difference 0.073; current +0.003 and 0.030. The area differs most between
+instruments (median 13 percentage points).
+
+**Groups** (leg scores, gated):
+
+| curve | group | legs | published median (IQR) | current median (IQR) |
 |---|---|---|---|---|
-| OptiTrack shank | none | 0.05 | 0.560 | 8.87 |
-| OptiTrack shank | kept | 0.50 | 0.123 | 1.16 |
-| phone, stored | none | 0.68 | 0.115 | 0.92 |
-| phone, stored | kept | 0.73 | 0.085 | 0.84 |
+| OptiTrack shank | control | 15 | 0.139 (0.109-0.191) | 0.069 (0.042-0.123) |
+| OptiTrack shank | stroke | 7 | 0.306 (0.216-0.416) | 0.287 (0.189-0.396) |
+| OptiTrack shank | MS | 41 | 0.160 (0.106-0.273) | 0.090 (0.048-0.236) |
+| phone, stored | control | 2 (1 person) | 0.245 | 0.031 |
+| phone, stored | stroke | 7 | 0.328 (0.227-0.409) | 0.293 (0.213-0.411) |
+| phone, stored | MS | 31 | 0.166 (0.133-0.216) | 0.140 (0.052-0.204) |
 
-**Repeat trials on the same leg** (gated):
+Control against patient legs on OptiTrack: AUC 0.59 published, 0.62 current (shank); 0.58 and
+0.54 (knee angle). Neither separates the groups well. Group is confounded with recording
+period, so this is description, not a claim.
 
-| curve | published ICC | current ICC | published SD / median | current SD / median |
-|---|---|---|---|---|
-| phone, stored | 0.73 | 0.61 | 0.33 | 0.86 |
-| phone, on-screen | 0.76 | 0.57 | 0.35 | 1.03 |
-| OptiTrack knee angle | 0.64 | 0.49 | 0.38 | 0.91 |
-| OptiTrack shank | 0.50 | 0.71 | 0.79 | 1.17 |
+**The one control person with phone data scores 0.24-0.25 on the published score**, above
+every OptiTrack control leg and above most patient phone legs, and 0.03 on the current score.
+Nearly all of that is on the faster, larger-swing side of the control mean: the published terms
+are two-sided, so a leg that swings more freely than the average control is scored the same as
+one that swings less.
 
-**Phone against OptiTrack, same leg and session** (37 legs, phone scored against the OptiTrack
-healthy values): published mean difference +0.001, mean absolute difference 0.047; current
-+0.013 and 0.034. The area differs most between instruments (median 13 percentage points).
+**Where a line could go** (control legs, leave-one-person-out, OptiTrack shank): 90th
+percentile 0.209, largest 0.229, mean + 2 SD 0.252. Resampling the control people moves these
+to 0.175-0.229, 0.192-0.229 and 0.204-0.281. A single trial differs from its leg's all-trial
+score by 0.055 on average (90th percentile 0.10), so a 0.04-wide middle band is narrower than
+the measurement.
 
-**Groups** (OptiTrack shank, gated; leg scores):
+**Release height.** φmax and both velocities are in absolute units. Control trials in the
+lowest third of A0 (35-62°) score a median 0.172, the middle third (63-70°) 0.121, the highest
+(70-86°) 0.178.
 
-| group | legs | published median (IQR) | current median (IQR) |
-|---|---|---|---|
-| control | 15 | 0.138 (0.109-0.184) | 0.069 (0.042-0.123) |
-| stroke | 7 | 0.303 (0.216-0.402) | 0.287 (0.189-0.396) |
-| MS | 41 | 0.159 (0.106-0.273) | 0.090 (0.048-0.236) |
+**Trials per score.** Averaging trial scores instead of averaging parameters and scoring once
+reads 0.02-0.03 higher.
 
-Control against patient legs: AUC 0.59 published, 0.62 current on the shank curve; 0.57 and
-0.54 on the knee-angle curve. Neither separates the groups well and neither is clearly better.
-17 of 48 patient legs score above every control on the published score, 5 of 48 on the current.
-Group is confounded with recording period, so this is description, not a claim.
+## Decisions (owner delegated to the author and an independent reviewer, 2026-12-08)
 
-**Band candidates** (control legs only, leave-one-person-out, OptiTrack shank, gated):
-median 0.138, 75th percentile 0.184, 90th 0.208, largest 0.227, mean + 2 SD 0.249.
+1. One line, not three: "within / outside the control range" at 0.25, provisional, shown only
+   on a three-trial score. The reviewer would rather show no band on the phone until control
+   people are recorded with the phone.
+2. N keeps the scorer's oscillation window.
+3. The score is the equation applied to the mean of the parameters over the session's trials
+   for that leg; fewer than three trials is provisional and carries no band.
+4. Wording: "differs from the control average", never "worse"; no MAS language.
+
+"As published" means equation (1) as typeset with the choices listed in the module docstring.
 
 ## Limits
 
 - 15 control legs from 8 people, none examined by a clinician.
-- One control person has phone data. Their two legs score 0.24 and 0.25 on the phone, above
-  every OptiTrack control leg, because they swing faster than the control mean and both
-  velocity terms are two-sided.
 - Legs here have 1 to 6 trials, not always three.
 - The exact formula's score scale is not the paper's printed scale (see above).
+- The velocities are the derivative of the angle, not a gyroscope reading as in the paper, and
+  the area changes by about 18 points between the drift-corrected and uncorrected phone curve.
+  Both are signal handling and were left alone.
+- The shipped scorer's own R2n still adds the trough's distance from neutral. Not changed here.

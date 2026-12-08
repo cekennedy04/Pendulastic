@@ -101,5 +101,21 @@ def test_stiffer_swing_scores_higher_against_the_clean_one():
     assert pop.popovic_score(healthy, healthy) == 0.0
 
 
+def test_a_first_minimum_above_neutral_gives_a1_below_a0():
+    """A restrained leg: its first minimum stops about 7 deg ABOVE where it
+    finally rests. A1 = start - first minimum, so R2n must fall below 0.625,
+    which the app scorer's own R2n (trough distance added) can never do."""
+    t = np.arange(0.0, 16.0, 0.01)
+    ts = np.clip(t - 1.0, 0.0, None)
+    swing = 25 + 25 * np.exp(-ts / 1.5) * np.cos(2 * np.pi * 1.0 * ts)
+    creep = -25 * (1 - np.exp(-np.clip(ts - 6.0, 0, None) / 1.5))
+    raw = pts.compute_pt_params(t, 90.0 + swing + creep, detrend=False)
+    i = raw["first_trough_i"]
+    assert i is not None and raw["phi"][i] > 0
+    p = pop.popovic_params(raw)
+    assert p["R2n"] == pytest.approx((raw["A0_deg"] - raw["phi"][i]) / (1.6 * raw["A0_deg"]))
+    assert p["R2n"] < 0.625 < raw["R2n"]
+
+
 def test_no_curve_gives_no_parameters():
     assert pop.popovic_params(None) is None
