@@ -84,8 +84,8 @@ DIAGNOSTIC = ["A0_deg", "A1_deg", "first_trough_depth", "neutral_deg",
 METRICS = SCORED + DIAGNOSTIC
 
 #: Published discrimination for the metrics that have one, for context on any
-#: number this harness produces. Whelan et al. 2018, 131 spastic knees; see
-#: docs/reference/2026-08-24-pendulum-test-literature-benchmarks.md. The names
+#: number this harness produces. Whelan et al. 2018, 131 spastic knees; the
+#: summary notes are kept locally, outside the repository. The names
 #: are THEIRS mapped onto ours and the mapping is approximate where noted --
 #: quoted so a result here can be read as better or worse than the field, not
 #: as a number floating free.
@@ -153,7 +153,7 @@ def dominant_freq_hz(params) -> float:
     would mean two answers to the same question that could drift apart.
 
     This exists to settle one specific question, Finding 4 of
-    docs/reports/2026-10-25-can-the-app-grade-severity.md. The passive standard
+    the 2026-10-25 severity-grading report (kept locally). The passive standard
     the rig is dialled to -- Bajd & Bowman's B = K = 0.5, m = 5 kg, l = 0.6 m --
     rings at 0.799 Hz, and `HEALTHY_REF["omega_max_n"] = 9.5672` implies 1.52 Hz
     for this cohort's controls. Those cannot both describe the same leg, the gap

@@ -32,7 +32,7 @@ from generate_paper_figures import BLUE, ORANGE, INK, MUTED, GRID, OUT_DIR, _sty
 from generate_paper_results_analysis import PARAMS
 import participant_paths
 
-# Perez-lineage palette extended with slot 3 (aqua) for a third category
+# Reference-paper palette extended with slot 3 (aqua) for a third category
 AQUA = "#1baf7a"
 
 
