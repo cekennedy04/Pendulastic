@@ -149,4 +149,7 @@ ab_*.csv
 preamble_out.csv
 x.png
 excluded_trials.json.bak-*
+# Per-trial notes keyed by participant ID: local only (see pt_report_common.registry_path).
+/excluded_trials.json
+/trial_quality_tags.json
 legacy_analysis_groups.json
