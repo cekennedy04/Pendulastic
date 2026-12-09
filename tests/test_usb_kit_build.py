@@ -9,8 +9,10 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "usb_kit"))
 import build_usb  # noqa: E402
+import participant_paths  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None
@@ -79,10 +81,93 @@ def test_recorder_kit_has_the_launcher_beside_a_copy_of_the_repository(tmp_path)
     assert not os.path.exists(os.path.join(app, ".venv"))
 
 
-def test_replace_refuses_to_delete_recordings(tmp_path):
+def test_replace_refuses_while_the_old_copy_holds_recordings(tmp_path):
     kit = build_usb.build_recorder(str(tmp_path))
-    held = os.path.join(kit, "Pendulastic", "OptiTrack_Recordings", "Participant_1")
+    held = participant_paths.participant_dir(os.path.join(kit, "Pendulastic", "OptiTrack_Recordings"), "1")
     os.makedirs(held)
     with pytest.raises(build_usb.KitError):
         build_usb.build_recorder(str(tmp_path), replace=True)
     assert os.path.isdir(held)
+
+
+def _plant(kit, rel, text="recorded"):
+    path = os.path.join(kit, *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return path
+
+
+@pytest.mark.parametrize("has_manifest", [True, False], ids=["kit", "kit_from_before_the_manifest"])
+@pytest.mark.parametrize("build, planted", [
+    (build_usb.build_fixture, ["data/fixture_sessions/pf1209_001.csv",
+                               "data/fixture_sessions/pf1209_001_phone.json",
+                               "report/trial.csv", "fixture_board.json"]),
+    (build_usb.build_recorder, ["Pendulastic/data/raw/session.jsonl",
+                                "Pendulastic/data/results/out.csv",
+                                "Pendulastic/imu_calibration_config.json",
+                                "Pendulastic/Model_Analysis_Outputs/mine.csv"]),
+], ids=["fixture", "recorder"])
+def test_replace_keeps_every_file_the_kit_did_not_write(tmp_path, build, planted, has_manifest):
+    kit = build(str(tmp_path))
+    paths = [_plant(kit, rel) for rel in planted]
+    if not has_manifest:
+        _remove_manifest(kit)
+    build(str(tmp_path), replace=True)
+    for path in paths:
+        assert os.path.isfile(path), path
+        assert open(path, encoding="utf-8").read() == "recorded"
+
+
+def _remove_manifest(kit):
+    path = os.path.join(kit, getattr(build_usb, "MANIFEST", "no such file"))
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def test_replace_updates_the_programs_and_drops_ones_no_longer_shipped(tmp_path, monkeypatch):
+    kit = build_usb.build_fixture(str(tmp_path))
+    with open(os.path.join(kit, "encoder_delay_test.py"), "rb") as fh:
+        wanted = fh.read()
+    _plant(kit, "encoder_delay_test.py", "# an older copy")
+    pairs, third = build_usb.fixture_files()
+    fewer = [p for p in pairs if p[1] != "fixture_hub_page.html"]
+    monkeypatch.setattr(build_usb, "fixture_files", lambda: (fewer, third))
+    build_usb.build_fixture(str(tmp_path), replace=True)
+    with open(os.path.join(kit, "encoder_delay_test.py"), "rb") as fh:
+        assert fh.read() == wanted
+    assert not os.path.exists(os.path.join(kit, "fixture_hub_page.html"))
+
+
+@pytest.mark.parametrize("has_manifest", [True, False])
+def test_replace_keeps_a_copy_of_a_data_file_someone_edited(tmp_path, has_manifest):
+    """A kit file edited on the stick is updated, but the edited text is not lost."""
+    kit = build_usb.build_fixture(str(tmp_path))
+    rel = next(dst for _, dst in build_usb.fixture_files()[0] if dst.endswith(".json"))
+    edited = _plant(kit, rel, "edited here")
+    if not has_manifest:
+        _remove_manifest(kit)
+    for _ in range(2):                                  # a second rebuild must not eat the first copy
+        build_usb.build_fixture(str(tmp_path), replace=True)
+        _plant(kit, rel, "edited here")
+    folder = os.path.dirname(edited)
+    copies = [n for n in os.listdir(folder) if n.startswith(os.path.basename(rel) + ".yours")]
+    assert len(copies) == 2
+    assert all(open(os.path.join(folder, n), encoding="utf-8").read() == "edited here" for n in copies)
+
+
+def test_replace_removes_the_old_python_environment(tmp_path):
+    """START_RECORDER.bat only installs packages when there is no .venv, so an old one left in
+    place would run the new program without any package it newly needs."""
+    kit = build_usb.build_recorder(str(tmp_path))
+    _plant(kit, "Pendulastic/.venv/INSTALL_OK")
+    build_usb.build_recorder(str(tmp_path), replace=True)
+    assert not os.path.exists(os.path.join(kit, "Pendulastic", ".venv"))
+
+
+def test_without_replace_an_existing_kit_is_left_alone(tmp_path):
+    kit = build_usb.build_fixture(str(tmp_path))
+    path = _plant(kit, "README.txt", "mine")
+    with pytest.raises(build_usb.KitError):
+        build_usb.build_fixture(str(tmp_path))
+    assert open(path, encoding="utf-8").read() == "mine"

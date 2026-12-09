@@ -16,6 +16,8 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
   believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
 - Printed bracket, arm and armband block (`fixture_cad/`, branch
   `feat/fixture-printed-pilot`). The arm hangs on the encoder itself: phone only, no weights.
+- The bracket hooks over the table edge (10 to 70 mm thick) and is clamped from below by two
+  printed screws in printed nuts, a pad on each tip. Finger tight. The clamp is untested.
 
 ## Boards
 
@@ -105,6 +107,9 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 
 ## Checks before the first real recording
 
+- [ ] Clamp tight: tighten both clamp screws with the fingertips, then push the top of the bracket
+      by hand; it must not shift or rock. Again after the first half hour, at the start of every
+      session and after every 10 swings (printed threads relax). Press Zero again afterwards.
 - [ ] Arm hanging still: press Zero. The page reads 0.0 deg and stays there.
 - [ ] Turn the arm exactly one full turn against a mark: the page reads 360.0 or -360.0 deg.
 - [ ] Turn it back: the page returns to 0.0 deg (no lost counts).
@@ -118,9 +123,10 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 - [ ] Once, leave the hub running for 75 minutes and record a swing: time runs on through the
       board clock's 71.6 minute wrap.
 - [ ] Hold the block still at about 40 deg: the page and an inclinometer laid on the arm agree.
-- [ ] Every session, first swing: a 40 deg release (20 if the arm sits more than 6 mm out) left to ring down. Note the swing size 30 s
-      after release. More than 20 % smaller than in the first session, or the shaft rough or
-      ticking when turned slowly by hand: stop (the encoder's bearing carries the arm).
+- [ ] Every session, first swing: a 40 deg release (20 if the arm sits more than 6 mm out) left
+      to ring down. Note the swing size 30 s after release. More than 20 % smaller than in the
+      first session, or the shaft rough or ticking when turned slowly by hand: stop (the
+      encoder's bearing carries the arm).
 - [ ] Shortest round trip on the page: note it. It limits how tight the delay bound can be.
 - [ ] `performance.now() - event.timeStamp` is not flagged (`timeline_spread`) on a test run.
 
@@ -159,7 +165,8 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
 ## Files
 
 `data/fixture_sessions/pfMMDD_NNN.csv` (encoder) and `pfMMDD_NNN_phone.json` (delay test).
-`data/` is not tracked and is never deleted. No participant data is involved.
+`data/` is not tracked and is never deleted, also not when the USB copy is rebuilt. Copy it off the
+stick after every session. No participant data is involved.
 
 ## Known limits of the pilot
 
