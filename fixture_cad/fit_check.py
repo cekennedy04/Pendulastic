@@ -5,11 +5,10 @@ measures every overlap between parts, at every arm length and through the whole 
 
 An overlap is the volume two solids share (mm3). Parts that are meant to touch share none.
 What this does and does not show. It shows that the swinging parts fit each other in every
-layout the print guide allows (arm pieces, block, phone, pins). It shows little about the swing itself: everything that swings is in
+layout the print guide allows (arm, block, phone, pins). It shows little about the swing itself: everything that swings is in
 front of the bracket's plate and everything that stands still is behind it, so those pairs can
 only meet through something that is NOT modelled here: the metal disc and its screw heads
-(never measured), the armband strap where it passes behind the arm, joint bolts if they are
-used instead of glue, the cable, printing error. Also not checked: the rigid cradle and its
+(never measured), the armband strap where it passes behind the arm, the cable, printing error. Also not checked: the rigid cradle and its
 jaw, the wedge and spacers, and gaps (a pin that is loose reads the same as one that fits). The disc decides how far the arm stands off the front plate, so every
 check runs at both ends of what the shaft allows (ARM_Y_RANGE).
 """
@@ -34,29 +33,23 @@ def _up(w):                                     # a part drawn flat (XY) stood u
     return w.rotate((0, 0, 0), (1, 0, 0), 90)
 
 
-def _block_frame(w, arm_y, radius):             # the armband block's own frame -> on the lower arm, phone face to the front
-    return (w.rotate((0, 0, 0), (1, 0, 0), -90).rotate((0, 0, 0), (0, 1, 0), 180)
-            .translate((0, arm_y + P.ARM_T, P.AXIS_Z - radius)))
+def _block_frame(w, arm_y, radius):             # the armband block's own frame -> on the arm, phone face to the front;
+    return (w.rotate((0, 0, 0), (1, 0, 0), -90).rotate((0, 0, 0), (0, 1, 0), 180)    # the arm lies in its channel,
+            .translate((0, arm_y, P.AXIS_Z - radius)))                              # flush with the block's back
 
 
-def moving(arm_y, ext_top_r, block_hole, joint_holes):
-    """The swinging parts at rest (hanging). ext_top_r: where the lower piece's top end sits,
-    measured from the pivot. block_hole: which lower-arm hole (mm from its top) the block is centred on.
-    joint_holes: the upper-arm hole radii the two joint pins go through."""
+def moving(arm_y, block_hole):
+    """The swinging parts at rest (hanging). block_hole: the arm hole (mm from the pivot) the
+    block is centred on; its two pins go through the holes 25 mm either side."""
     az = P.AXIS_Z
-    out = {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, az)),
-           "arm_extension": _up(P.arm_extension()).translate((0, arm_y + 2 * P.ARM_T, az - ext_top_r))}
-    radius = ext_top_r + block_hole
-    out["armband_plate"] = _block_frame(P.armband_plate(), arm_y, radius)
+    out = {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, az))}
+    out["armband_plate"] = _block_frame(P.armband_plate(), arm_y, block_hole)
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, False, False))
              .translate((0, -P.BAND_PLATE[1] / 2 + P.BAND_LIP[1], P.BAND_PLATE[2])))      # bottom edge on the lip
-    out["phone"] = _block_frame(phone, arm_y, radius)
+    out["phone"] = _block_frame(phone, arm_y, block_hole)
     for k, dy in enumerate((-25.0, 25.0)):       # block pins: heads sunk in the phone face, shafts towards the back
         p = P.block_pin().rotate((0, 0, 0), (1, 0, 0), 180).translate((0, dy, P.BAND_PLATE[2] - 0.2))
-        out[f"block_pin_{k}"] = _block_frame(p, arm_y, radius)
-    for k, r in enumerate(joint_holes):          # joint dowels through both arm pieces
-        out[f"joint_pin_{k}"] = (P.joint_pin().rotate((0, 0, 0), (1, 0, 0), -90)
-                                 .translate((0, arm_y + 0.2, az - r)))
+        out[f"block_pin_{k}"] = _block_frame(p, arm_y, block_hole)
     return out
 
 
@@ -88,32 +81,23 @@ def overlap(a, b):
     return a.intersect(b).val().Volume()
 
 
-def lengths():
-    """Every way the two arm pieces go together with at least two holes shared."""
-    for top_hole_on in P.ARM_HOLES_R:                       # lower piece's first hole on this upper-arm hole
-        shared = [r for r in P.ARM_HOLES_R if r >= top_hole_on]
-        if len(shared) >= 2:
-            yield top_hole_on - P.EXT_HOLES[0], shared[:2]
-
-
-def block_holes(joint, ext_top_r):
-    """Lower-arm holes the block can be centred on: its two pins need holes of their own, 25 mm
-    either side, that the joint dowels are not already in, and its top edge must hang below the
-    arm's hub and the disc screws on it (BLOCK_TOP_MIN_R). The print guide gives the same two rules."""
-    taken = {r - ext_top_r for r in joint}
-    return [h for h in P.EXT_HOLES
-            if h - 25 in P.EXT_HOLES and h + 25 in P.EXT_HOLES and not {h - 25, h + 25} & taken
-            and ext_top_r + h - P.BAND_PLATE[1] / 2 >= P.BLOCK_TOP_MIN_R]
+def block_holes():
+    """Arm holes the block can be centred on: its two pins need holes 25 mm either side, and its
+    top edge must hang below the arm's hub and the disc screws on it (BLOCK_TOP_MIN_R). The
+    print guide gives the same rule."""
+    return [h for h in P.ARM_HOLES_R
+            if h - 25 in P.ARM_HOLES_R and h + 25 in P.ARM_HOLES_R
+            and h - P.BAND_PLATE[1] / 2 >= P.BLOCK_TOP_MIN_R]
 
 
 def main():
     problems, rows, layouts = [], 0, 0
     for arm_y in ARM_Y_RANGE:
-        for ext_top_r, joint in lengths():
-            for block_hole in block_holes(joint, ext_top_r):
+        for block_hole in block_holes():
+            if True:
                 layouts += 1
-                mv0 = moving(arm_y, ext_top_r, block_hole, joint)
-                tag = f"arm {arm_y - PLATE_FRONT_Y:.0f} off plate, tip {ext_top_r + P.EXT_LEN:.0f}, block on hole {block_hole:.0f}"
+                mv0 = moving(arm_y, block_hole)
+                tag = f"arm {arm_y - PLATE_FRONT_Y:.0f} off plate, block on hole {block_hole:.0f}"
                 for (na, a), (nb, b) in itertools.combinations(mv0.items(), 2):      # the swinging parts against each other
                     rows += 1
                     v = overlap(a, b)
