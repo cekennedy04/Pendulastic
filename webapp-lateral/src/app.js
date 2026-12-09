@@ -1029,7 +1029,7 @@ if (typeof document !== 'undefined') {
     // control offered unconditionally. `Send to laptop` only makes sense
     // when this very page was served by the dev server -- a production
     // deploy has no `/upload` endpoint to receive it.
-    el('send-to-laptop').hidden = location.port !== '8900';
+    el('send-to-laptop').hidden = location.port !== '8901';
     el('export-status').textContent = '';
   }
 

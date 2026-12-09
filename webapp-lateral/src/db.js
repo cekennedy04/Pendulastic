@@ -5,8 +5,9 @@
 // never a record -- see session-store.js's export gate.
 
 // Not 'pendulastic': Pendulastic Lateral keeps its records apart from the
-// main app's. Deployed, the two are different origins anyway; on one dev
-// server they share an origin, and this name is what keeps them apart there.
+// main app's. Deployed, the two are different origins anyway. The dev
+// servers use different ports (8900 and 8901), so they are different
+// origins as well. This name is a second guard.
 export const DB_NAME = 'pendulastic-lateral';
 export const DB_VERSION = 2;
 

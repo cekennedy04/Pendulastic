@@ -45,7 +45,7 @@ since the app has no screen that lists past sessions or trials.
    ```
 
    Scan the printed QR code with the phone's camera, or type the printed
-   `https://<lan-ip>:8900/` URL into Safari. Safari will warn about the
+   `https://<lan-ip>:8901/` URL into Safari. Safari will warn about the
    self-signed certificate: Show Details → visit this website → Visit
    Website (asked once per host:port).
 

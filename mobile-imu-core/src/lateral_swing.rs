@@ -189,8 +189,10 @@ pub fn active_window_end(t: &[f64], angle: &[f64]) -> usize {
     match last {
         None => n - 1,
         Some(i) => {
+            // Saturating: a zero median dt makes fs infinite and buf
+            // i64::MAX (Python raises there; the app's tick grid is uniform).
             let buf = (fs * 0.5) as i64;
-            ((i as i64 + buf) as usize).min(n - 1)
+            ((i as i64).saturating_add(buf) as usize).min(n - 1)
         }
     }
 }
