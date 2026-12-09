@@ -58,6 +58,10 @@ Trial keys in `excluded_trials.json` / `trial_quality_tags.json` are built from
 the participant ID, never the folder name, so a rename cannot invalidate an
 exclusion. Keep it that way.
 
+Both files are local only and not tracked in git (per-trial notes; the repo is public).
+They live beside the code in the main checkout; `pt_report_common.registry_path` finds them
+from a worktree too. Never commit them.
+
 ## Skill routing
 
 When the user's request matches an available skill, invoke it via the Skill tool. When in doubt, invoke the skill.

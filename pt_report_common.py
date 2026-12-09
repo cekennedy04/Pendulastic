@@ -300,8 +300,67 @@ def _parse_trial_path(csv_path, root):
             "trial": trial, "path": csv_path, "mtime": os.path.getmtime(csv_path)}
 
 
-EXCLUDED_TRIALS_PATH = os.path.join(BASE_DIR, "excluded_trials.json")
-TRIAL_QUALITY_TAGS_PATH = os.path.join(BASE_DIR, "trial_quality_tags.json")
+def _main_checkout_dir(start=None):
+    """The main checkout's folder when `start` is a git worktree of it, else
+    None. A worktree's `.git` is a one-line file, `gitdir: <main>/.git/worktrees/<name>`."""
+    try:
+        with open(os.path.join(start or BASE_DIR, ".git"), "r", encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = line[len("gitdir:"):].strip().replace("\\", "/")
+    marker = "/.git/worktrees/"
+    return os.path.normpath(gitdir.split(marker)[0]) if marker in gitdir else None
+
+
+def registry_path(name, base=None):
+    """Where a per-trial registry file (`excluded_trials.json`,
+    `trial_quality_tags.json`) is read and written.
+
+    These files are NOT tracked in git: they carry per-trial notes keyed by
+    participant ID, and the repository is public. They live beside the code in
+    the checkout that holds the recordings. Looked for, in order:
+      1. the folder named by the PENDULASTIC_REGISTRY_DIR environment variable;
+      2. beside this file;
+      3. in the main checkout, when this file is in a git worktree of it;
+    and, when none exists, the path beside this file (so a first write lands there)."""
+    base = base or BASE_DIR
+    env = os.environ.get("PENDULASTIC_REGISTRY_DIR")
+    if env:
+        return os.path.join(env, name)
+    here = os.path.join(base, name)
+    if os.path.exists(here):
+        return here
+    main = _main_checkout_dir(base)
+    if main and os.path.exists(os.path.join(main, name)):
+        return os.path.join(main, name)
+    return here
+
+
+EXCLUDED_TRIALS_PATH = registry_path("excluded_trials.json")
+TRIAL_QUALITY_TAGS_PATH = registry_path("trial_quality_tags.json")
+_warned_missing_registry = False
+
+
+def _warn_if_registry_missing(path):
+    """Say so, once, when recordings are here but the exclusion registry is not:
+    every trial would then be analysed, including the ones the operator excluded,
+    and the numbers would change without any other sign."""
+    global _warned_missing_registry
+    if _warned_missing_registry or os.path.exists(path):
+        return
+    has_recordings = False
+    for root in (REC_ROOT, OPTI_ROOT):
+        try:
+            has_recordings = has_recordings or any(os.scandir(root))
+        except OSError:
+            pass
+    if has_recordings:
+        _warned_missing_registry = True
+        print(f"WARNING: {path} is missing, so NO trial is excluded. The file is not in git: "
+              "restore it from your local backup before trusting any result.", file=sys.stderr)
 
 # Stratification-only tag categories (design spec
 # docs/superpowers/specs/2026-08-11-trial-quality-triage-design.md Section
@@ -328,6 +387,7 @@ def load_excluded_trials():
     Missing or malformed file -> {} , never raises, matching this
     codebase's other JSON-registry loaders (imu_calibration_config.py,
     pt_cohort_common.load_registry())."""
+    _warn_if_registry_missing(EXCLUDED_TRIALS_PATH)
     try:
         with open(EXCLUDED_TRIALS_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
