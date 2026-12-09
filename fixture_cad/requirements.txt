@@ -1,0 +1,2 @@
+# To regenerate the printed parts and run fit_check.py. Not needed by anything else in the repository.
+cadquery==2.8.0
