@@ -26,6 +26,13 @@ WHAT IS IN THIS FOLDER
 
 Keep these files together in one folder.
 
+FIXING THE BRACKET TO THE TABLE (before the first swing of every session)
+  The bracket hooks over the table edge and is held by two printed clamp screws from below.
+  Fingertips on the knobs, both a little at a time, until the bracket does not move.
+  Re-tighten after the first half hour, at the start of EVERY session and after every 10
+  swings: printed threads relax, and a loose clamp moves the encoder. Full steps are in
+  PRINT_GUIDE.txt, with the print files.
+
 BOARDS (name to give after --board)
   teensy40, teensy41                 1000 readings a second   3.3 V signals only
   uno, nano, mega, leonardo, micro    500 readings a second   5 V
@@ -70,6 +77,11 @@ RUNNING A SESSION
      Wi-Fi, open that address in the phone's standard browser (Safari on iPhone, Chrome on
      Android) and accept the certificate warning once. Tap Enable motion, then Zero / Start /
      Stop. Recordings are saved in data\fixture_sessions next to the program.
+
+  AFTER EVERY SESSION copy the data\fixture_sessions folder to the computer or a backup. If
+  you run the program from the USB stick, that folder is on the stick and is the only copy.
+  Putting a newer version of these programs on the stick (usb_kit/build_usb.py --replace)
+  keeps that folder, but a lost or broken stick does not.
 
   The page warns after a recording if the board skipped samples, saw a bad encoder signal,
   lost lines on the way to the laptop, never moved, or has a clock more than 0.1 % off the
