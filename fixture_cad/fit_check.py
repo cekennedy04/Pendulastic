@@ -8,7 +8,7 @@ What this does and does not show. It shows that the swinging parts fit each othe
 layout the print guide allows (arm pieces, block, phone, pins). It shows little about the swing itself: everything that swings is in
 front of the bracket's plate and everything that stands still is behind it, so those pairs can
 only meet through something that is NOT modelled here: the metal disc and its screw heads
-(never measured), the armband strap where it passes behind the arm, joint bolts if they are
+(never measured), the armband strap where it passes behind the arm,
 the cable ties' buckles, the cable, printing error. Also not checked: the rigid cradle and its
 jaw, the wedge and spacers, and gaps (a pin that is loose reads the same as one that fits). The disc decides how far the arm stands off the front plate, so every
 check runs at both ends of what the shaft allows (ARM_Y_RANGE).
@@ -64,13 +64,9 @@ def static(bench_thick=30.0, clamp=False):
     bench = (cq.Workplane("XY").box(400, 300, bench_thick, centered=(True, False, False))
              .translate((0, -300 - P.WEB_BACK, -bench_thick)))            # its edge against the thickened web
     out = {"bracket": P.bracket(), "encoder": enc, "bench": bench}
-    if clamp:                                    # the two clamp bolts, screwed up until their pads meet the table
+    if clamp:                                    # the table clamp, tightened (screw threads: see main)
         for k, x in enumerate((-P.CLAMP_X, P.CLAMP_X)):
-            pad_z = -bench_thick - 8.0
-            out[f"clamp_pad_{k}"] = P.clamp_pad().translate((x, -P.CLAMP_Y, pad_z))
-            tip = pad_z + 4.0
-            out[f"clamp_bolt_{k}"] = (cq.Workplane("XY").workplane(offset=tip - P.CLAMP_BOLT_LEN)
-                                      .center(x, -P.CLAMP_Y).circle(4.0).extrude(P.CLAMP_BOLT_LEN))
+            out[f"clamp_pad_{k}"], out[f"clamp_screw_{k}"], out[f"clamp_nut_{k}"] = P.clamp_in_place(x, bench_thick, plain=True)
     return out
 
 
@@ -81,6 +77,9 @@ def swing(parts, deg):
 
 def overlap(a, b):
     # A boolean that fails must never read as "no overlap": let it stop the run.
+    p, q = a.val().BoundingBox(), b.val().BoundingBox()      # boxes that do not meet: nothing to intersect
+    if (p.xmin > q.xmax or q.xmin > p.xmax or p.ymin > q.ymax or q.ymin > p.ymax or p.zmin > q.zmax or q.zmin > p.zmax):
+        return 0.0
     return a.intersect(b).val().Volume()
 
 
@@ -121,12 +120,35 @@ def main():
     for thick in (10.0, 30.0, 70.0):             # thinnest, typical and thickest table the clamp is meant for
         st = static(thick, clamp=True)
         for (na, a), (nb, b) in itertools.combinations(st.items(), 2):
+            if {na[:-2], nb[:-2]} == {"clamp_screw", "clamp_nut"} and na[-1] == nb[-1]:
+                continue                         # the screw is meant to be inside its nut: measured below
+            rows += 1
             v = overlap(a, b)
             if v > TOL:
                 problems.append((f"standing parts, {thick:.0f} table", na, nb, v))
-        low = -thick - 4.0 - P.CLAMP_BOLT_LEN - P.KNOB_SHANK    # underside of the knob
-        if low > -P.JAW_DROP - P.JAW_T - 2.0:   # 2 mm left for fingers under the jaw
-            problems.append((f"{thick:.0f} table", "clamp_bolt", "too short", 0.0))
+        for arm_y in ARM_Y_RANGE:                # the arm and phone past the clamp, through the swing
+            for ext_top_r, joint in lengths():
+                for block_hole in block_holes(joint, ext_top_r):
+                    mv0 = moving(arm_y, ext_top_r, block_hole, joint)
+                    for deg in range(-90, 91, 15):
+                        for (na, a), (nb, b) in itertools.product(swing(mv0, deg).items(), st.items()):
+                            if nb.startswith("clamp"):
+                                rows += 1
+                                v = overlap(a, b)
+                                if v > TOL:
+                                    problems.append((f"{thick:.0f} table, at {deg:+.0f} deg", na, nb, v))
+        _, screw, nut = P.clamp_in_place(0.0, thick)
+        # A boolean between two threads can wrongly come out empty, so measure the gap instead.
+        gap, engaged = screw.val().distance(nut.val()), P.thread_engaged(thick)
+        knob = -thick - 4.0 - P.SCREW_LEN        # top of the knob, below the jaw: room for fingers
+        print(f"{thick:.0f} table: thread gap {gap:.2f}, {engaged / P.SCREW_P:.1f} full turns engaged, "
+              f"knob {-P.JAW_DROP - P.JAW_T - knob:.0f} below the jaw")
+        if gap < 0.2 or engaged < 3 * P.SCREW_P or knob > -P.JAW_DROP - P.JAW_T - 2.0:
+            problems.append((f"{thick:.0f} table", "clamp_screw", "clamp_nut", 0.0))
+    for name, make in P.PARTS.items():
+        bb = make().val().BoundingBox()
+        if max(bb.xlen, bb.ylen, bb.zlen) > P.MAX_PRINT + 0.01:
+            problems.append(("longer than the printer", name, "", 0.0))
     print(f"{layouts} layouts, {rows} part pairs checked")
     if layouts == 0:
         print("no layout was generated: nothing was checked")

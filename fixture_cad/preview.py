@@ -28,17 +28,13 @@ def placed(radius=None, bench_thick=30.0):
            .union(cq.Workplane("XZ").center(0, az).circle(3.0).extrude(-ARM_Y))
            .union(cq.Workplane("XZ").center(0, az).circle(15.0).extrude(-3.0).translate((0, ARM_Y, 0))))
     bench = cq.Workplane("XY").box(300, 160, bench_thick, centered=(True, False, False)).translate((0, -160 - P.WEB_BACK, -bench_thick))
-    # the two clamp bolts, screwed up until their pads meet the underside of the table
-    clamp = None
-    for cx in (-P.CLAMP_X, P.CLAMP_X):
-        tip = -bench_thick - 4.0
-        one = (P.clamp_pad().translate((cx, -P.CLAMP_Y, -bench_thick - 8.0))
-               .union(cq.Workplane("XY").workplane(offset=tip - P.CLAMP_BOLT_LEN).center(cx, -P.CLAMP_Y)
-                      .circle(4.0).extrude(P.CLAMP_BOLT_LEN))
-               .union(P.clamp_knob().translate((cx, -P.CLAMP_Y, tip - P.CLAMP_BOLT_LEN - 6.0))))
-        clamp = one if clamp is None else clamp.union(one)
+    # the two printed clamp screws, tightened until their pads meet the underside of the table
+    clamp = []
+    for k, cx in enumerate((-P.CLAMP_X, P.CLAMP_X)):
+        for part, w in zip(("pad", "screw", "nut"), P.clamp_in_place(cx, bench_thick)):
+            clamp.append((f"clamp {part} {k}", w, {"pad": "#e7b6d8", "screw": "#b279a2", "nut": "#eeca3b"}[part]))
     return [("bench", bench, "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
-            ("table clamp", clamp, "#b279a2"), ("arm", arm, "#f58518"),
+            *clamp, ("arm", arm, "#f58518"),
             ("arm extension", ext, "#e45756"), 
             ("phone", on_arm(phone), "#bab0ac")]
 
