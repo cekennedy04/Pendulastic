@@ -1,19 +1,22 @@
-"""Does the pilot fixture go together and swing free? Builds the assembly from pilot_parts.py and
-measures every overlap between parts, at every arm length and through the whole swing.
+"""Does the pilot fixture go together and swing free? Builds the assembly from pilot_parts.py.
 
-    python fixture_cad/fit_check.py            # prints a table; exit code 1 if anything collides
+    python fixture_cad/fit_check.py            # exit code 1 if anything is wrong
 
-An overlap is the volume two solids share (mm3). Parts that are meant to touch share none.
-What this does and does not show. It shows that the swinging parts fit each other in every
-layout the print guide allows (arm pieces, block, phone, pins). It shows little about the swing itself: everything that swings is in
-front of the bracket's plate and everything that stands still is behind it, so those pairs can
-only meet through something that is NOT modelled here: the metal disc and its screw heads
-(never measured), the armband strap where it passes behind the arm,
-the cable ties' buckles, the cable, printing error. Also not checked: the rigid cradle and its
-jaw, the wedge and spacers, and gaps (a pin that is loose reads the same as one that fits). The disc decides how far the arm stands off the front plate, so every
-check runs at both ends of what the shaft allows (ARM_Y_RANGE).
+Three checks, then the same checks on a fixture spoiled on purpose, which must FAIL:
+  fit     overlap (mm3) of every pair of arm, block, phone and dowels, and of every pair of
+          standing parts with the clamp tightened on a 10, 30 and 70 mm table
+  swing   smallest air gap (mm) between anything that swings and anything that stands still,
+          every 15 degrees from -90 to +90
+  joint   the two arm pieces can be joined in exactly one way
+
+The swing gap is only as good as the metal disc on the encoder, which NOBODY HAS MEASURED: how far
+it holds the arm off the bracket's front plate is the gap. It is taken here as a 30 mm disc 3 thick
+with 1 mm of air behind it (what the print guide asks for), at the nearest and the furthest the
+shaft allows. The armband strap and the tie buckles are plain boxes. Not modelled: the
+cable, screw heads other than the disc's, printing error, the rigid cradle, the spacers.
 """
 import itertools
+import math
 import os
 import sys
 
@@ -27,6 +30,8 @@ SHAFT_END_Y = 5.0 + 13.0                        # platform 5 + shaft 13 (datashe
 ARM_Y_RANGE = (PLATE_FRONT_Y + 4.0, SHAFT_END_Y + 6.0)   # arm back face: a 4 mm disc hard against the plate .. a coupling
                                                 # that stands 6 mm past the shaft end
 PHONE = (78.0, 160.0, 12.0)                     # a large phone in a case
+DISC_D, DISC_T = 30.0, 3.0                      # GUESS, not measured
+MIN_AIR = 0.9                                   # mm between anything swinging and anything standing still
 TOL = 1.0                                       # mm3: below this two solids are only touching
 
 
@@ -50,10 +55,24 @@ def moving(arm_y, ext_top_r, block_hole, joint_holes):
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, False, False))
              .translate((0, -P.BAND_PLATE[1] / 2 + P.BAND_LIP[1], P.BAND_PLATE[2])))      # bottom edge on the lip
     out["phone"] = _block_frame(phone, arm_y, radius)
-    for k, r in enumerate(joint_holes):          # joint dowels through both arm pieces
-        out[f"joint_pin_{k}"] = (P.joint_pin().rotate((0, 0, 0), (1, 0, 0), -90)
-                                 .translate((0, arm_y + 0.2, az - r)))
+    for k, (x, r, d) in enumerate(zip(P.JOINT_X, joint_holes, P.JOINT_D)):     # dowels through both arm pieces
+        out[f"joint_pin_{k}"] = (P.joint_pin(d).rotate((0, 0, 0), (1, 0, 0), -90)
+                                 .translate((x, arm_y + 0.2, az - r)))
     return out
+
+
+def attached(arm_y):
+    """What else swings with the arm, as plain shapes: only its nearness to the bracket matters."""
+    az = P.AXIS_Z
+    disc = (cq.Workplane("XZ").center(0, az).circle(DISC_D / 2).circle(3.3).extrude(-DISC_T)
+            .translate((0, arm_y - DISC_T, 0)))
+    buckles = None
+    for r in P.TIE_R:                            # on the side edge, sticking out 5 past the arm's back
+        b = cq.Workplane("XY").box(6, 10, 6).translate((P.ARM_W / 2 + 3.5, arm_y, az - r))
+        buckles = b if buckles is None else buckles.union(b)
+    strap = (cq.Workplane("XY").box(P.BAND_PLATE[0], 3, 60, centered=(True, False, True))
+             .translate((0, arm_y + P.ARM_T - 3, az - P.EXT_TOP_R - P.PADDLE_AT)))
+    return {"disc": disc, "tie_buckles": buckles, "strap": strap}
 
 
 def static(bench_thick=30.0, clamp=False):
@@ -83,60 +102,94 @@ def overlap(a, b):
     return a.intersect(b).val().Volume()
 
 
-def lengths():
-    """The one way the two arm pieces go together (owner, 2026-12-09: one fixed length)."""
-    yield P.EXT_TOP_R, list(P.JOINT_R)
+def air(a, b, beyond):
+    """Smallest gap between two parts (0 if they meet); `beyond` if their boxes are further apart."""
+    p, q = a.val().BoundingBox(), b.val().BoundingBox()
+    away = max(p.xmin - q.xmax, q.xmin - p.xmax, p.ymin - q.ymax, q.ymin - p.ymax, p.zmin - q.zmax, q.zmin - p.zmax)
+    if away >= beyond:
+        return beyond
+    if a.intersect(b).val().Volume() > TOL:      # one inside the other: their surfaces may still be apart
+        return 0.0
+    return a.val().distance(b.val())
 
 
-def block_holes(joint, ext_top_r):
-    """The block is part of the lower piece: one position. Its top edge must hang below the
-    arm's hub and the joint's cable ties (their buckles stand proud)."""
-    assert ext_top_r + P.PADDLE_AT - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)
-    return [P.PADDLE_AT]
+def fit_problems(parts, skip=()):
+    out = []
+    for (na, a), (nb, b) in itertools.combinations(parts.items(), 2):
+        if (na, nb) not in skip and (nb, na) not in skip:
+            v = overlap(a, b)
+            if v > TOL:
+                out.append(f"{na} and {nb} overlap by {v:.1f} mm3")
+    return out
+
+
+def swing_gap(swinging, standing):
+    """(smallest gap through the swing, where, how many pairs were near enough to need measuring)."""
+    best, where, measured = 50.0, "none under 50 mm", 0
+    for deg in range(-90, 91, 15):
+        for (na, a), (nb, b) in itertools.product(swing(swinging, deg).items(), standing.items()):
+            if nb == "encoder" and na in ("arm", "disc"):
+                continue                         # these are fixed to the encoder's shaft, which is drawn with it
+            gap = air(a, b, 50.0)
+            measured += gap < 50.0
+            if gap < best:
+                best, where = gap, f"{na} to {nb}, at {deg:+d} deg"
+    return best, where, measured
+
+
+def ways_to_join(joint_x=P.JOINT_X, joint_d=P.JOINT_D):
+    """Every way both dowel holes of the lower piece meet holes of the same size in the upper one:
+    [(distance from the shaft to the lower piece's top end, 'turned' / 'back to front' / '')]."""
+    upper = [(0.0, r, P.M4) for r in P.ARM_HOLES_R] + list(zip(joint_x, P.JOINT_R, joint_d))
+    lower = list(zip(joint_x, P.EXT_HOLES, joint_d))
+    ways = []
+    for flip, turn in itertools.product((1, -1), (1, -1)):               # back to front; end for end
+        for (ux0, ur0, ud0), (ux1, ur1, ud1) in itertools.permutations(upper, 2):
+            (x0, r0, d0), (x1, r1, d1) = [(flip * turn * x, turn * r, d) for x, r, d in lower]
+            if (abs(ud0 - d0) < 0.5 and abs(ud1 - d1) < 0.5
+                    and math.hypot((ux1 - ux0) - (x1 - x0), (ur1 - ur0) - (r1 - r0)) < 0.5):
+                ways.append((ur0 - r0, " ".join(w for w, on in (("back to front", flip < 0), ("turned", turn < 0)) if on)))
+    return ways
+
+
+def spoiled():
+    """The same checks on deliberate mistakes. Returns [(mistake, caught?, what the check said)]."""
+    y, joint = ARM_Y_RANGE[0], list(P.JOINT_R)
+    st = static(30.0, clamp=True)
+    out = []
+    gap, where, _ = swing_gap({**moving(y - 5, P.EXT_TOP_R, P.PADDLE_AT, joint), **attached(y - 5)}, st)
+    out.append(("arm mounted 5 mm too far back", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
+    tip = cq.Workplane("XZ").center(13.0, P.AXIS_Z).circle(1.5).extrude(-3.0).translate((0, y - DISC_T - 3.0, 0))
+    gap, where, _ = swing_gap({"screw_tip": tip}, st)
+    out.append(("disc screw 3 mm too long, poking out behind", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
+    knob = {"clamp_screw_0": st["clamp_screw_0"].translate((0, 60, 0))}
+    gap, where, _ = swing_gap(moving(y, P.EXT_TOP_R, P.PADDLE_AT, joint), knob)
+    out.append(("clamp moved 60 mm forward, under the arm", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
+    bad = moving(y, P.EXT_TOP_R - 10, P.PADDLE_AT, joint)
+    said = fit_problems(bad)
+    out.append(("lower arm joined 10 mm too high", bool(said), "; ".join(said[:2])))
+    high = {"bracket": st["bracket"], "nut": st["clamp_nut_0"].translate((0, 0, -2))}
+    said = fit_problems(high)
+    out.append(("clamp nut 2 mm too low in its pocket", bool(said), "; ".join(said)))
+    n = len(ways_to_join(joint_x=(0.0, 0.0), joint_d=(4.5, 4.5)))
+    out.append(("joint as it was in v8, both dowels alike", n != 1, f"{n} ways to join the arm pieces"))
+    return out
 
 
 def main():
-    problems, rows, layouts = [], 0, 0
+    problems = []
     for arm_y in ARM_Y_RANGE:
-        for ext_top_r, joint in lengths():
-            for block_hole in block_holes(joint, ext_top_r):
-                layouts += 1
-                mv0 = moving(arm_y, ext_top_r, block_hole, joint)
-                tag = f"arm {arm_y - PLATE_FRONT_Y:.0f} off plate, tip {ext_top_r + P.EXT_LEN:.0f}, block on hole {block_hole:.0f}"
-                for (na, a), (nb, b) in itertools.combinations(mv0.items(), 2):      # the swinging parts against each other
-                    rows += 1
-                    v = overlap(a, b)
-                    if v > TOL:
-                        problems.append((tag, na, nb, v))
-                # against what stands still, through the swing
-                st = static()
-                for deg in range(-90, 91, 15):
-                    mv = swing(mv0, deg)
-                    for (na, a), (nb, b) in itertools.product(mv.items(), st.items()):
-                        rows += 1
-                        v = overlap(a, b)
-                        if v > TOL:
-                            problems.append((f"{tag}, at {deg:+.0f} deg", na, nb, v))
+        parts = moving(arm_y, P.EXT_TOP_R, P.PADDLE_AT, list(P.JOINT_R))
+        problems += fit_problems(parts)
+        gap, where, n = swing_gap({**parts, **attached(arm_y)}, static(30.0, clamp=True))
+        print(f"swing, arm {arm_y - PLATE_FRONT_Y:.0f} off the plate: smallest gap {gap:.2f} mm ({where}); {n} pairs measured")
+        if gap < MIN_AIR or n == 0:
+            problems.append(f"swing gap {gap:.2f} mm, {where}; {n} pairs measured")
+    assert P.EXT_TOP_R + P.PADDLE_AT - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)
     for thick in (10.0, 30.0, 70.0):             # thinnest, typical and thickest table the clamp is meant for
-        st = static(thick, clamp=True)
-        for (na, a), (nb, b) in itertools.combinations(st.items(), 2):
-            if {na[:-2], nb[:-2]} == {"clamp_screw", "clamp_nut"} and na[-1] == nb[-1]:
-                continue                         # the screw is meant to be inside its nut: measured below
-            rows += 1
-            v = overlap(a, b)
-            if v > TOL:
-                problems.append((f"standing parts, {thick:.0f} table", na, nb, v))
-        for arm_y in ARM_Y_RANGE:                # the arm and phone past the clamp, through the swing
-            for ext_top_r, joint in lengths():
-                for block_hole in block_holes(joint, ext_top_r):
-                    mv0 = moving(arm_y, ext_top_r, block_hole, joint)
-                    for deg in range(-90, 91, 15):
-                        for (na, a), (nb, b) in itertools.product(swing(mv0, deg).items(), st.items()):
-                            if nb.startswith("clamp"):
-                                rows += 1
-                                v = overlap(a, b)
-                                if v > TOL:
-                                    problems.append((f"{thick:.0f} table, at {deg:+.0f} deg", na, nb, v))
+        # a screw is meant to be inside its own nut: that pair is measured below
+        own = [(f"clamp_screw_{k}", f"clamp_nut_{k}") for k in (0, 1)]
+        problems += [f"{thick:.0f} table: {t}" for t in fit_problems(static(thick, clamp=True), own)]
         _, screw, nut = P.clamp_in_place(0.0, thick)
         # A boolean between two threads can wrongly come out empty, so measure the gap instead.
         gap, engaged = screw.val().distance(nut.val()), P.thread_engaged(thick)
@@ -144,18 +197,25 @@ def main():
         print(f"{thick:.0f} table: thread gap {gap:.2f}, {engaged / P.SCREW_P:.1f} full turns engaged, "
               f"knob {-P.JAW_DROP - P.JAW_T - knob:.0f} below the jaw")
         if gap < 0.2 or engaged < 3 * P.SCREW_P or knob > -P.JAW_DROP - P.JAW_T - 2.0:
-            problems.append((f"{thick:.0f} table", "clamp_screw", "clamp_nut", 0.0))
-    for name, make in P.PARTS.items():
-        bb = make().val().BoundingBox()
-        if max(bb.xlen, bb.ylen, bb.zlen) > P.MAX_PRINT + 0.01:
-            problems.append(("longer than the printer", name, "", 0.0))
-    print(f"{layouts} layouts, {rows} part pairs checked")
-    if layouts == 0:
-        print("no layout was generated: nothing was checked")
-        return 1
-    for tag, na, nb, v in problems:
-        print(f"OVERLAP {v:9.1f} mm3  {na:14s} x {nb:14s}  [{tag}]")
-    print("no overlaps" if not problems else f"{len(problems)} overlaps")
+            problems.append(f"{thick:.0f} table: thread gap, engagement or knob room")
+    ways = ways_to_join()
+    print(f"ways to join the arm pieces: {len(ways)} {ways}")
+    if ways != [(P.EXT_TOP_R, "")]:
+        problems.append(f"the arm pieces join {len(ways)} ways: {ways}")
+    for name in P.PARTS:
+        w = P.printable(name).val()
+        bb = w.BoundingBox()
+        if max(bb.xlen, bb.ylen, bb.zlen) > P.MAX_PRINT + 0.01 or not w.isValid() or len(P.printable(name).solids().vals()) != 1:
+            problems.append(f"{name}: too long for the printer, or not one valid solid")
+    print("\nSpoiled on purpose; each must be caught:")
+    for mistake, caught, said in spoiled():
+        print(f"  {'caught' if caught else 'MISSED':7s} {mistake}: {said}")
+        if not caught:
+            problems.append(f"the check missed: {mistake}")
+    print()
+    for t in problems:
+        print("PROBLEM", t)
+    print("all checks passed" if not problems else f"{len(problems)} problems")
     return 1 if problems else 0
 
 

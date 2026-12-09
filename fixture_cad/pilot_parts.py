@@ -5,8 +5,8 @@ by 80 mm and are joined at ONE fixed length: 400 mm from the shaft centre to the
 2026-12-09: no adjustable extension; one 200 mm piece looked far too small next to the phone).
 Two dowels 50 mm apart set the pieces' alignment and stop them turning against each other
 (0.1 mm of hole play is 0.11 deg); two cable ties in grooves between them hold the pieces
-together, so the joint can be undone without glue or bolts. The lower piece has holes only
-where they are used, so it cannot go on end for end. The block the phone's armband wraps round
+together, so the joint can be undone without glue or bolts. One dowel is thicker and the other
+sits off centre, so no other pair of holes, and no other way round, lines up. The block the phone's armband wraps round
 is printed as part of the lower piece (owner, 2026-12-09: no block pins), so nothing can shift
 between the phone and the arm except the armband itself.
 
@@ -23,11 +23,15 @@ Everything else is printed or strapped: armband strap, cable ties. The rigid cra
 and is the only other part that needs screws.
 
 Every dimension is a constant below; change it and re-run:
-    python fixture_cad/pilot_parts.py            # writes fixture_cad/out/*.stl and preview SVGs
+    python fixture_cad/pilot_parts.py                     # rewrites fixture_cad/stl/*.stl
+    python fixture_cad/pilot_parts.py --print-set FOLDER  # the folder that goes to the printer
+Needs the packages in fixture_cad/requirements.txt.
 All sizes in millimetres. Values marked GUESS have not been measured on the real part.
 """
+import argparse
 import math
 import os
+import shutil
 
 import cadquery as cq
 from cadquery import exporters
@@ -48,9 +52,7 @@ FIT = 0.4                  # printing clearance on bores
 BASE = (90.0, 130.0, 12.0) # along bench edge, into the bench, thickness (owner 2026-12-08: longer, was 70; 12 thick, was 8,
                            # for the clamp load)
 JAW_DEPTH = 110.0          # how far the lower jaw reaches under the bench (was 50)
-WEDGE_LEN = 110.0          # the wedge bears along the whole lower jaw (was 70)
-RING_W, RING_DEPTH, RING_WALL = 60.0, 30.0, 10.0
-CLIP_WALL = 4.0            # thin enough to spring open as the encoder is pressed in from above
+RING_DEPTH = 30.0          # the V block under the encoder, front to back
 JAW_DROP = 80.0            # bench top to the lower jaw (was 62): tables from about 10 to 70 mm thick
 JAW_T = 24.0               # lower jaw thickness: an 18 mm printed nut with 6 mm of solid plastic under it
 WEB_BACK = 8.0             # the hook's web is this much thicker towards the table, below the table top only
@@ -69,7 +71,11 @@ SCREW_LEN = 94.0                   # knob to tip: the knob still clears the jaw 
 SPIGOT_D, SPIGOT_L = 10.0, 5.0     # plain tip that sits in the pad
 KNOB_D, KNOB_H = 40.0, 14.0
 LEAD_IN = 1.8                      # the thread's tapered end, below the spigot
-NUT_AF, NUT_H = 28.0, 18.0         # 3.6 turns engaged
+NUT_AF, NUT_H = 28.0, 18.0         # 3.2 full turns engaged
+NUT_FIT = 1.0                      # the pocket is this much wider than the nut across flats (0.5 a side). Generous:
+                                   # the bracket prints on its side, so the pocket's sides come out rough, and the
+                                   # nut only has to be kept from turning
+POCKET_TOP = 17.0                  # the pocket's roof as printed (+x side): 45 degree slopes up to a 12 mm flat bridge
 HOOK_GUSSET = 6.0                  # 45 degree fillet where the lower jaw meets the web, the hook's most loaded corner
 PLATE_T_FRONT = 6.0        # front plate: encoder stop, and the web down to the lower jaw
 V_APEX_Z = BASE[2] + 6.0                         # bottom of the V the encoder body rests in
@@ -87,6 +93,8 @@ EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the u
 EXT_TOP_R = 150.0          # the lower piece's top end, from the pivot: tip at 150 + 250 = 400
 JOINT_R = (162.5, 212.5)   # dowels, 50 apart (review 2026-12-09: 25 apart doubled the play's angle)
 TIE_R = (175.0, 200.0)     # cable-tie grooves between the dowels (lower piece: 25 and 50 from its top)
+JOINT_X = (0.0, 2.0)       # the lower dowel is 2 off centre and the upper one thicker, so that the two pieces
+JOINT_D = (6.0, 4.5)       # can only be joined one way (fit_check.ways_to_join): the cradle's holes are also 50 apart
 EXT_HOLES = tuple(r - EXT_TOP_R for r in JOINT_R)   # lower piece: only the two dowel holes (12.5, 62.5)
 TIE_W, TIE_DEPTH = 4.2, 1.4   # for ties up to 3.6 wide and 1.3 thick: the band lies flush
 
@@ -105,11 +113,29 @@ BAND_LIP = (70.0, 6.0, 16.0)      # owner, 2026-12-07: a raised lip at the botto
 # Owner, 2026-12-08: make it large enough. It was 10 high, less than the stack it has to stop: the
 # armband's back panel (about 1.5), a phone in a case (up to 12) and the clear window (about 1),
 # about 14.5 in all. 16 stops the whole edge; 70 wide stays inside the block's rounded corners.
-BAND_PIN_SINK = 3.2               # pin heads sunk this far into the phone face
 PADDLE_AT = EXT_LEN - BAND_PLATE[1] / 2   # block centre, from the lower piece's top end: its bottom
                                            # edge flush with the piece's end (165: block spans 80..250,
                                            # 230..400 from the pivot, below the ties and the upper arm)
 BLOCK_TOP_MIN_R = HUB_D / 2 + 6.0  # the block's top edge stays below the arm's round hub, clear of the disc screws
+
+
+def _nut_pocket():
+    """What is cut out for a clamp nut, its floor at z = 0: a hexagon, with its +x end (the roof,
+    when the bracket prints on its side) opened out to 45 degree slopes and a short flat top."""
+    half = (NUT_AF + NUT_FIT) / 2
+    side = half * math.tan(math.pi / 6)                                 # half a hexagon side
+    rise = POCKET_TOP - side
+    return (cq.Workplane("XY").polyline([(-2 * side, 0), (-side, -half), (side, -half), (POCKET_TOP, -half + rise),
+                                         (POCKET_TOP, half - rise), (side, half), (-side, half)]).close().extrude(NUT_H))
+
+
+def nut_pocket_gauge():
+    """A block with one nut pocket, cut and printed the same way as the bracket's. Print it before
+    the bracket: if a clamp_nut does not drop in here, it will not drop into the bracket either."""
+    b = (cq.Workplane("XY").box(2 * POCKET_TOP + 8, NUT_AF + NUT_FIT + 8, NUT_H + 3, centered=(True, True, False))
+         .translate((0, 0, -3.0)))
+    return b.cut(_nut_pocket()).cut(cq.Workplane("XY").workplane(offset=-3).circle(SCREW_D / 2 + 1.0).extrude(3))
+
 
 def bracket():
     """One piece, no screws, and no dimension of the encoder has to be exact: the body lies in a
@@ -118,7 +144,7 @@ def bracket():
     edge and is clamped from below by two printed screws. There is no release stop (2026-12-08): a
     stop near the shaft turns any push on the arm into a load on the encoder's bearing about 8
     times larger, so the arm is lifted to the angle shown live on the hub page instead.
-    Print it lying on its side (the 90 mm direction up)."""
+    Print it lying on its side, the +x side up (the nut pockets' roofs are shaped for that side)."""
     bx, by, bz = BASE
     base = cq.Workplane("XY").box(bx, by, bz, centered=(True, False, False)).translate((0, -by, 0))
     vee_top = V_APEX_Z + 16.0
@@ -128,9 +154,8 @@ def bracket():
              .translate((0, 0, -JAW_DROP - JAW_T)))                     # web, bench edge to lower jaw
     back = (cq.Workplane("XY").box(bx, WEB_BACK, JAW_DROP + JAW_T, centered=(True, False, False))
             .translate((0, -WEB_BACK, -JAW_DROP - JAW_T)))              # the same web, thickened towards the table
-    px1 = 51.8                                                          # plate width kept from the release-pin design
-    plate = (cq.Workplane("XY").box(px1 + 35.0, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=False)
-             .translate((-35.0, 0, bz)))
+    plate = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=(True, False, False))
+             .translate((0, 0, bz)))
     jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, JAW_T, centered=(True, False, False))
            .translate((0, -JAW_DEPTH, -JAW_DROP - JAW_T)))
     gusset = (cq.Workplane("YZ").polyline([(-WEB_BACK, -JAW_DROP), (-WEB_BACK - HOOK_GUSSET, -JAW_DROP),
@@ -140,8 +165,7 @@ def bracket():
     for x in (-CLAMP_X, CLAMP_X):                                       # clamp screws and their nut pockets
         body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - JAW_T).center(x, -CLAMP_Y)
                         .circle(SCREW_D / 2 + 1.0).extrude(JAW_T))
-        body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - NUT_H).center(x, -CLAMP_Y)
-                        .polygon(6, (NUT_AF + FIT) / math.cos(math.pi / 6)).extrude(NUT_H))
+        body = body.cut(_nut_pocket().translate((x, -CLAMP_Y, -JAW_DROP - NUT_H)))
     vee = (cq.Workplane("XZ").polyline([(0, V_APEX_Z), (40, V_APEX_Z + 40), (-40, V_APEX_Z + 40)]).close()
            .extrude(RING_DEPTH + 1))                                    # 90 degree V: any round body centres itself
     body = body.cut(vee)
@@ -154,15 +178,11 @@ def bracket():
     return body
 
 
-PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole (block pins: they must come out easily)
-JOINT_PIN_D = M4            # 4.5 in a 4.5 hole: printed holes come out small, so this is a firm push
-                            # fit, and any play here turns the phone against the encoder
-
-
-def joint_pin():
+def joint_pin(d=JOINT_D[1]):
     """Plain dowel, as long as the two arm pieces are thick together, so nothing stands proud on
-    either side: the back swings past the bracket and the front lies in the armband block's channel."""
-    return cq.Workplane("XY").circle(JOINT_PIN_D / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
+    either side. The same size as its hole: printed holes come out small, so it is a firm push
+    fit, and any play here turns the phone against the encoder."""
+    return cq.Workplane("XY").circle(d / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
 
 
 def _tie_groove(y, on_top):
@@ -176,15 +196,6 @@ def _tie_groove(y, on_top):
     z0 = ARM_T - TIE_DEPTH if on_top else 0.0
     return g.union(cq.Workplane("XY").center(0, y).rect(ARM_W + 2, TIE_W).extrude(TIE_DEPTH)
                    .translate((0, 0, z0)))
-
-
-def block_pin():
-    """Holds the armband block on the lower arm: head sunk under the phone, shaft ending flush
-    with the back of the block so the strap lies flat over it."""
-    reach = BAND_PLATE[2] - BAND_PIN_SINK - 0.3
-    return (cq.Workplane("XY").circle(4.0).extrude(3.0)
-            .union(cq.Workplane("XY").circle(PIN_D / 2).extrude(3.0 + reach))
-            .faces(">Z").chamfer(0.6))
 
 
 def clamp_pad():
@@ -270,11 +281,6 @@ def thread_test_screw():
     return clamp_screw(35.0)
 
 
-def wedge():
-    """Slides between the underside of the bench and the bracket's lower jaw, thin end first."""
-    return (cq.Workplane("XZ").polyline([(0, 0), (WEDGE_LEN, 0), (WEDGE_LEN, 16), (0, 5)]).close().extrude(40.0))
-
-
 def spacer(thick):
     def make():
         return cq.Workplane("XY").box(50.0, 40.0, thick, centered=(True, True, False))
@@ -296,11 +302,8 @@ def arm(screw_d=FLANGE_HOLE_D):
         mid, length = (SLOT_R[0] + SLOT_R[1]) / 2, SLOT_R[1] - SLOT_R[0] + screw_d
         a = a.cut(cq.Workplane("XY").transformed(rotate=(0, 0, t)).center(mid, 0).slot2D(length, screw_d)
                   .extrude(ARM_T))
-    for r in ARM_HOLES_R + JOINT_R:
-        a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
-    for r in (100, 200):                                                 # marks at 100 and 200 mm
-        a = a.cut(cq.Workplane("XY").center(ARM_W / 2 - 2, -r).rect(4, 0.8).extrude(0.6)
-                  .translate((0, 0, ARM_T - 0.6)))
+    for x, r, d in [(0.0, r, M4) for r in ARM_HOLES_R] + list(zip(JOINT_X, JOINT_R, JOINT_D)):
+        a = a.cut(cq.Workplane("XY").center(x, -r).circle(d / 2).extrude(ARM_T))
     for r in TIE_R:                                                      # groove on the back (top as printed)
         a = a.cut(_tie_groove(-r, on_top=True))
     return a
@@ -325,8 +328,8 @@ def arm_extension():
     e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
     for y in (-half, -(EXT_LEN - half)):
         e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
-    for y in EXT_HOLES:
-        e = e.cut(cq.Workplane("XY").center(0, -y).circle(M4 / 2).extrude(ARM_T))
+    for x, y, d in zip(JOINT_X, EXT_HOLES, JOINT_D):
+        e = e.cut(cq.Workplane("XY").center(x, -y).circle(d / 2).extrude(ARM_T))
     e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6))   # top mark, on the grooved front
     for r in TIE_R:                                                      # groove on the front (bottom as printed)
         e = e.cut(_tie_groove(-(r - EXT_TOP_R), on_top=False))
@@ -391,29 +394,6 @@ def moving_jaw():
 # and 22 thick with a phone on it is about 25 cm round, inside that range with room to tighten.
 
 
-def armband_plate():
-    """A block the owner's running armband wraps around (owner, 2026-12-06), thick enough for
-    the band to pull snug, with a lip along the bottom edge that the phone rests on (owner,
-    2026-12-07). The arm lies in a channel in the back, so the strap wraps one clean block.
-    Prints back-down, lip up, no supports (the channel roof is a 24 mm bridge). Two block
-    pins go through the block into two arm holes, heads sunk under the phone.
-    The band, not the block, holds the phone, so the phone can shift a little against the arm:
-    record which mount was used for every swing."""
-    w, l, t = BAND_PLATE
-    lw, lt, lh = BAND_LIP
-    c = cq.Workplane("XY").box(w, l, t, centered=(True, True, False)).edges("|Z").fillet(10.0)
-    c = c.edges(">Z").fillet(1.5).edges("<Z").fillet(1.5)               # no sharp edge under the strap
-    lip = (cq.Workplane("XY").box(lw, lt, t + lh, centered=(True, False, False)).translate((0, -l / 2, 0))
-           .edges("|Z").fillet(2.0).faces(">Z").edges().fillet(1.5))
-    c = c.union(lip)
-    c = c.cut(cq.Workplane("XY").box(ARM_W + FIT, l + 2, ARM_T + 0.2, centered=(True, True, False)))   # the arm
-    for y in (-25.0, 25.0):                                              # pins into two arm holes
-        c = c.cut(cq.Workplane("XY").center(0, y).circle(M4 / 2).extrude(t))
-        c = c.cut(cq.Workplane("XY").center(0, y).circle(4.3).extrude(BAND_PIN_SINK).translate((0, 0, t - BAND_PIN_SINK)))
-    c = c.cut(cq.Workplane("XY").center(0, 0).circle(M4 / 2).extrude(t))                 # optional single bolt
-    return c
-
-
 def fit_gauge():
     """Ten-minute print to settle the guesses before the real parts: three bores for the encoder
     body (the one it just slides into is the size) and the flange bolt pattern."""
@@ -434,25 +414,54 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, 
-         "clamp_pad": clamp_pad, "clamp_screw": clamp_screw, "clamp_nut": clamp_nut, "thread_test_screw": thread_test_screw, "joint_pin": joint_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension,
+         "cradle": cradle, "moving_jaw": moving_jaw, "clamp_pad": clamp_pad, "clamp_screw": clamp_screw,
+         "clamp_nut": clamp_nut, "thread_test_screw": thread_test_screw, "nut_pocket_gauge": nut_pocket_gauge,
+         "joint_pin": joint_pin, "joint_pin_thick": lambda: joint_pin(JOINT_D[0]),
+         "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+
+#: In the print set, parts that are not needed to start go in these folders.
+SUBFOLDER = {"fit_gauge": "optional", "spacer_10": "optional", "spacer_20": "optional",
+             "cradle": "optional_rigid_phone_holder", "moving_jaw": "optional_rigid_phone_holder"}
 
 
-def main(out=None):
-    out = out or os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
-    os.makedirs(out, exist_ok=True)
-    rows = []
-    for name, fn in PARTS.items():
-        solid = fn()
-        bb = solid.val().BoundingBox()
-        exporters.export(solid, os.path.join(out, f"{name}.stl"))
-        exporters.export(solid, os.path.join(out, f"{name}.step"))      # editable in any CAD program
-        exporters.export(solid, os.path.join(out, f"{name}.svg"),
-                         opt={"projectionDir": (1.0, -1.2, 0.9), "showHidden": False, "width": 700, "height": 500})
-        rows.append((name, bb.xlen, bb.ylen, bb.zlen, solid.val().Volume() / 1000.0, solid.val().isValid()))
-    for r in rows:
-        print(f"{r[0]:11s} {r[1]:6.1f} x {r[2]:6.1f} x {r[3]:5.1f} mm  {r[4]:6.1f} cm3  valid={r[5]}")
-    return rows
+def printable(name):
+    """A part the way up it prints, its lowest point on the bed."""
+    w = PARTS[name]()
+    if name in ("bracket", "nut_pocket_gauge"):
+        w = w.rotate((0, 0, 0), (0, 1, 0), -90)                         # +x up
+    if name == "arm_lower":
+        w = w.rotate((0, 0, 0), (1, 0, 0), 180)                         # back down, lip up
+    return w.translate((0, 0, -w.val().BoundingBox().zmin))
+
+
+def export(stl_dir, print_set=False):
+    """Every part as stl_dir/<name>.stl. print_set: sorted into the folders the print guide
+    describes, with the guide, and an editable folder holding this code and a .step of each part."""
+    for name in PARTS:
+        w = printable(name)
+        folder = os.path.join(stl_dir, SUBFOLDER.get(name, "") if print_set else "")
+        os.makedirs(folder, exist_ok=True)
+        exporters.export(w, os.path.join(folder, f"{name}.stl"))
+        if print_set:
+            edit = os.path.join(stl_dir, "editable")
+            os.makedirs(edit, exist_ok=True)
+            exporters.export(w, os.path.join(edit, f"{name}.step"))     # opens in any CAD program
+        bb = w.val().BoundingBox()
+        print(f"{name:18s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  {w.val().Volume() / 1000.0:6.1f} cm3  "
+              f"valid={w.val().isValid()}")
+    if print_set:
+        here = os.path.dirname(os.path.abspath(__file__))
+        shutil.copy(os.path.join(here, "PRINT_GUIDE.txt"), stl_dir)
+        for f in ("pilot_parts.py", "fit_check.py", "preview.py", "requirements.txt"):
+            shutil.copy(os.path.join(here, f), os.path.join(stl_dir, "editable"))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--print-set", metavar="FOLDER", help="write the folder that goes to the printer, instead of stl/")
+    x = ap.parse_args()
+    export(x.print_set or os.path.join(os.path.dirname(os.path.abspath(__file__)), "stl"), bool(x.print_set))
 
 
 if __name__ == "__main__":
