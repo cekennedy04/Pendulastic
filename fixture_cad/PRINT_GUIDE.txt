@@ -3,7 +3,8 @@ Written 2026-12-07, revised 2026-12-08 (longer bracket with a screw clamp for th
 release pin: the arm is lifted to the angle shown live on the hub page; thinner, wider armband
 block; wider phone clamp) and 2026-12-09 (one fixed arm length, 400; the two pieces are
 held by cable ties instead of glue, dowels 50 apart; no 60 degree releases on this rig;
-the armband block is now part of the lower arm piece, so there are no block pins).
+the armband block is now part of the lower arm piece, so there are no block pins;
+the table clamp is now printed too, screws and nuts, so there are no M8 bolts to buy).
 Draft parts: nothing here has been printed or test-fitted yet. The arm pieces, joint pins
 and phone were checked against each other and the bracket in CAD through the whole swing
 (editable/fit_check.py). NOT checked there: the rigid cradle, the strap, the
@@ -15,14 +16,23 @@ if a size needs to change, change it there (or ask) so the files stay in step.
 1. WHAT TO PRINT
 ----------------------------------------------------------------------------
 File                 Copies  Size (L x W x H)     What it is
-bracket.stl            1     157 x 136 x 97       Holds the encoder; hooks over the table edge, two clamp bolts
-clamp_pad.stl          2     32 across, 8 thick   On the end of each clamp bolt, against the table
-clamp_knob.stl         2     41 across, 12 thick  Hand knob for each clamp bolt head
+bracket.stl            1     167 x 136 x 97       Holds the encoder; hooks over the table edge, two clamp screws
+clamp_screw.stl        2     40 across, 108 tall  Table clamp screw, its knob in one piece with it
+clamp_nut.stl          2     32 x 28 x 18         The nut each clamp screw turns in
+clamp_pad.stl          2     32 across, 8 thick   On the tip of each clamp screw, against the table
+thread_test_screw.stl  1     40 across, 49 tall   PRINT FIRST, with one clamp_nut: see below
 arm.stl                1     250 x 40 x 10        Upper arm, slots for M3 screws    } print ONE
 arm_M4.stl            (1)    250 x 40 x 10        Same, slots for M4 screws         } of these two
 arm_lower.stl          1     250 x 93 x 38        Lower arm with the armband block on its end,
                                                   one part; lip at the bottom
 joint_pin.stl          3     19.6 long, no head   Line up the two arm pieces (2 + 1 spare)
+
+Print the thread test first: one thread_test_screw and one clamp_nut (about an hour or two).
+The screw must turn all the way through the nut with your fingers. Stiff: run it in and out
+a few times with a little candle wax. Will not go, or rattles more than about 1
+sideways: say so before printing the rest, and the clearance will be changed.
+
+A bracket printed before 2026-12-09 does not fit these screws; this one has a thicker jaw.
 
 Which arm: try a screw in one of the four holes of the metal disc on the encoder.
 If an M3 screw fits, print arm.stl. If it takes an M4, print arm_M4.stl.
@@ -47,10 +57,11 @@ wedge.stl and spacer_10 / spacer_20.stl (packing, only if a table is thinner tha
 Material             PETG if available, otherwise PLA
 Nozzle               0.4
 Layer height         0.2
-Walls / perimeters   4  (bracket: 6)
+Walls / perimeters   4  (bracket, clamp_screw, clamp_nut: 6)
 Top / bottom layers  5
-Infill               30 %, gyroid or grid  (bracket: 40 %; pins: 100 %; arm_lower: 20 %)
-Brim                 On the two arm pieces and on every pin
+Infill               30 %, gyroid or grid  (bracket: 40 %; arm_lower: 20 %;
+                     pins, clamp_screw and clamp_nut: 100 %)
+Brim                 On the two arm pieces, every pin and every clamp_screw
 Supports             Only the bracket: "touching build plate only"
 
 How to lay each part on the bed
@@ -67,11 +78,14 @@ How to lay each part on the bed
                                side the plate sticks out 7 past the base, so it is not
                                flat). This matters: printed upright it is weak where
                                it clamps the table.
-  clamp_pad, clamp_knob        Flat, the side with the hole or the hex pocket UP.
+  clamp_screw (and the test)   Standing on its knob, thread pointing up. No supports:
+                               the thread's flanks are 45 degrees.
+  clamp_nut                    Flat, the hole upright. No supports.
+  clamp_pad                    Flat, the side with the hole UP.
   joint_pin                    Standing on end.
 
 Rough totals (estimated from part volumes, not from a slicer):
-450 to 550 g of filament, 20 to 28 hours of printing for the whole set.
+600 to 750 g of filament, 28 to 38 hours of printing for the whole set.
 The lower arm with its block is roughly 170 g at 20 % infill.
 
 
@@ -89,9 +103,13 @@ Bracket
   Shaft height above the table  about 45 (for a 38 body)
   Base on the table             90 wide x 130 deep x 12 thick; lower jaw reaches 110 under the table
   Table thickness it fits       about 10 to 70 (gap to lower jaw is 80)
-  Table clamp                   two M8 x 90 bolts up through the lower jaw (14 thick), 50 apart,
-                                30 in from the front; nut pockets 13.4 across flats, 7 deep,
-                                open on the top of the jaw; a 6 fillet where the jaw meets the web
+  Table clamp                   two printed screws up through the lower jaw (24 thick), 48
+                                apart, 30 in from the front. Thread 18 across, 5 pitch, 45
+                                degree flanks, about 0.3 clearance; at least 3 full turns in
+                                the nut at any table thickness. Nuts 28 across flats, 18
+                                tall, in hex pockets open on the top of the jaw with 6 of
+                                solid plastic under them; a 6 fillet where the jaw meets
+                                the web
   Hook web                      14 thick below the table top; the table edge stops against it
   Front plate                   6 thick; opening for the encoder's front platform
   Tie tunnels under the V       two, 7 wide x 3 high, one cable tie in each
@@ -144,7 +162,7 @@ Pins (for 4.5 holes)
 
 4. HARDWARE (kept to a minimum)
 ----------------------------------------------------------------------------
-  2 bolts for the table clamp   M8 x 90, hex head, threaded all the way, with 2 M8 nuts
+  The only metal to buy is the four disc screws. The table clamp is all printed.
   4 screws for the disc         M3 or M4 (whichever fits). Length: 10 (the arm's hub) plus
                                 the disc's thickness, minus about 0.5, so no screw tip
                                 pokes out behind the disc and rubs the encoder's face.
@@ -153,22 +171,29 @@ Pins (for 4.5 holes)
                                 Ties for the arm: no wider than 3.6 and about 1.3 thick
                                 (the common 3.6 x 150 or 200 size), so they lie flush in
                                 the grooves
+  Armband                       your own running armband
+  Candle wax (if you have it)   a little on the clamp threads
 
+  The optional rigid phone holder, if you print it, needs four M4 x 20 screws and nuts.
 
 5. ASSEMBLY ORDER
 ----------------------------------------------------------------------------
   0. BEFORE PRINTING THE BRACKET, look at the table it will go on. Under the table top,
      from the edge inwards, it needs about 100 clear (no apron, drawer rail or cabinet)
-     and 95 downwards. Tables 10 to 70 thick fit. Many lab benches on cabinets do not
+     and 120 clear below the underside. Tables 10 to 70 thick fit. Many lab benches on cabinets do not
      have this; pick a plain table or desk.
-  1. Drop an M8 nut into each pocket on top of the lower jaw. Press a knob onto each
-     bolt head. Hook the bracket over the table edge and push it on until the table
-     edge meets the web. Screw the two bolts up from underneath through the nuts, put
-     a pad on each bolt end, and tighten both by hand, a little at a time each, until
-     the bracket does not move. Turn the knob with your fingertips on its rim, not with
-     your wrist: over-tightening cracks the hook, and if it creaks, back off. Check it
-     again after the first half hour: plastic relaxes under load.
-     Do not tighten the bolts with no table in the hook.
+  1. Drop a clamp nut into each pocket on top of the lower jaw. Holding the nut down with
+     a finger, start a clamp screw into it from underneath; do both, and stop before the
+     tips stand far above the nuts. Hook the bracket over the table edge and push it on
+     until the table edge meets the web. Put a pad on each screw tip, hole downwards, and
+     tighten both, a little at a time each, until the bracket does not move when you
+     push the front plate. Fingertips on the knob's rim, not your wrist: printed threads
+     hold less than steel, and over-tightening strips them or cracks the hook. If it
+     creaks, back off.
+     Tighten again after the first half hour, at the start of EVERY session and after every
+     10 swings: plastic relaxes under load, and a loose clamp moves the encoder. Between
+     sessions back the screws off. Do not tighten them with no table in the hook.
+     If a thread ever looks chewed or white, print a new nut and screw.
   2. Lay the encoder in the V with its front face against the front plate and the
      shaft pointing out over the bench edge. A cable tie through each of the two
      tunnels, pulled snug.
@@ -217,6 +242,9 @@ Pins (for 4.5 holes)
      turned slowly by hand, stop and use the metal rig.
 
 Check at first assembly (the CAD check cannot see these):
+  - Clamp test, before the encoder goes on: push and pull the top of the front plate by
+    hand, about as hard as opening a heavy drawer. It must not shift or rock on the
+    table.
   - Turn the arm slowly through the whole swing by hand, both ways, with the phone and
     strap on. Nothing may touch: watch the strap where it passes behind the arm, the
     screw heads on the disc, the cable-tie buckles, and the cable.
@@ -234,6 +262,10 @@ Safety: the phone passes the bottom of the swing at about 2 m/s. Tie the armband
 arm with a cord or cable tie as well, in case it opens; put something soft on the floor
 under the arm; nobody sits at that edge of the table. Keep fingers out of the gap between
 the arm and the bracket while it swings.
+
+The printed clamp is untested. A 40 degree swing pulls on it with less than 1 kgf, and two
+hand-tight printed screws should press with tens of kgf (estimated), so it does
+not lower the allowed release angles: 20, or 40 if step 4 allows it. Do not add weights.
 
 Limits of this pilot: the encoder's own bearing carries the arm, so phone only,
 no added weights. The block sits on the lower piece, so the phone's weight acts 37 to 51
