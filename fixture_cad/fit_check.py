@@ -47,13 +47,9 @@ def moving(arm_y, ext_top_r, block_hole, joint_holes):
     out = {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, az)),
            "arm_extension": _up(P.arm_extension()).translate((0, arm_y + 2 * P.ARM_T, az - ext_top_r))}
     radius = ext_top_r + block_hole
-    out["armband_plate"] = _block_frame(P.armband_plate(), arm_y, radius)
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, False, False))
              .translate((0, -P.BAND_PLATE[1] / 2 + P.BAND_LIP[1], P.BAND_PLATE[2])))      # bottom edge on the lip
     out["phone"] = _block_frame(phone, arm_y, radius)
-    for k, dy in enumerate((-25.0, 25.0)):       # block pins: heads sunk in the phone face, shafts towards the back
-        p = P.block_pin().rotate((0, 0, 0), (1, 0, 0), 180).translate((0, dy, P.BAND_PLATE[2] - 0.2))
-        out[f"block_pin_{k}"] = _block_frame(p, arm_y, radius)
     for k, r in enumerate(joint_holes):          # joint dowels through both arm pieces
         out[f"joint_pin_{k}"] = (P.joint_pin().rotate((0, 0, 0), (1, 0, 0), -90)
                                  .translate((0, arm_y + 0.2, az - r)))
@@ -94,14 +90,10 @@ def lengths():
 
 
 def block_holes(joint, ext_top_r):
-    """Lower-arm holes the block can be centred on: its two pins need holes of their own, 25 mm
-    either side, that the joint dowels are not already in, and its top edge must hang below the
-    arm's hub and the disc screws on it (BLOCK_TOP_MIN_R) and below the joint's cable ties
-    (their buckles stand proud). The print guide gives the same rules."""
-    taken = {r - ext_top_r for r in joint}
-    return [h for h in P.EXT_HOLES
-            if h - 25 in P.EXT_HOLES and h + 25 in P.EXT_HOLES and not {h - 25, h + 25} & taken
-            and ext_top_r + h - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)]
+    """The block is part of the lower piece: one position. Its top edge must hang below the
+    arm's hub and the joint's cable ties (their buckles stand proud)."""
+    assert ext_top_r + P.PADDLE_AT - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)
+    return [P.PADDLE_AT]
 
 
 def main():

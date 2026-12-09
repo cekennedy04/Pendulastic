@@ -6,7 +6,9 @@ by 80 mm and are joined at ONE fixed length: 400 mm from the shaft centre to the
 Two dowels 50 mm apart set the pieces' alignment and stop them turning against each other
 (0.1 mm of hole play is 0.11 deg); two cable ties in grooves between them hold the pieces
 together, so the joint can be undone without glue or bolts. The lower piece has holes only
-where they are used, so it cannot go on end for end.
+where they are used, so it cannot go on end for end. The block the phone's armband wraps round
+is printed as part of the lower piece (owner, 2026-12-09: no block pins), so nothing can shift
+between the phone and the arm except the armband itself.
 
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
 and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
@@ -80,10 +82,8 @@ EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the u
 EXT_TOP_R = 150.0          # the lower piece's top end, from the pivot: tip at 150 + 250 = 400
 JOINT_R = (162.5, 212.5)   # dowels, 50 apart (review 2026-12-09: 25 apart doubled the play's angle)
 TIE_R = (175.0, 200.0)     # cable-tie grooves between the dowels (lower piece: 25 and 50 from its top)
-EXT_HOLES = tuple(r - EXT_TOP_R for r in JOINT_R) + (150.0, 175.0, 200.0, 225.0)
-# lower piece: the two dowel holes (12.5, 62.5 from its top end) and the block's pin holes
+EXT_HOLES = tuple(r - EXT_TOP_R for r in JOINT_R)   # lower piece: only the two dowel holes (12.5, 62.5)
 TIE_W, TIE_DEPTH = 4.2, 1.4   # for ties up to 3.6 wide and 1.3 thick: the band lies flush
-# The block or cradle pins through two lower-piece holes 50 mm apart, below the ties.
 
 # ── phone cradle ──
 PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
@@ -101,6 +101,9 @@ BAND_LIP = (70.0, 6.0, 16.0)      # owner, 2026-12-07: a raised lip at the botto
 # armband's back panel (about 1.5), a phone in a case (up to 12) and the clear window (about 1),
 # about 14.5 in all. 16 stops the whole edge; 70 wide stays inside the block's rounded corners.
 BAND_PIN_SINK = 3.2               # pin heads sunk this far into the phone face
+PADDLE_AT = EXT_LEN - BAND_PLATE[1] / 2   # block centre, from the lower piece's top end: its bottom
+                                           # edge flush with the piece's end (165: block spans 80..250,
+                                           # 230..400 from the pivot, below the ties and the upper arm)
 BLOCK_TOP_MIN_R = HUB_D / 2 + 6.0  # the block's top edge stays below the arm's round hub, clear of the disc screws
 
 def bracket():
@@ -232,8 +235,21 @@ def arm(screw_d=FLANGE_HOLE_D):
     return a
 
 
+def _band_body():
+    """The armband block's outer shape, its back at z = 0, phone face at z = t, lip at -y."""
+    w, l, t = BAND_PLATE
+    lw, lt, lh = BAND_LIP
+    c = cq.Workplane("XY").box(w, l, t, centered=(True, True, False)).edges("|Z").fillet(10.0)
+    c = c.edges(">Z").fillet(1.5).edges("<Z").fillet(1.5)               # no sharp edge under the strap
+    lip = (cq.Workplane("XY").box(lw, lt, t + lh, centered=(True, False, False)).translate((0, -l / 2, 0))
+           .edges("|Z").fillet(2.0).faces(">Z").edges().fillet(1.5))
+    return c.union(lip)
+
+
 def arm_extension():
-    """Lower piece: a plain bar, its top end at y = 0, a hole every 25 mm."""
+    """Lower piece, one part with the armband block: a bar, its top end at y = 0 and its front
+    at z = 0, joined to the upper arm by two dowels; the block's back is flush with the bar's back
+    (z = ARM_T), phone face and lip to the front (-z). Prints back down, lip up, no supports."""
     half = ARM_W / 2
     e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
     for y in (-half, -(EXT_LEN - half)):
@@ -243,7 +259,8 @@ def arm_extension():
     e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6))   # top mark, on the grooved front
     for r in TIE_R:                                                      # groove on the front (bottom as printed)
         e = e.cut(_tie_groove(-(r - EXT_TOP_R), on_top=False))
-    return e
+    block = _band_body().mirror("XY").translate((0, -PADDLE_AT, ARM_T))
+    return e.union(block)
 
 
 def _jaw_profile(width, inner_at_left):
@@ -346,8 +363,8 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, 
+         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "joint_pin": joint_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
