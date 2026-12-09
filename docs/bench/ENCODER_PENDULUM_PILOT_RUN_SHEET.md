@@ -164,7 +164,8 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- Arm up to 400 mm, not 500 mm.
+- One 200 mm arm (shaft centre to tip; owner, 2026-12-09), not the 500 mm the plan describes. It
+  swings at about 1.3 to 1.4 Hz with the phone on (estimate), faster than Choi's rig (about 0.5 Hz).
 - The delay bound includes Wi-Fi, the laptop and USB. Its size on real hardware is not known.
 - Only hardware can show: that the internal pull-ups are strong enough for this encoder at
   speed (invalid transitions stay 0), that 500000 baud holds on a clone board's serial chip
