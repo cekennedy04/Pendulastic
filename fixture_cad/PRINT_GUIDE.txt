@@ -2,7 +2,7 @@ ENCODER PENDULUM PILOT - PRINT GUIDE
 Written 2026-12-07, revised 2026-12-08 (longer bracket with a screw clamp for the table; no
 release pin: the arm is lifted to the angle shown live on the hub page; thinner, wider armband
 block; wider phone clamp) and 2026-12-09 (one fixed arm length, 400; the two pieces are
-held by cable ties instead of glue).
+held by cable ties instead of glue, dowels 50 apart; no 60 degree releases on this rig).
 Draft parts: nothing here has been printed or test-fitted yet. The arm pieces, armband block,
 phone and pins were checked against each other and the bracket in CAD at both block
 positions (editable/fit_check.py). NOT checked there: the rigid cradle, the strap, the
@@ -53,8 +53,10 @@ Brim                 On the two arm pieces and on every pin
 Supports             Only the bracket: "touching build plate only"
 
 How to lay each part on the bed
-  arm, arm_M4, arm_extension   Flat on the wide face. Turn diagonally if the bed
-                               is shorter than 250.
+  arm, arm_M4, arm_extension   Flat on the wide face, GROOVES UP. Turn diagonally if
+                               the bed is shorter than 250. Afterwards scrape the bed
+                               side's edges and any brim ridge flat: that is the face
+                               where the two pieces meet.
   bracket                      On its SIDE: the C-shaped hook lies flat on the bed,
                                the 90 wide direction points up. Use the side where the
                                front plate stops short of the base's edge (on the other
@@ -98,21 +100,22 @@ Upper arm (arm / arm_M4)
   Hub slots                     4 slots; fit a 4-hole disc with opposite holes
                                 13 to 29 apart. Slot width 3.4 (M3) or 4.4 (M4)
   Centre hole                   6.6 (clears the 6 shaft)
-  Holes along the arm           4.5 across at 50, 75, 100, 125, 150, 175, 200
-                                from the shaft centre
+  Holes along the arm           4.5 across at 50, 75, 100, 125, 150 (cradle), and
+                                162.5, 212.5 (joint) from the shaft centre
   Marks                         at 100 and 200 from the shaft centre
 
 Lower arm (arm_extension)
   Overall                       250 long, 24 wide, 10 thick
-  Holes                         4.5 across every 25, from 25 to 225 from its top end
+  Holes                         4.5 across: 12.5 and 62.5 from its top end (joint), and
+                                150, 175, 200, 225 (block). Top end marked on the front
 
 Arm length (owner, 2026-12-09: one fixed length, no adjusting)
   Shaft centre to tip           400. The lower piece's top end sits 150 below the shaft
                                 centre; the pieces overlap by 80
-  Joint                         two dowels through upper-arm holes 175 and 200 (= the lower
-                                piece's top two holes, 25 and 50); two cable ties in the
-                                grooves at 187.5 and 212.5 from the shaft centre. The other
-                                holes are not used for the joint
+  Joint                         two dowels, 50 apart, at 162.5 and 212.5 from the shaft
+                                centre (the lower piece's two top holes, 12.5 and 62.5
+                                from its top end); two cable ties in the grooves between
+                                them, at 175 and 200
   Swing rate                    about 0.9 swings a second with the phone on (estimate,
                                 not measured), in the range of a relaxed lower leg
 
@@ -175,32 +178,32 @@ Pins (for 4.5 holes)
      tunnels, pulled snug.
      Draw a pen line from the encoder body onto the bracket: if it ever breaks, the
      body has turned in the V and the angles since the last Zero do not count.
-  3. First turn the metal disc by hand: it must turn with the shaft (if it is fixed to
+  3. Join the two arm pieces, on the table, before the arm goes on the encoder. Lay the
+     lower piece on the FRONT of the upper arm (the side away from the bench), its
+     grooved face outwards and the end with the mark at the top; its holes only line up
+     that way round. Push the two joint pins through the lower piece's two top holes
+     (12.5 and 62.5 from its top end) into the upper arm's holes at 162.5 and 212.5.
+     They should need a firm push: do NOT drill these holes out. If a pin drops in
+     loose, print the spare or wrap it in one turn of tape. Lay both pieces against a
+     straight edge, then put a cable tie round both in each of the two grooves, buckle
+     on the side edge, pull it hard with pliers and cut the tail flush. Draw a pen line
+     across the joint: if it ever breaks, the pieces have moved and those swings do not
+     count. Re-tighten or replace the ties at the start of each week: they slacken.
+  4. Fit the armband block over the lower piece, still on the table: arm in the channel,
+     lip at the BOTTOM. Push the two block pins through the block, from the phone side,
+     into the lower piece's holes 150 and 200 from its top end (block higher) or 175
+     and 225 (block lower). Use the same holes every session.
+  5. First turn the metal disc by hand: it must turn with the shaft (if it is fixed to
      the body, it is a mounting flange, not a coupling, and the arm cannot go on it).
      If the disc can slide along the shaft, set it as close to the encoder as it will
      go, with about 1 of air to the bracket's front plate: the further the arm stands
-     out, the harder it bends the encoder's bearing. Join the two arm pieces first (step
-     4, on the table), then screw the upper arm to the disc
-     through the four slots. Tighten firmly.
+     out, the harder it bends the encoder's bearing. Screw the upper arm to the disc
+     through the four slots, holding the arm's weight while you do. Tighten firmly.
      Measure the gap between the bracket's front plate and the back of the arm's hub and
-     write it on the bracket. 6 or less: release from 20, 40 or 60 degrees. More than 6:
-     20 and 40 only; 60 waits for the metal rig.
+     write it on the bracket. 6 or less: release from 20 or 40 degrees. More than 6:
+     20 only. No 60 degree releases on this rig: they wait for the metal rig.
      Draw a pen line across the hub and the disc: if the line ever breaks, the arm
      has slipped and that swing does not count.
-  4. Join the two arm pieces before the arm goes on the encoder. Lay the lower piece on
-     the FRONT of the upper arm (the side away from the bench), its grooved face outwards.
-     Push the two joint pins through the lower piece's TOP TWO holes (25 and 50 from its
-     top end) into the upper arm's holes at 175 and 200. They should need a firm push; if
-     a pin drops in loose, wrap it in one turn of tape or print the spare. Lay both pieces
-     against a straight edge, then put a cable tie round both in each of the two grooves,
-     buckle on the side edge, pull it hard with pliers and cut the tail flush. Draw a pen
-     line across the joint: if it ever breaks, the pieces have moved and those swings do
-     not count.
-  5. Fit the armband block over the lower piece, arm in the channel, lip at the BOTTOM.
-     Push the two block pins through the block, from the phone side, into the lower
-     piece's holes 150 and 200 from its top end (block higher) or 175 and 225 (block
-     lower). Nothing higher: the block must stay below the cable ties. Use the same
-     holes every session.
      Put the phone in the armband with its bottom edge on the lip.
      The lip stops the armband's pocket, not the phone inside it: push the phone down
      to the bottom of the pocket, so it cannot move inside the pocket either. Then wrap the strap
@@ -212,10 +215,11 @@ Pins (for 4.5 holes)
   6. Releasing a swing. There is no release pin. Put the screen showing the live
      encoder angle (the hub page) where you can see it while you hold the arm. Hold the
      block by its sides or by the lip, never by the phone's screen. Lift slowly until the
-     live angle reads the target (20, 40 or 60, within 2 degrees; 60 only if step 3
-     allows it). Hold still for 5 seconds, then open your hand and take it away below the
+     live angle reads the target (20 or 40, within 2 degrees; 40 only if step 5 allows
+     it). Hold still for 5 seconds, then open your hand and take it away below the
      arm. Do not throw or push. The encoder records the angle actually released from.
-  7. Check swing: the first swing of every session is a 40 degree release, left to ring
+  7. Check swing: the first swing of every session is a 40 degree release (20 if step 5 says
+     so), left to ring
      down. Note the encoder's swing size 30 seconds after release. If it is more than
      20 % smaller than in the first session, or the shaft feels rough or ticks when
      turned slowly by hand, stop and use the metal rig.
@@ -224,12 +228,16 @@ Check at first assembly (the CAD check cannot see these):
   - Turn the arm slowly through the whole swing by hand, both ways, with the phone and
     strap on. Nothing may touch: watch the strap where it passes behind the arm, the
     screw heads on the disc, the cable-tie buckles, and the cable.
-  - Hold the upper arm still and try to twist the lower piece: it must not move.
+  - Joint test: with the phone on and the arm hanging still, record 10 seconds. Then
+    hold the hub, twist the block firmly both ways and let go, and record 10 seconds
+    more. The phone's resting angle must match the first recording within 0.2 degree;
+    if it does not, the joint pins are loose (step 3).
   - There must be clear air between the back of the arm and the bracket's front plate.
     How much depends on the metal disc, which has not been measured.
 
-Fit: printed holes usually come out a little small. If a pin or stud is tight,
-twist a drill bit through the hole by hand or sand the pin; do not force it.
+Fit: printed holes usually come out a little small. If a block pin is tight, twist a
+drill bit through the hole by hand or sand the pin; do not force it. Not the two joint
+holes: those must stay tight.
 
 Safety: the phone passes the bottom of the swing at about 2 m/s. Tie the armband to the
 arm with a cord or cable tie as well, in case it opens; put something soft on the floor
@@ -237,10 +245,11 @@ under the arm; nobody sits at that edge of the table. Keep fingers out of the ga
 the arm and the bracket while it swings.
 
 Limits of this pilot: the encoder's own bearing carries the arm, so phone only,
-no added weights. With the 22 thick block, 20 and 40 degree swings stay within the
-bending the maker allows on that bearing; 60 degrees does only if the arm sits 6 or
-less in front of the bracket (estimated: the maker does not say where along the shaft
-the rating applies). Sideways knocks and strap pulls load the bearing far more than
+no added weights. The block sits on the lower piece, so the phone's weight acts 37 to 51
+in front of the encoder's face. At the bottom of a swing that bends the bearing about 27
+to 36 kgf mm from 40 degrees (within the maker's rating if the arm sits 6 or less from
+the bracket) and 36 to 48 from 60 degrees (over it), so no 60 degree releases here.
+Estimated: the maker does not say where along the shaft the rating applies. Sideways knocks and strap pulls load the bearing far more than
 swinging does. The design with a separate shaft and bearings removes all of this.
 The encoder reads 0.15 degree steps, coarser than the 0.05 the validation plan asks for. The armband lets the phone shift slightly
 against the arm.
