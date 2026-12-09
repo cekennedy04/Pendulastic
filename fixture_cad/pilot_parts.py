@@ -3,8 +3,10 @@
 No part is longer than 250 mm (the printer's limit). The arm is two 250 mm pieces that overlap
 by 80 mm and are joined at ONE fixed length: 400 mm from the shaft centre to the tip (owner,
 2026-12-09: no adjustable extension; one 200 mm piece looked far too small next to the phone).
-Two dowels set the pieces' alignment and stop them turning against each other; two cable ties
-in grooves hold them together, so the joint can be undone without glue or bolts.
+Two dowels 50 mm apart set the pieces' alignment and stop them turning against each other
+(0.1 mm of hole play is 0.11 deg); two cable ties in grooves between them hold the pieces
+together, so the joint can be undone without glue or bolts. The lower piece has holes only
+where they are used, so it cannot go on end for end.
 
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
 and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
@@ -73,12 +75,13 @@ MAX_PRINT = 250.0          # owner, 2026-12-04: the longest part the printer can
 HUB_D = 40.0
 ARM_TIP_R = MAX_PRINT - HUB_D / 2                # upper piece: hub plus bar is exactly 250 mm
 HOLE_PITCH = 25.0
-ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(7))      # 50 .. 200 mm from the pivot
+ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(5))      # 50 .. 150 mm from the pivot (cradle)
 EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the upper one
-EXT_HOLES = tuple(25.0 + HOLE_PITCH * k for k in range(9))        # 25 .. 225 mm from its top end
 EXT_TOP_R = 150.0          # the lower piece's top end, from the pivot: tip at 150 + 250 = 400
-JOINT_R = (175.0, 200.0)   # dowels: upper-arm holes 175 and 200 = lower-piece holes 25 and 50
-TIE_R = (187.5, 212.5)     # cable-tie grooves, between and below the dowels (lower piece: 37.5, 62.5)
+JOINT_R = (162.5, 212.5)   # dowels, 50 apart (review 2026-12-09: 25 apart doubled the play's angle)
+TIE_R = (175.0, 200.0)     # cable-tie grooves between the dowels (lower piece: 25 and 50 from its top)
+EXT_HOLES = tuple(r - EXT_TOP_R for r in JOINT_R) + (150.0, 175.0, 200.0, 225.0)
+# lower piece: the two dowel holes (12.5, 62.5 from its top end) and the block's pin holes
 TIE_W, TIE_DEPTH = 4.2, 1.4   # for ties up to 3.6 wide and 1.3 thick: the band lies flush
 # The block or cradle pins through two lower-piece holes 50 mm apart, below the ties.
 
@@ -219,7 +222,7 @@ def arm(screw_d=FLANGE_HOLE_D):
         mid, length = (SLOT_R[0] + SLOT_R[1]) / 2, SLOT_R[1] - SLOT_R[0] + screw_d
         a = a.cut(cq.Workplane("XY").transformed(rotate=(0, 0, t)).center(mid, 0).slot2D(length, screw_d)
                   .extrude(ARM_T))
-    for r in ARM_HOLES_R:
+    for r in ARM_HOLES_R + JOINT_R:
         a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
     for r in (100, 200):                                                 # marks at 100 and 200 mm
         a = a.cut(cq.Workplane("XY").center(ARM_W / 2 - 2, -r).rect(4, 0.8).extrude(0.6)
@@ -237,7 +240,7 @@ def arm_extension():
         e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
     for y in EXT_HOLES:
         e = e.cut(cq.Workplane("XY").center(0, -y).circle(M4 / 2).extrude(ARM_T))
-    e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6).translate((0, 0, ARM_T - 0.6)))  # top mark
+    e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6))   # top mark, on the grooved front
     for r in TIE_R:                                                      # groove on the front (bottom as printed)
         e = e.cut(_tie_groove(-(r - EXT_TOP_R), on_top=False))
     return e
