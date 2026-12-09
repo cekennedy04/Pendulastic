@@ -157,8 +157,8 @@ jobs:
       # swing-size normalisation, and that the tables carry no participant
       # IDs. Synthetic rows only; needs numpy, scipy and matplotlib.
       #
-      # test_abstract_imu_optitrack.py gates the aggregation behind
-      # docs/reports/2026-12-01-abstract-imu-vs-optitrack.md: that intervals
+      # test_abstract_imu_optitrack.py gates the aggregation in
+      # abstract_imu_optitrack.py: that intervals
       # resample participants, that RMSE uses only hold-seen trials, and that
       # the outputs carry no participant IDs. Synthetic rows only.
       #

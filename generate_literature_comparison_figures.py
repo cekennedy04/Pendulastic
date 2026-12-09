@@ -22,7 +22,7 @@ Data comes from evaluate_pt7_discrimination.py's cache, so run that first.
 Sources:
   Whelan A et al. (2018) J NeuroEng Rehabil, 131 knees, Table 6 AUCs.
   Popovic-Maneski L et al. (2017) IEEE TNSRE, healthy ranges (their group H).
-Both summarised in docs/reference/2026-08-24-pendulum-test-literature-benchmarks.md
+(The summary notes of these papers are kept locally, outside the repository.)
 
 Usage:
     miniconda3/python.exe generate_literature_comparison_figures.py

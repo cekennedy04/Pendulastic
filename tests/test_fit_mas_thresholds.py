@@ -83,8 +83,8 @@ def test_main_refuses_to_fit_when_data_too_sparse(tmp_path, monkeypatch, capsys)
     csv_path = tmp_path / "mas_scores.csv"
     csv_path.write_text(
         "participant,leg,condition,mas_grade,assessed_by\n"
-        "13,right,MS,0,Dr. Smith\n"
-        "13,left,MS,1,Dr. Smith\n"
+        "13,right,MS,0,Rater A\n"
+        "13,left,MS,1,Rater A\n"
     )
     monkeypatch.setattr(fmt.mv, "MAS_CSV", str(csv_path))
     monkeypatch.setattr(fmt.mv, "_pt_lookup_factory", lambda: (lambda p, l, c: 0.5))
