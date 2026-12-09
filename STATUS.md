@@ -186,9 +186,8 @@ Older, still open:
   the hold. Sensor rotation against shank rotation: RMSE median 3.86 deg. Gain 1.00 and
   r 0.99 are from `docs/reports/2026-11-18-imu-vs-optitrack-validation.md`. App angle after
   the axis fix (#130): RMSE median 4.79 deg, gain 0.93.
-- **Numbers for the abstract (2026-12-01):**
-  `docs/reports/2026-12-01-abstract-imu-vs-optitrack.md`, script
-  `abstract_imu_optitrack.py`. Owner's choice: shank rotation primary, knee angle
+- **Phone against OptiTrack, pooled (2026-12-01):** script
+  `abstract_imu_optitrack.py` (its write-up is kept locally, outside the repository). Owner's choice: shank rotation primary, knee angle
   secondary. Sensor against shank rotation: RMSE median 3.86 deg (95 % CI 3.08 to 4.25,
   bootstrap over participants), gain 1.00, bias -0.4 deg. App angle against the refit knee
   angle: RMSE median 8.39 deg, bias +7.0 deg (limits -11.8 to +25.8), r 0.991; the thigh
