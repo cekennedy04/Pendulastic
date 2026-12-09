@@ -1,7 +1,9 @@
 """Printed parts for the encoder-pendulum PILOT (phone only, no weights).
 
-No part is longer than 250 mm (the printer's limit). The arm is two 250 mm pieces that overlap
-and bolt together, so its length can be changed in 25 mm steps.
+No part is longer than 250 mm (the printer's limit). The arm is one piece, 200 mm from the
+shaft centre to its tip (owner, 2026-12-09: "just have one long arm no need to extend it",
+then "lets do 200 mm arm"; Choi 2010, the paper this fixture follows, gives no arm length).
+Overall the piece is 220 mm long: the round hub reaches 20 mm above the shaft centre.
 
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
 and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
@@ -11,8 +13,7 @@ encoder with a separate shaft and bearings, and is still required before any wei
 Hardware (owner, 2026-12-07: as little as possible): four M3 screws hold the arm to the
 encoder's disc, because any play there is a measurement error. Two M8 bolts and nuts clamp the
 bracket to the table (owner, 2026-12-08: a screw from below, like a table-top grinder).
-Everything else is printed or strapped: armband strap, cable ties. The two arm pieces are pinned and glued, or
-held by two M4 bolts if they must come apart. The rigid cradle (cradle + moving_jaw) is optional
+Everything else is printed or strapped: armband strap, cable ties. The rigid cradle (cradle + moving_jaw) is optional
 and is the only other part that needs screws.
 
 Every dimension is a constant below; change it and re-run:
@@ -69,14 +70,10 @@ SLOT_R = (6.5, 14.5)       # the hub's slots take a 4-hole disc with opposite ho
 ARM_W, ARM_T = 24.0, 10.0
 MAX_PRINT = 250.0          # owner, 2026-12-04: the longest part the printer can make
 HUB_D = 40.0
-ARM_TIP_R = MAX_PRINT - HUB_D / 2                # upper piece: hub plus bar is exactly 250 mm
+ARM_TIP_R = 200.0          # owner, 2026-12-09: one 200 mm arm, shaft centre to tip (piece 220 overall)
 HOLE_PITCH = 25.0
-ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(7))      # 50 .. 200 mm from the pivot
-EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the upper one
-EXT_HOLES = tuple(25.0 + HOLE_PITCH * k for k in range(9))        # 25 .. 225 mm from its top end
-# The two pieces overlap and are joined by two or three M4 bolts through matching holes.
-# Sliding the lower piece one hole changes the arm length by 25 mm: tip at 275 to 400 mm.
-# The cradle bolts to either piece through any two holes 50 mm apart.
+ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(6))      # 50 .. 175 mm from the pivot
+# The armband block or the cradle is pinned through two of these holes, 50 mm apart.
 
 # ── phone cradle ──
 PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
@@ -142,14 +139,8 @@ def bracket():
 PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole
 
 
-def joint_pin():
-    """Plain dowel, as long as the two arm pieces are thick together, so nothing stands proud on
-    either side: the back swings past the bracket and the front lies in the armband block's channel."""
-    return cq.Workplane("XY").circle(PIN_D / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
-
-
 def block_pin():
-    """Holds the armband block on the lower arm: head sunk under the phone, shaft ending flush
+    """Holds the armband block on the arm: head sunk under the phone, shaft ending flush
     with the back of the block so the strap lies flat over it."""
     reach = BAND_PLATE[2] - BAND_PIN_SINK - 0.3
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
@@ -186,7 +177,7 @@ def spacer(thick):
 
 
 def arm(screw_d=FLANGE_HOLE_D):
-    """Upper piece: hub for the encoder's disc and a bar with a hole every 25 mm. The hub has
+    """The arm, one piece: hub for the encoder's disc and a bar with a hole every 25 mm. The hub has
     slots, not holes, so it fits whatever the spacing of the disc's four holes turns out to be.
     Two versions are exported: slots for M3 screws (arm.stl) and for M4 (arm_M4.stl)."""
     a = cq.Workplane("XY").circle(HUB_D / 2).extrude(ARM_T)
@@ -202,22 +193,10 @@ def arm(screw_d=FLANGE_HOLE_D):
                   .extrude(ARM_T))
     for r in ARM_HOLES_R:
         a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
-    for r in (100, 200):                                                 # marks at 100 and 200 mm
+    for r in (100, 150):                                                 # marks at 100 and 150 mm
         a = a.cut(cq.Workplane("XY").center(ARM_W / 2 - 2, -r).rect(4, 0.8).extrude(0.6)
                   .translate((0, 0, ARM_T - 0.6)))
     return a
-
-
-def arm_extension():
-    """Lower piece: a plain bar, its top end at y = 0, a hole every 25 mm."""
-    half = ARM_W / 2
-    e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
-    for y in (-half, -(EXT_LEN - half)):
-        e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
-    for y in EXT_HOLES:
-        e = e.cut(cq.Workplane("XY").center(0, -y).circle(M4 / 2).extrude(ARM_T))
-    e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6).translate((0, 0, ARM_T - 0.6)))  # top mark
-    return e
 
 
 def _jaw_profile(width, inner_at_left):
@@ -320,8 +299,8 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
+         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
