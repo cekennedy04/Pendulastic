@@ -15,7 +15,7 @@ def placed(radius=None, bench_thick=30.0):
     az = P.AXIS_Z
     arm = P.arm().rotate((0, 0, 0), (1, 0, 0), 90).translate((0, ARM_Y + P.ARM_T, az))
     ext_top_r = P.EXT_TOP_R
-    radius = radius or ext_top_r + 175.0             # block pinned through lower-piece holes 150 and 200
+    radius = radius or ext_top_r + P.PADDLE_AT       # the block is part of the lower piece
     ext = (P.arm_extension().rotate((0, 0, 0), (1, 0, 0), 90)
            .translate((0, ARM_Y + 2 * P.ARM_T, az - ext_top_r)))
 
@@ -39,7 +39,7 @@ def placed(radius=None, bench_thick=30.0):
         clamp = one if clamp is None else clamp.union(one)
     return [("bench", bench, "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
             ("table clamp", clamp, "#b279a2"), ("arm", arm, "#f58518"),
-            ("arm extension", ext, "#e45756"), ("armband plate", on_arm(P.armband_plate()), "#54a24b"),
+            ("arm extension", ext, "#e45756"), 
             ("phone", on_arm(phone), "#bab0ac")]
 
 
