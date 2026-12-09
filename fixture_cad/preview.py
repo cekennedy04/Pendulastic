@@ -11,13 +11,17 @@ ARM_Y = 18.0               # platform 5 mm + shaft 13 mm (datasheet): the disc's
 PHONE = (75.0, 150.0, 9.0)
 
 
-def placed(radius=150.0, bench_thick=30.0):
+def placed(radius=None, bench_thick=30.0):
     az = P.AXIS_Z
     arm = P.arm().rotate((0, 0, 0), (1, 0, 0), 90).translate((0, ARM_Y + P.ARM_T, az))
+    ext_top_r = P.EXT_TOP_R
+    radius = radius or ext_top_r + 175.0             # block pinned through lower-piece holes 150 and 200
+    ext = (P.arm_extension().rotate((0, 0, 0), (1, 0, 0), 90)
+           .translate((0, ARM_Y + 2 * P.ARM_T, az - ext_top_r)))
 
-    def on_arm(w):                                   # the block's channel sits over the arm
+    def on_arm(w):                                   # the block's channel sits over the lower arm
         return (w.rotate((0, 0, 0), (1, 0, 0), -90).rotate((0, 0, 0), (0, 1, 0), 180)
-                .translate((0, ARM_Y, az - radius)))
+                .translate((0, ARM_Y + P.ARM_T, az - radius)))
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, True, False))
              .translate((0, 0, P.BAND_PLATE[2] + 2.0)).edges("|Z").fillet(8.0))
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)
@@ -35,7 +39,7 @@ def placed(radius=150.0, bench_thick=30.0):
         clamp = one if clamp is None else clamp.union(one)
     return [("bench", bench, "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
             ("table clamp", clamp, "#b279a2"), ("arm", arm, "#f58518"),
-            ("armband plate", on_arm(P.armband_plate()), "#54a24b"),
+            ("arm extension", ext, "#e45756"), ("armband plate", on_arm(P.armband_plate()), "#54a24b"),
             ("phone", on_arm(phone), "#bab0ac")]
 
 

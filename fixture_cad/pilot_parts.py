@@ -1,9 +1,10 @@
 """Printed parts for the encoder-pendulum PILOT (phone only, no weights).
 
-No part is longer than 250 mm (the printer's limit). The arm is one piece, 200 mm from the
-shaft centre to its tip (owner, 2026-12-09: "just have one long arm no need to extend it",
-then "lets do 200 mm arm"; Choi 2010, the paper this fixture follows, gives no arm length).
-Overall the piece is 220 mm long: the round hub reaches 20 mm above the shaft centre.
+No part is longer than 250 mm (the printer's limit). The arm is two 250 mm pieces that overlap
+by 80 mm and are joined at ONE fixed length: 400 mm from the shaft centre to the tip (owner,
+2026-12-09: no adjustable extension; one 200 mm piece looked far too small next to the phone).
+Two dowels set the pieces' alignment and stop them turning against each other; two cable ties
+in grooves hold them together, so the joint can be undone without glue or bolts.
 
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
 and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
@@ -70,10 +71,16 @@ SLOT_R = (6.5, 14.5)       # the hub's slots take a 4-hole disc with opposite ho
 ARM_W, ARM_T = 24.0, 10.0
 MAX_PRINT = 250.0          # owner, 2026-12-04: the longest part the printer can make
 HUB_D = 40.0
-ARM_TIP_R = 200.0          # owner, 2026-12-09: one 200 mm arm, shaft centre to tip (piece 220 overall)
+ARM_TIP_R = MAX_PRINT - HUB_D / 2                # upper piece: hub plus bar is exactly 250 mm
 HOLE_PITCH = 25.0
-ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(6))      # 50 .. 175 mm from the pivot
-# The armband block or the cradle is pinned through two of these holes, 50 mm apart.
+ARM_HOLES_R = tuple(50.0 + HOLE_PITCH * k for k in range(7))      # 50 .. 200 mm from the pivot
+EXT_LEN = MAX_PRINT                              # lower piece, bolts onto the upper one
+EXT_HOLES = tuple(25.0 + HOLE_PITCH * k for k in range(9))        # 25 .. 225 mm from its top end
+EXT_TOP_R = 150.0          # the lower piece's top end, from the pivot: tip at 150 + 250 = 400
+JOINT_R = (175.0, 200.0)   # dowels: upper-arm holes 175 and 200 = lower-piece holes 25 and 50
+TIE_R = (187.5, 212.5)     # cable-tie grooves, between and below the dowels (lower piece: 37.5, 62.5)
+TIE_W, TIE_DEPTH = 4.2, 1.4   # for ties up to 3.6 wide and 1.3 thick: the band lies flush
+# The block or cradle pins through two lower-piece holes 50 mm apart, below the ties.
 
 # ── phone cradle ──
 PHONE_W = (64.0, 85.0)     # narrowest bare iPhone to widest in a case
@@ -136,11 +143,32 @@ def bracket():
     return body
 
 
-PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole
+PIN_D = M4 - 0.25           # 4.25 shaft in a 4.5 hole (block pins: they must come out easily)
+JOINT_PIN_D = M4            # 4.5 in a 4.5 hole: printed holes come out small, so this is a firm push
+                            # fit, and any play here turns the phone against the encoder
+
+
+def joint_pin():
+    """Plain dowel, as long as the two arm pieces are thick together, so nothing stands proud on
+    either side: the back swings past the bracket and the front lies in the armband block's channel."""
+    return cq.Workplane("XY").circle(JOINT_PIN_D / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
+
+
+def _tie_groove(y, on_top):
+    """A cable tie's path round a bar at y: a notch in each long edge and a groove across the
+    outer face, so the band lies flush and cannot slide along the arm."""
+    g = None
+    for sx in (-1, 1):
+        n = (cq.Workplane("XY").center(sx * (ARM_W / 2 - TIE_DEPTH / 2 + 0.5), y)
+             .rect(TIE_DEPTH + 1.0, TIE_W).extrude(ARM_T))
+        g = n if g is None else g.union(n)
+    z0 = ARM_T - TIE_DEPTH if on_top else 0.0
+    return g.union(cq.Workplane("XY").center(0, y).rect(ARM_W + 2, TIE_W).extrude(TIE_DEPTH)
+                   .translate((0, 0, z0)))
 
 
 def block_pin():
-    """Holds the armband block on the arm: head sunk under the phone, shaft ending flush
+    """Holds the armband block on the lower arm: head sunk under the phone, shaft ending flush
     with the back of the block so the strap lies flat over it."""
     reach = BAND_PLATE[2] - BAND_PIN_SINK - 0.3
     return (cq.Workplane("XY").circle(4.0).extrude(3.0)
@@ -177,7 +205,7 @@ def spacer(thick):
 
 
 def arm(screw_d=FLANGE_HOLE_D):
-    """The arm, one piece: hub for the encoder's disc and a bar with a hole every 25 mm. The hub has
+    """Upper piece: hub for the encoder's disc and a bar with a hole every 25 mm. The hub has
     slots, not holes, so it fits whatever the spacing of the disc's four holes turns out to be.
     Two versions are exported: slots for M3 screws (arm.stl) and for M4 (arm_M4.stl)."""
     a = cq.Workplane("XY").circle(HUB_D / 2).extrude(ARM_T)
@@ -193,10 +221,26 @@ def arm(screw_d=FLANGE_HOLE_D):
                   .extrude(ARM_T))
     for r in ARM_HOLES_R:
         a = a.cut(cq.Workplane("XY").center(0, -r).circle(M4 / 2).extrude(ARM_T))
-    for r in (100, 150):                                                 # marks at 100 and 150 mm
+    for r in (100, 200):                                                 # marks at 100 and 200 mm
         a = a.cut(cq.Workplane("XY").center(ARM_W / 2 - 2, -r).rect(4, 0.8).extrude(0.6)
                   .translate((0, 0, ARM_T - 0.6)))
+    for r in TIE_R:                                                      # groove on the back (top as printed)
+        a = a.cut(_tie_groove(-r, on_top=True))
     return a
+
+
+def arm_extension():
+    """Lower piece: a plain bar, its top end at y = 0, a hole every 25 mm."""
+    half = ARM_W / 2
+    e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
+    for y in (-half, -(EXT_LEN - half)):
+        e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
+    for y in EXT_HOLES:
+        e = e.cut(cq.Workplane("XY").center(0, -y).circle(M4 / 2).extrude(ARM_T))
+    e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6).translate((0, 0, ARM_T - 0.6)))  # top mark
+    for r in TIE_R:                                                      # groove on the front (bottom as printed)
+        e = e.cut(_tie_groove(-(r - EXT_TOP_R), on_top=False))
+    return e
 
 
 def _jaw_profile(width, inner_at_left):
@@ -299,8 +343,8 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
-         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_extension": arm_extension, "cradle": cradle, "moving_jaw": moving_jaw, "armband_plate": armband_plate,
+         "clamp_pad": clamp_pad, "clamp_knob": clamp_knob, "joint_pin": joint_pin, "block_pin": block_pin, "wedge": wedge, "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
 
 
 def main(out=None):
