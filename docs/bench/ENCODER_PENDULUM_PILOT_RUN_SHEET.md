@@ -118,7 +118,7 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 - [ ] Once, leave the hub running for 75 minutes and record a swing: time runs on through the
       board clock's 71.6 minute wrap.
 - [ ] Hold the block still at about 40 deg: the page and an inclinometer laid on the arm agree.
-- [ ] Every session, first swing: a 40 deg release left to ring down. Note the swing size 30 s
+- [ ] Every session, first swing: a 40 deg release (20 if the arm sits more than 6 mm out) left to ring down. Note the swing size 30 s
       after release. More than 20 % smaller than in the first session, or the shaft rough or
       ticking when turned slowly by hand: stop (the encoder's bearing carries the arm).
 - [ ] Shortest round trip on the page: note it. It limits how tight the delay bound can be.
@@ -131,8 +131,9 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
    slowly, or its browser rounds the clock too coarsely to give a figure.
 2. Enable motion. There is no release peg (removed 2026-12-08: a stop near the shaft multiplies
    any push about 8 times onto the encoder's bearing). With the page's live angle in view, hold
-   the block by its sides and lift it to the target angle (within 2 deg), held still. 60 deg only
-   if the arm sits 6 mm or less in front of the bracket (see the print guide).
+   the block by its sides and lift it to the target angle (within 2 deg), held still. 20 or 40
+   deg; 40 only if the arm sits 6 mm or less in front of the bracket. No 60 deg on this rig: it
+   bends the encoder's bearing past its rating (see the print guide).
 3. Start. Wait two seconds. Open the hand and take it away below the arm; do not push. Do not
    touch the bench.
 4. When the arm has stopped, Stop. The page shows the delay and the clock bound, or says why
@@ -167,6 +168,7 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
 - One fixed arm length, 400 mm from the shaft centre to the tip (two printed pieces, dowelled and
   cable-tied), not the 500 mm the plan describes. It swings at about 0.9 Hz with the phone on
   (estimate). If the pen line across the arm joint breaks, the swings since it was drawn do not count.
+- Releases from 20 and 40 deg only; 60 deg waits for the metal pivot.
 - The delay bound includes Wi-Fi, the laptop and USB. Its size on real hardware is not known.
 - Only hardware can show: that the internal pull-ups are strong enough for this encoder at
   speed (invalid transitions stay 0), that 500000 baud holds on a clone board's serial chip
