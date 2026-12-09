@@ -191,6 +191,14 @@ impl WasmSession {
     pub fn axis_fit(&self) -> String {
         params_json::axis_fit_to_json(self.inner.axis_fit())
     }
+    /// Pendulastic Lateral only: this trial's lateral swing
+    /// (`lateral_swing::lateral_swing_to_json`), or the literal `null` when it
+    /// could not be measured. The main app does not call it.
+    ///
+    /// Pure delegation, per this module's logic-free rule.
+    pub fn lateral_swing(&self) -> String {
+        crate::lateral_swing::lateral_swing_to_json(self.inner.lateral_swing())
+    }
 }
 
 /// The healthy reference each scored parameter is compared against, plus the
@@ -333,4 +341,31 @@ pub fn pt_score_from_params_selected(
         a1_deg,
         keys_csv,
     )
+}
+
+/// Pendulastic Lateral only: the eight-term score for one leg from a JSON
+/// array of per-trial objects (the seven published parameters plus
+/// `lateral_locked_pct`). See `lateral_score::lateral_score_from_trials_json`.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn lateral_score_from_trials(trials_json: &str) -> String {
+    crate::lateral_score::lateral_score_from_trials_json(trials_json)
+}
+
+/// Pendulastic Lateral only: the eight-key reference the score is computed
+/// against.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn lateral_healthy_reference() -> String {
+    crate::lateral_score::lateral_healthy_reference_json()
+}
+
+/// Pendulastic Lateral only: the eight-term formula id.
+///
+/// Pure delegation, per this module's logic-free rule.
+#[wasm_bindgen]
+pub fn lateral_formula_id() -> String {
+    crate::lateral_score::FORMULA_ID.to_string()
 }

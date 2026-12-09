@@ -291,9 +291,9 @@ pub fn published_score_from_trials_json(trials_json: &str) -> String {
 // booleans) are well-formedness-checked and skipped, so a stored trial record
 // carrying extra fields still reads.
 
-struct Reader<'a> {
-    s: &'a [u8],
-    i: usize,
+pub(crate) struct Reader<'a> {
+    pub(crate) s: &'a [u8],
+    pub(crate) i: usize,
 }
 
 impl Reader<'_> {
@@ -303,12 +303,12 @@ impl Reader<'_> {
         }
     }
 
-    fn peek(&mut self) -> Option<u8> {
+    pub(crate) fn peek(&mut self) -> Option<u8> {
         self.ws();
         self.s.get(self.i).copied()
     }
 
-    fn eat(&mut self, c: u8) -> Result<(), String> {
+    pub(crate) fn eat(&mut self, c: u8) -> Result<(), String> {
         if self.peek() == Some(c) {
             self.i += 1;
             Ok(())
@@ -317,7 +317,7 @@ impl Reader<'_> {
         }
     }
 
-    fn literal(&mut self, word: &str) -> Result<(), String> {
+    pub(crate) fn literal(&mut self, word: &str) -> Result<(), String> {
         if self.s[self.i..].starts_with(word.as_bytes()) {
             self.i += word.len();
             Ok(())
@@ -393,7 +393,7 @@ impl Reader<'_> {
     }
 
     /// An object, reporting each top-level `key: number` pair to `on_number`.
-    fn object(
+    pub(crate) fn object(
         &mut self,
         depth: usize,
         on_number: &mut dyn FnMut(&str, f64),

@@ -275,6 +275,41 @@ fn swing_deg(q_zero: Quat, q_cur: Quat, g_zero: Option<Vec3>, flex_axis: Option<
 }
 
 pub fn replay(samples: &[RawSample], cfg: &ReplayConfig) -> Result<TrialResult, TrialError> {
+    replay_inner(samples, cfg, false).map(|(r, _)| r)
+}
+
+/// What `imu_calibration_tuner.replay_trial(capture=...)` records beside the
+/// angle, for analysis that needs the orientation itself (the lateral swing,
+/// [`crate::lateral_swing`]). It never changes what `replay` returns.
+#[derive(Clone, Debug)]
+pub struct ReplayCapture {
+    /// Tick times, the same as `TrialResult::t`.
+    pub t: Vec<f64>,
+    /// The filter's orientation at each tick, held as the angle is held;
+    /// NaN rows before the first sample (tick 0 by contract).
+    pub quats: Vec<Quat>,
+    /// The zero pose (`TrialResult::release_quat`).
+    pub q_zero: Quat,
+    /// Gravity in the phone's frame at the zero, from the accel hold buffer,
+    /// or `None` when the buffer had none.
+    pub g_zero: Option<Vec3>,
+}
+
+/// [`replay`], also returning the [`ReplayCapture`].
+pub fn replay_with_capture(
+    samples: &[RawSample],
+    cfg: &ReplayConfig,
+) -> Result<(TrialResult, ReplayCapture), TrialError> {
+    let (r, c) = replay_inner(samples, cfg, true)?;
+    // `replay_inner` always fills the capture when asked.
+    c.map(|c| (r, c)).ok_or(TrialError::InsufficientSamples)
+}
+
+fn replay_inner(
+    samples: &[RawSample],
+    cfg: &ReplayConfig,
+    want_capture: bool,
+) -> Result<(TrialResult, Option<ReplayCapture>), TrialError> {
     if samples.len() < 40 {
         return Err(TrialError::InsufficientSamples);
     }
@@ -450,12 +485,31 @@ pub fn replay(samples: &[RawSample], cfg: &ReplayConfig) -> Result<TrialResult, 
         .collect();
 
     let (t, held) = tick_resample(&sample_t, &angle_raw, cfg.tick_s);
-    Ok(TrialResult {
-        t,
-        angle_deg: ema_smooth(&held, rescale_ema_alpha(cfg.ema_alpha, cfg.tick_s)),
-        release_quat,
-        release_idx,
-        flex_axis,
-        axis_fit,
-    })
+    let capture = if want_capture {
+        // Each component held on the tick grid exactly as the angle is, so
+        // tick i's orientation is the one tick i's angle was computed from.
+        let comps: Vec<Vec<f64>> = (0..4)
+            .map(|c| {
+                let v: Vec<f64> = sample_q.iter().map(|q| q[c]).collect();
+                tick_resample(&sample_t, &v, cfg.tick_s).1
+            })
+            .collect();
+        let quats = (0..t.len())
+            .map(|i| [comps[0][i], comps[1][i], comps[2][i], comps[3][i]])
+            .collect();
+        Some(ReplayCapture { t: t.clone(), quats, q_zero: release_quat, g_zero })
+    } else {
+        None
+    };
+    Ok((
+        TrialResult {
+            t,
+            angle_deg: ema_smooth(&held, rescale_ema_alpha(cfg.ema_alpha, cfg.tick_s)),
+            release_quat,
+            release_idx,
+            flex_axis,
+            axis_fit,
+        },
+        capture,
+    ))
 }
