@@ -519,7 +519,7 @@ def main():
         print("One row per participant/leg/session. 'condition' should describe which visit this")
         print("was (e.g. pre, post, 1 week post) -- it's matched loosely against the real folder-")
         print("derived condition, not required to be an exact string.")
-        print("Example row: 13,right,pre,2,Dr. Smith,2026-07-20,")
+        print("Example row: 13,right,pre,2,Rater A,2026-07-20,")
         return
 
     raw_rows = load_mas_scores(MAS_CSV)

@@ -2,8 +2,7 @@
 generate_paper_results_analysis.py
 =====================================
 Computes the real statistics for the Results/Data-Analysis section draft
-requested 2026-08-19 (results section for a paper to present to Monica
-Perez): IMU-vs-OptiTrack and MediaPipe-vs-OptiTrack agreement (ICC(2,1) +
+requested 2026-08-19: IMU-vs-OptiTrack and MediaPipe-vs-OptiTrack agreement (ICC(2,1) +
 Bland-Altman) on the Popovic 7-parameter PT metrics, MAS correlation
 (Spearman) for the MS participants who have MAS scores, and an MS-vs-
 Control group comparison via a linear mixed-effects model (participant as

@@ -9,11 +9,11 @@ dataviz skill's validated colorblind-safe categorical palette (blue
 
   Figure 1 (fig1_bland_altman.png): Bland-Altman, IMU vs OptiTrack and
     MediaPipe vs OptiTrack, on the relaxation index (R2n) -- the headline
-    clinical metric, matching Perez's own use of relaxation index.
+    clinical metric, matching the cited papers' use of the relaxation index.
   Figure 2 (fig2_metrics_by_mas.png): grouped bar chart, mean +/- SD of
     PT metrics by MAS category -- direct match to Whelan et al. 2018
     Figure 3's convention (their paper is in the same research lineage
-    as the Perez lab's pendulum-test work).
+    as the De Santis 2024 pendulum-test work).
   Figure 3 (fig3_trajectory_example.png): example single-trial knee-angle
     trajectory, IMU vs OptiTrack overlaid -- matches Willaert et al. 2020
     Figure 1b's convention.
