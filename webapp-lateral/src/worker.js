@@ -89,7 +89,13 @@ export async function createSession({ beta, emaAlpha, wasmSource }) {
     // the record keeps distinct (the key is left absent).
     lateralSwing: () => {
       if (typeof inner.lateral_swing !== 'function') return undefined;
-      return JSON.parse(inner.lateral_swing());
+      // A failure here must not take the trial's other results with it:
+      // it reads as "not measured", which the score already handles.
+      try {
+        return JSON.parse(inner.lateral_swing());
+      } catch {
+        return null;
+      }
     },
     // Capture quality: how the scored replay's flexion-axis fit ended and
     // what it left out ({n_fit, closed, late_n, late_energy_ratio,

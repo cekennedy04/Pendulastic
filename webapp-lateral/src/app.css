@@ -575,7 +575,7 @@ body {
    exactly the trials most likely to also score oddly or not at all. `Export`
    (navigator.share, falling back to a plain download) works on any host;
    `Send to laptop` is shown only when the page itself came from the dev
-   server (`location.port === '8900'`), since a production deploy has no
+   server (`location.port === '8901'`), since a production deploy has no
    `/upload` endpoint to receive it. */
 #export-actions {
   display: flex;

@@ -51,7 +51,9 @@ from pendulastic_phone_server import (  # noqa: E402
     get_or_create_self_signed_cert,
 )
 
-PORT = 8900
+# Not 8900: that is Pendulastic's dev server. On one origin the two apps would
+# share a service worker (both register /sw.js at scope /).
+PORT = 8901
 WASM_DIR = os.path.join(HERE, "src", "wasm")
 # KTD4 raw-log export: captured trials land here so they can be replayed
 # through the Python reference. Participant-adjacent data -- see .gitignore.

@@ -6,9 +6,10 @@
 mod golden;
 
 use golden::*;
-use mobile_imu_core::ahrs::Vec3;
+use mobile_imu_core::ahrs::{Quat, Vec3};
 use mobile_imu_core::lateral_swing::{
-    lateral_swing_to_json, locked_rms, running_mean, swing_period, LateralSwing,
+    lateral_from_capture, lateral_swing_to_json, locked_rms, running_mean, swing_period,
+    LateralSwing,
 };
 use mobile_imu_core::replay::{replay, replay_with_capture, RawSample, ReplayConfig, Sensor};
 use mobile_imu_core::session::TrialSession;
@@ -272,4 +273,30 @@ fn garbage_does_not_panic() {
         s.push(RawSample { t, ts_ms: (t * 1000.0) as i64, sensor: Sensor::Gyro, v });
     }
     let _ = s.lateral_swing();
+}
+
+#[test]
+fn repeated_timestamps_do_not_overflow() {
+    // A median time step of 0 makes the sample rate infinite. The window end
+    // used to add i64::MAX to an index, which panics in a debug build.
+    let n = 1500;
+    let t: Vec<f64> = (0..n).map(|i| (i / 3) as f64 * 0.01).collect();
+    let angle: Vec<f64> = t
+        .iter()
+        .map(|&s| {
+            if s < 2.0 {
+                0.0
+            } else {
+                45.0 * (-(s - 2.0) / 1.2).exp() * (std::f64::consts::TAU * (s - 2.0)).cos() - 45.0
+            }
+        })
+        .collect();
+    let quats: Vec<Quat> = angle
+        .iter()
+        .map(|a| {
+            let h = a.to_radians() / 2.0;
+            [h.cos(), h.sin(), 0.0, 0.0]
+        })
+        .collect();
+    let _ = lateral_from_capture(&t, &angle, &quats, [1.0, 0.0, 0.0, 0.0], Some([0.0, 0.0, 1.0]));
 }

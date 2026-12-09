@@ -302,7 +302,7 @@ export function buildUsbHtml(rootDir) {
   swap(/<title>([^<]*)<\/title>/, '<title>Pendulastic Lateral (offline)</title>', '<title>');
   swap(/<link rel="manifest"[^>]*>\n?/, '', 'the manifest link');
   // "Send to laptop" POSTs to the dev server's /upload, which can never exist
-  // behind a file:// page. app.js already hides it off port 8900 (file:// has
+  // behind a file:// page. app.js already hides it off port 8901 (file:// has
   // no port), but the element must stay -- app.js binds it at startup -- so
   // it is pinned hidden and disabled here rather than left to that check.
   swap(/<link rel="stylesheet" href="\.\/src\/app\.css">/, `<style>\n${escapeForScript(readRel('src/app.css'), 'app.css')}\n#send-to-laptop { display: none !important; }\n</style>`, 'the app.css link');

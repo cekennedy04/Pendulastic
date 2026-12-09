@@ -451,3 +451,23 @@ test('finish posts the lateral swing, the eighth PT parameter', async () => {
     `locked_pct=${result.lateralSwing.locked_pct} on a planar synthetic swing`);
   assert.ok(Math.abs(result.lateralSwing.period_s - 1.0) < 0.1, 'the swing period is the simulated 1 Hz');
 });
+
+test('a lateral swing that throws reads as not measured and keeps the trial', async () => {
+  const { WasmSession } = await import('../src/wasm/mobile_imu_core.js');
+  const original = WasmSession.prototype.lateral_swing;
+  WasmSession.prototype.lateral_swing = () => { throw new Error('boom'); };
+  try {
+    const handle = createWorkerHandler();
+    const posted = [];
+    const post = (msg) => posted.push(msg);
+    await handle({ type: 'start', cfg: { beta: 0.041, emaAlpha: 0.3, wasmSource } }, post);
+    for (const batch of fixture.batches) await handle({ type: 'batch', buf: Float64Array.from(batch).buffer }, post);
+    await handle({ type: 'finish' }, post);
+    const result = posted.find((m) => m.type === 'result');
+    assert.ok(result, 'the trial still scores');
+    assert.equal(result.lateralSwing, null);
+    assert.ok(result.params, 'the other results are kept');
+  } finally {
+    WasmSession.prototype.lateral_swing = original;
+  }
+});

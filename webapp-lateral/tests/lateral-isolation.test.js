@@ -93,3 +93,10 @@ test('the build scripts write into this folder, not the main app\'s', () => {
     assert.match(src, /new URL\('webapp-lateral\//, `${f} must name webapp-lateral/`);
   }
 });
+
+test('the dev server has its own port, so the two never share a service worker', { skip: !hasMain }, () => {
+  const port = (src) => src.match(/^PORT = (\d+)$/m)?.[1];
+  assert.equal(port(here('dev_server.py')), '8901');
+  assert.notEqual(port(here('dev_server.py')), port(main('dev_server.py')));
+  assert.match(here('src/app.js'), /location\.port !== '8901'/);
+});

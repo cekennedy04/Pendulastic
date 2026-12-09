@@ -4,7 +4,7 @@
 // file changes. SHELL is every file sw.js must cache to run without a network.
 // ALGORITHM_VERSION identifies the source revision that produced a trial's
 // params (spec 3.2) and tracks the wasm alone, NOT the shell.
-export const BUILD_ID = '04cf1964c883';
+export const BUILD_ID = 'b0da16d1650e';
 export const ALGORITHM_VERSION = '0.5.0+96aee939f4e7.a92f8fa2fe7d';
 export const SHELL = [
   './',

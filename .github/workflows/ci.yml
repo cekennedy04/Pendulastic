@@ -310,7 +310,7 @@ jobs:
       # Pendulastic Lateral (webapp-lateral/), a separate app with its own
       # Vercel project. The same steps as the webapp job, built into its own
       # gitignored src/wasm/. Its floor is its own suite's size on the day it
-      # was added (545), not the main app's.
+      # was added (547), not the main app's.
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --manifest-path mobile-imu-core/Cargo.toml
               --release --target wasm32-unknown-unknown
@@ -344,7 +344,7 @@ jobs:
           PASS_COUNT=$(grep -oE '(ℹ|#) pass [0-9]+' /tmp/webapp-lateral-test-output.log | grep -oE '[0-9]+' | tail -1 || true)
           echo "Discovered tests: ${TESTS_COUNT:-unknown}, passed: ${PASS_COUNT:-unknown}"
           # A floor, not an exact count: see the webapp job.
-          MIN_TESTS=545
+          MIN_TESTS=547
           if [ -z "${TESTS_COUNT:-}" ] || [ -z "${PASS_COUNT:-}" ]; then
             echo "::error::Could not parse test counts from 'node --test' output. The reporter format may have changed -- fix the parse, do not delete the check."
             exit 1
