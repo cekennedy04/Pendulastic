@@ -31,8 +31,8 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
 5. **No further redeploy** without the owner's separate yes.
-6. **Pendulastic Lateral (new app, 2026-12-09, owner request): built on branch
-   `claude/serene-lovelace-myxh1d`, not merged, not deployed.** Lateral swing is an eighth
+6. **Pendulastic Lateral (new app, 2026-12-09, owner request): PR #168, branch
+   `claude/pendulastic-lateral-179691573112290`, open, not merged, not deployed.** Lateral swing is an eighth
    PT parameter. It is a separate app in `webapp-lateral/` with its own Vercel project
    `pendulastic-lateral`. Pendulastic itself is unchanged. Merging needs a PR and review.
    A first deploy needs the owner's separate yes. See 2.3.
@@ -305,7 +305,7 @@ Older, still open:
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 - **Pendulastic Lateral, a separate app (owner request 2026-12-09; plan
   `docs/plans/2026-12-09-001-plan-pendulastic-lateral-app.md`; branch
-  `claude/serene-lovelace-myxh1d`, not merged, not deployed).**
+  `claude/pendulastic-lateral-179691573112290`, PR #168, not merged, not deployed).**
   - Owner decisions:
     - It is its own folder `webapp-lateral/` and its own URL (Vercel project
       `pendulastic-lateral`), with its own storage, caches and export schema.
@@ -376,6 +376,12 @@ Older, still open:
   MAS ≥ 1); app bugs in `TODOS.md`.
 
 ## 4. Open PRs and branches
+
+- **PR #168 (open, 2026-12-09): Pendulastic Lateral**, a separate app in `webapp-lateral/`
+  with lateral swing as an eighth PT parameter. Branch
+  `claude/pendulastic-lateral-179691573112290`. Not deployed; see 2.3 and "Next" item 6.
+  The earlier branch `claude/serene-lovelace-myxh1d` holds the same work on the
+  pre-rewrite history and can be deleted.
 
 - **PR #161 (merged and deployed 2026-12-08): the PT score as published.**
   Owner asked for the app's score computed exactly as Popović-Maneski 2018, equation 1
