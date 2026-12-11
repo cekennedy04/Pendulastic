@@ -155,7 +155,15 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 
 Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone model.
 
-## App trial (tracking accuracy; the app is unchanged)
+## App trial (tracking accuracy)
+
+One recording on the hub page is enough: the hub saves the phone's raw motion as `pfMMDD_NNN_app.jsonl`,
+in the app's own export format. Leave it running until the arm hangs still.
+
+`python encoder_pendulum_validation.py trial --phone data/fixture_sessions/pfMMDD_NNN_app.jsonl --encoder data/fixture_sessions/pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots`
+
+This checks the app's calculations on the raw motion, not the app itself. To check the app itself,
+record in it as well:
 
 1. Open the hub page on the laptop, or on a second phone. Start.
 2. Capture the swing in the Pendulastic app as usual and export it.
@@ -164,9 +172,18 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
    release (it trips the app's release detector).
 5. Analyse with `encoder_pendulum_validation.py trial --encoder-format esp32_csv`.
 
+## Which filter follows the encoder best
+
+`python imu_filter_comparison.py data/fixture_sessions --plots`
+
+Runs the app's method and six others on the same raw motion from every recording and scores each
+against the encoder (`filter_report/filter_comparison.md`). For each swing: hold still two seconds,
+release, and press Stop only once the arm hangs still. It will not choose on fewer than 6 swings.
+
 ## Files
 
-`data/fixture_sessions/pfMMDD_NNN.csv` (encoder) and `pfMMDD_NNN_phone.json` (delay test).
+`data/fixture_sessions/pfMMDD_NNN.csv` (encoder) and `pfMMDD_NNN_phone.json` (the phone's raw
+motion, all the browser gives) and `pfMMDD_NNN_app.jsonl` (the same in the app's format).
 `data/` is not tracked and is never deleted, also not when the USB copy is rebuilt. Copy it off the
 stick after every session. No participant data is involved.
 

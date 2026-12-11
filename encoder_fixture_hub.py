@@ -6,6 +6,7 @@ page to the phone, and for every recording writes
 
     <out>/pfMMDD_NNN.csv          encoder, in the logger format `encoder_esp32_csv` reads
     <out>/pfMMDD_NNN_phone.json   phone motion and clock exchanges, for `encoder_delay_test`
+    <out>/pfMMDD_NNN_app.jsonl    the same phone motion in the app's raw export format
 
 The phone never changes the Pendulastic app. Two uses:
 
@@ -836,6 +837,12 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             json.dump(phone, f)
         out = {"ok": True, "trial": name, "motion_samples": len(phone.get("motion", [])),
                "exchanges": len(phone.get("exchanges", []))}
+        from fixture_phone_export import PhoneExportError, write_app_export
+        try:                                          # the same recording in the app's own format
+            write_app_export(phone, os.path.join(out_dir, name + "_app.jsonl"))
+            out["app_export"] = name + "_app.jsonl"
+        except PhoneExportError as ex:
+            out["app_export_refused"] = str(ex)
         if len(phone.get("motion", [])) >= 100:
             from encoder_delay_test import DelayTestError, delay_ms
             from encoder_esp32_csv import read_esp32_csv

@@ -174,6 +174,9 @@ def test_whole_chain_recovers_a_known_phone_delay(tmp_path, monkeypatch, swing_h
     assert abs(d["delay_ms"] - DELAY) <= d["bound_ms"] + 1.0, d
     assert d["bound_ms"] < 5.0 and d["corr"] > 0.99
     assert (tmp_path / (out["trial"] + "_phone.json")).exists()
+    import encoder_pendulum_validation as V
+    recs = V.load_phone_export(tmp_path / out["app_export"])     # one recording also serves the app analysis
+    assert len(recs) == 2 * out["motion_samples"]
 
 
 def test_pin_search_lines_are_parsed():

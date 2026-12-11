@@ -19,6 +19,8 @@ WHAT IS IN THIS FOLDER
                           Used by the laptop program. Keep them beside it.
   encoder_pendulum_validation.py
                           Compares the app's angle with the encoder (see APP TRACKING ACCURACY).
+  imu_filter_comparison.py, fixture_phone_export.py
+                          Compare ways of filtering the phone's motion (see WHICH FILTER).
   every other .py file and the neuromech folder
                           Used by encoder_pendulum_validation.py. Keep them beside it.
   requirements.txt        Python packages these programs need.
@@ -104,15 +106,20 @@ RUNNING A SESSION
 Follow RUN_SHEET.md for the checks to do the first time a real board is connected.
 
 APP TRACKING ACCURACY (the app's angle against the encoder)
-  Record the swing in the Pendulastic app while the hub records the encoder (RUN_SHEET.md,
-  "App trial"), copy the app's raw export (.jsonl) to this computer, then:
-        python encoder_pendulum_validation.py trial --phone EXPORT.jsonl --encoder data\fixture_sessions\pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots
+  Every recording with the phone also saves pfMMDD_NNN_app.jsonl, the phone's raw motion in the
+  app's own format, so there is no need to record in the app as well:
+        python encoder_pendulum_validation.py trial --phone data\fixture_sessions\pfMMDD_NNN_app.jsonl --encoder data\fixture_sessions\pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots
   Give --encoder-fs 500 for an Uno, Nano, Mega, Leonardo or Micro, and the MEASURED distance
   from the pivot to the phone, in metres, after --radius-m.
   To check the analysis works on this computer, with made-up data and no board:
         python encoder_pendulum_validation.py synth --out synth_check
   It should end with a line starting "OVERALL (iphone):". On made-up data that line reads
   FAIL (A5, A7, Z*); that is the known result, not a fault of this computer.
+
+WHICH FILTER FOLLOWS THE ENCODER BEST
+        python imu_filter_comparison.py data\fixture_sessions --plots
+  Tries the app's method and others on the same raw phone motion and writes the results in
+  filter_report. Press Stop only after the arm hangs still. Needs at least 6 swings to choose.
 
 NOTES (checked 2026-12-08 on a clean copy of this folder with Python 3.12)
   * --summarise stops with a "cannot find the path" error if no recording has been saved yet
