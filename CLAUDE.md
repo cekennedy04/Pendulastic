@@ -18,6 +18,10 @@ are waiting on the owner. Many sessions work in this repo at once.
   (`npm run build:shell` in `webapp/`) or `sw-shell.test.js` fails. A PR that
   changes neither must not commit a restamp: `npm run build:wasm` rewrites the
   file as a side effect, so restore it (`git checkout -- webapp/src/build-id.js`).
+  Pendulastic Lateral (`webapp-lateral/`) has its own tracked
+  `webapp-lateral/src/build-id.js` that hashes the same `mobile-imu-core/src/`, so a
+  Rust change restamps both files (`npm run build:shell` in each folder), and the same
+  restore rule applies to each.
   This Windows checkout has CRLF working copies of some hashed files and
   computes a different `BUILD_ID` than CI; use the value CI's failure message
   expects, or stamp from an LF checkout.
