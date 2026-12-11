@@ -302,3 +302,15 @@ impl TrialSession {
         lateral_motion(&gyro, est.axis(), DEFAULT_THRESHOLD)
     }
 }
+
+impl TrialSession {
+    /// The Pendulastic Lateral app's eighth parameter
+    /// ([`crate::lateral_swing`]): motion in step with the swing, as a share
+    /// of the flexion swing, on the reference replay of this trial (the same
+    /// replay `finish(None)` scores). `None` when the trial does not replay
+    /// or the swing cannot be measured. The main app does not call this.
+    pub fn lateral_swing(&self) -> Option<crate::lateral_swing::LateralSwing> {
+        let (r, c) = crate::replay::replay_with_capture(&self.samples, &self.cfg).ok()?;
+        crate::lateral_swing::lateral_from_capture(&r.t, &r.angle_deg, &c.quats, c.q_zero, c.g_zero)
+    }
+}

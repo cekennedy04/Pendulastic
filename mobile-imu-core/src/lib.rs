@@ -22,6 +22,8 @@ pub mod calibration;
 pub mod export_jsonl;
 pub mod flex_axis;
 pub mod goniometry;
+pub mod lateral_score;
+pub mod lateral_swing;
 pub mod params_json;
 pub mod pt_score;
 pub mod published_score;

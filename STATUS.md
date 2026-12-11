@@ -31,6 +31,11 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
 5. **No further redeploy** without the owner's separate yes.
+6. **Pendulastic Lateral (new app, 2026-12-09, owner request): PR #168, branch
+   `claude/pendulastic-lateral-179691573112290`, open, not merged, not deployed.** Lateral swing is an eighth
+   PT parameter. It is a separate app in `webapp-lateral/` with its own Vercel project
+   `pendulastic-lateral`. Pendulastic itself is unchanged. Merging needs a PR and review.
+   A first deploy needs the owner's separate yes. See 2.3.
 
 ## Quality bar (owner, 2026-11-11)
 
@@ -298,6 +303,32 @@ Older, still open:
   the scorer: it follows the recording date, was picked on the same people, is partly
   swing size, and cannot be tested on the phone (fewer than 3 controls).
 - The app's `lateral_motion` still measures against the axis rule from before #130.
+- **Pendulastic Lateral, a separate app (owner request 2026-12-09; plan
+  `docs/plans/2026-12-09-001-plan-pendulastic-lateral-app.md`; branch
+  `claude/pendulastic-lateral-179691573112290`, PR #168, not merged, not deployed).**
+  - Owner decisions:
+    - It is its own folder `webapp-lateral/` and its own URL (Vercel project
+      `pendulastic-lateral`), with its own storage, caches and export schema.
+    - The eighth parameter is motion in step with the swing, as % of the flexion swing
+      (`locked_pct`, the measure of table C7 above).
+    - The term has the same form as the other seven: |L - 8.1| / (8 x 8.1), with every
+      term over 8.
+  - The control value 8.1 % is the OptiTrack control median (9 people). It is not
+    checked on the phone.
+  - The eight-term score has no control range, so the app shows it without a verdict.
+  - Every caveat in the two bullets above still applies. This is the app the owner
+    asked for, not a finding that the term is valid.
+  - The code:
+    - The measure is ported to Rust (`mobile-imu-core/src/lateral_swing.rs`).
+    - The score is in Rust (`lateral_score.rs`).
+    - The Python reference is `pendulastic_lateral_score.py`.
+    - Golden fixtures pin Rust to Python at 1e-9.
+  - Pendulastic's own score, screens and data are unchanged. The shared Rust core
+    gained new functions only. The webapp `BUILD_ID` is restamped because the hash
+    covers the Rust source.
+  - CI has a `webapp-lateral` job.
+  - A fix to Pendulastic does not reach this app by itself. Port it by hand
+    (`webapp-lateral/README.md`).
 
 ### 2.4 Parameter weights — NOT STARTED, meaning not clarified
 
@@ -345,6 +376,12 @@ Older, still open:
   MAS ≥ 1); app bugs in `TODOS.md`.
 
 ## 4. Open PRs and branches
+
+- **PR #168 (open, 2026-12-09): Pendulastic Lateral**, a separate app in `webapp-lateral/`
+  with lateral swing as an eighth PT parameter. Branch
+  `claude/pendulastic-lateral-179691573112290`. Not deployed; see 2.3 and "Next" item 6.
+  The earlier branch `claude/serene-lovelace-myxh1d` holds the same work on the
+  pre-rewrite history and can be deleted.
 
 - **PR #161 (merged and deployed 2026-12-08): the PT score as published.**
   Owner asked for the app's score computed exactly as Popović-Maneski 2018, equation 1
@@ -459,6 +496,10 @@ These are not interchangeable.
 - After a deploy, iPhones must close and reopen the app (cache-first service worker).
 - Do not build or deploy from any branch other than `main`.
 - **No deploy without the owner's yes** (section 3).
+- Pendulastic Lateral: `npm run deploy` in `webapp-lateral/`, the same script and
+  checks, Vercel project `pendulastic-lateral`
+  (https://pendulastic-lateral.vercel.app). Never deployed. Its first deploy creates
+  the project.
 
 ### 5.4 Wasm build
 

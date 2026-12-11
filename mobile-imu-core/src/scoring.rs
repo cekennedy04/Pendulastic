@@ -237,7 +237,7 @@ impl QualityFlag {
 /// OptiTrack — 75% of a ~1 Hz swing period against 12% of it — so the same
 /// nominal filter was six different filters depending on the capture rate,
 /// and the phone got by far the most aggressive one.
-const SG_WINDOW_S: f64 = 0.10;
+pub(crate) const SG_WINDOW_S: f64 = 0.10;
 
 /// `_RELEASE_BACKOFF_S`: how far back from the threshold crossing the reported
 /// release is placed, as a duration rather than a sample count.
@@ -290,7 +290,7 @@ fn round_half_even(x: f64) -> f64 {
 /// `nanmedian` rather than a plain median because every caller here passes an
 /// already finite-masked time base, so the two agree; this only avoids a NaN
 /// poisoning the interval if that ever stops being true.
-fn median_dt(t: &[f64]) -> f64 {
+pub(crate) fn median_dt(t: &[f64]) -> f64 {
     if t.len() < 2 {
         return 1.0 / 30.0;
     }
@@ -310,7 +310,7 @@ fn median_dt(t: &[f64]) -> f64 {
 /// A 30 fps trace is therefore smoothed over 0.167 s and is NOT strictly
 /// comparable to a 100 Hz one; that residual is bounded, and far smaller than
 /// the 6x spread the sample-count window had.
-fn sg(sig: &[f64], dt: f64, win_s: f64, p: usize) -> Vec<f64> {
+pub(crate) fn sg(sig: &[f64], dt: f64, win_s: f64, p: usize) -> Vec<f64> {
     let n = sig.len();
     if n == 0 {
         return Vec::new();
@@ -380,7 +380,7 @@ fn swing_centre(phi: &[f64], dt: f64, period_s: f64) -> Vec<f64> {
 /// back to the baseline window's end when the threshold is never crossed.
 ///
 /// The back-off is a duration (`RELEASE_BACKOFF_S`), not a fixed two samples.
-fn detect_release(t: &[f64], ang: &[f64], baseline_sec: f64) -> usize {
+pub(crate) fn detect_release(t: &[f64], ang: &[f64], baseline_sec: f64) -> usize {
     let n = t.len();
     let mut bi = t.partition_point(|&x| x < t[0] + baseline_sec).max(3);
     bi = bi.min(n - 1);
