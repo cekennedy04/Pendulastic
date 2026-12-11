@@ -246,8 +246,8 @@ def test_frequency_and_damping_match_the_planted_pendulum(base):
     assert row["n_peaks"] >= 10
 
 
-def test_the_short_arm_is_measured_too(tmp_path):
-    """The 250 mm arm (about 1.25 Hz, L_eq 0.163 m, faster decay): its frequency, damping and
+def test_a_faster_pendulum_is_measured_too(tmp_path):
+    """A shorter, faster pendulum (about 1.25 Hz, L_eq 0.163 m): its frequency, damping and
     length come back, and the app's lag is still only its own smoothing."""
     tr, _, _, row = _trial(tmp_path, "short", release_deg=40.0, l_eq_m=0.163, zeta=0.03, seed=3)
     assert abs(row["zeta_encoder"] / tr.truth["zeta"] - 1) < 0.05

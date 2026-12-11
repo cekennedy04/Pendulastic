@@ -14,7 +14,7 @@ from encoder_esp32_csv import read_esp32_csv, write_esp32_csv  # noqa: E402
 CPR = 8000
 OFFSET_MS = 1_234_567.0     # board clock minus phone clock
 DELAY_MS = 23.0
-SWING_HZ = 0.9              # the 400 mm arm; the 250 mm one swings at about 1.25
+SWING_HZ = 0.9              # the 390 mm arm; also run at 1.25, a shorter, faster pendulum
 
 
 def angle(t_s):

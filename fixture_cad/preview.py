@@ -19,7 +19,7 @@ def placed(bench_thick=30.0):
            .union(cq.Workplane("XZ").center(0, az).circle(15.0).extrude(-3.0).translate((0, ARM_Y, 0))))
     st = F.static(bench_thick, clamp=True)
     return [("bench", st["bench"], "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
-            ("c-clamp", st["c_clamp"], "#b279a2"), ("arm", mv["arm"], "#f58518"),
+            ("c-clamp", st["c_clamp"], "#b279a2"), ("arm", mv["arm"], "#f58518"), ("arm extension", mv["arm_extension"], "#e45756"),
             ("phone", mv["phone"], "#bab0ac")]
 
 

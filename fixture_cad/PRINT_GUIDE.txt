@@ -1,7 +1,9 @@
-ENCODER PENDULUM PILOT - PRINT GUIDE (version 11, 2026-12-11)
+ENCODER PENDULUM PILOT - PRINT GUIDE (version 12, 2026-12-11)
 
-Two printed parts: a plain bracket and a one-piece arm. No joint, no pins, no printed clamp.
-Parts from version 10 or older do not fit this one: print both parts again.
+A plain bracket and a 390 long arm in two 240 pieces (so they fit a 250 bed with a brim), joined by two pins
+and two cable ties; the phone sits at the tip. No printed clamp, no row of holes in the arm.
+Version 12 = the version 11 bracket, and an arm like version 10's but 10 shorter in each piece and
+without the row of holes. Do not mix in arm pieces from any earlier version: they do not line up.
 
 Draft: nothing here has been printed or test-fitted. The CAD check (fit_check.py) found nothing
 overlapping and at least 1 of air all the way round the swing. That 1 is an ASSUMPTION about the
@@ -13,9 +15,12 @@ made by pilot_parts.py (in "editable" here, in fixture_cad in the repository).
 1. WHAT TO PRINT
 ----------------------------------------------------------------------------
 File            Copies  Size on the bed (L x W x H)   What it is
-bracket.stl       1     170 x 78 x 126                Holds the encoder, sits on the table
-arm.stl           1     250 x 93 x 38                 The whole arm, for M3 disc screws  } print ONE
-arm_M4.stl       (1)    250 x 93 x 38                 The same, for M4 disc screws       } of these
+bracket.stl          1     170 x 78 x 126          Holds the encoder, sits on the table
+arm.stl              1     240 x 40 x 10           Upper arm, slots for M3 disc screws  } print ONE
+arm_M4.stl          (1)    240 x 40 x 10           The same, for M4 disc screws         } of these
+arm_lower.stl        1     240 x 93 x 38           Lower arm with the armband block on its end
+joint_pin_thick.stl  2     6 across, 19.6 long     Pin for the upper hole (1 + 1 spare)
+joint_pin.stl        2     4.5 across, 19.6 long   Pin for the lower hole (1 + 1 spare)
 
 Which arm: try a screw in one of the four holes of the metal disc on the encoder.
 If an M3 screw fits, print arm.stl. If it takes an M4, print arm_M4.stl.
@@ -28,18 +33,22 @@ printing if the disc's holes do not reach the arm's slots.
 ----------------------------------------------------------------------------
 Material             PETG if you have it, otherwise PLA
 Nozzle / layers      0.4 / 0.2
-Walls                4 for the arm, 6 for the bracket
+Walls                4 (bracket: 6)
 Top / bottom layers  5
-Infill               20 % for the arm, 40 % for the bracket
-Brim                 Yes, on both
+Infill               30 % (bracket 40 %, arm_lower 20 %, pins 100 %)
+Brim                 On the two arm pieces (5 at most, so they stay inside 250) and every pin
 Supports             None
 
 How they lie on the bed (the files open this way up)
-  arm        Flat back down, lip pointing up. It is 250 long: lay it corner to corner if the
-             bed is shorter. Scrape any brim ridge off the hub's back, where the disc goes.
-  bracket    Standing on its flat front plate, the foot pointing up.
+  arm, arm_M4   Flat on the wide face, grooves up, along the bed's long side. Needs a bed of 250.
+  arm_lower     Flat back down, grooves and lip pointing up, the same way. It does NOT fit corner to
+                corner on a smaller bed (the block is 93 wide).
+                On both arm pieces scrape the bed side's edges and any brim ridge flat: that is
+                the face where the pieces meet.
+  bracket       Standing on its flat front plate, the foot pointing up.
+  pins          Standing on end.
 
-Roughly 400 to 500 g of filament and 15 to 22 hours (estimated from volumes, not a slicer).
+Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not a slicer).
 
 
 3. WHAT ELSE YOU NEED
@@ -49,7 +58,9 @@ Roughly 400 to 500 g of filament and 15 to 22 hours (estimated from volumes, not
   1 washer, coin or scrap of wood   goes under the clamp's pad, so it does not dig into the plastic
   4 screws         M3 or M4, for the disc. Length: 10 plus the disc's thickness, minus 0.5, so no
                    tip pokes out behind the disc. Nuts only if the disc's holes have no thread.
-  3 cable ties     2 hold the encoder; 1 long one (or a cord) ties the armband to the arm for safety
+  5 cable ties     2 hold the encoder; 2 join the arm pieces (no wider than 3.6, about 1.3 thick,
+                   the common 3.6 x 150 or 200 size, so they lie flush in the grooves); 1 long one
+                   (or a cord) ties the armband to the arm for safety
   Armband          Your own running armband
   Towels           If you like: beside the bracket only, never under it
 
@@ -58,7 +69,7 @@ Roughly 400 to 500 g of filament and 15 to 22 hours (estimated from volumes, not
 ----------------------------------------------------------------------------
   0. Pick the table: a square CORNER and a straight, square front edge. Not a round or bevelled
      edge: the lip cannot sit against it. Nothing under the side edge where the clamp goes.
-  1. CLAMP THE BRACKET BEFORE THE ARM GOES ON. With the arm and phone on it can tip off the table.
+  1. CLAMP THE BRACKET BEFORE THE ARM GOES ON. With the arm and phone on it tips off the table.
      - Foot flat on the bare table, nothing soft under it. Push the lip back against the FRONT
        edge. One end of the foot level with the SIDE edge.
      - C-clamp over the SIDE edge, its screw on top, with the washer on the printed circle at that
@@ -77,17 +88,28 @@ Roughly 400 to 500 g of filament and 15 to 22 hours (estimated from volumes, not
   3. Turn the metal disc by hand: it must turn with the shaft. If it does not, stop: the arm
      cannot go on it. If it slides along the shaft, set it as close to the encoder as it will go
      while leaving about 1 of air to the front plate.
-  4. Screw the arm to the disc through the four slots, the phone side facing you, holding the
+  3b. Join the two arm pieces on the table first. Lay the lower piece on the FRONT of the upper
+     arm, its grooved face outwards and the marked end at the top. Thick pin in the upper hole, thin
+     pin in the lower one: they only line up this one way. Printed holes come out small, so the pins
+     will probably not go in yet: do not force them. Line the two pieces up against a straight edge
+     with the holes over each other, and put a cable tie round both in each groove, buckle on the
+     SIDE edge, pulled hard with pliers. Then drill straight through BOTH pieces at once, by hand or
+     slowly: 6.0 bit through the upper (bigger) hole, 4.5 bit through the lower one. Push the pins
+     in: a firm push. If one is loose, use the spare or one turn of tape on it. Cut the tie tails flush. Draw a pen line across the joint: if it breaks, those swings do not
+     count. Re-tighten or replace the ties every week.
+  4. Screw the upper arm to the disc through the four slots, the phone side facing you, holding the
      arm's weight while you do. Measure the gap from the front plate to the back of the arm and
      write it on the bracket: 6 or less, release from 20 or 40 degrees. More than 6: 20 only.
      Never 60. Draw a pen line across hub and disc: if it breaks, that swing does not count.
   5. Phone in the armband, pushed right to the bottom of the pocket; its bottom edge on the lip.
-     Strap round the MIDDLE of the block. The buckle goes on the FRONT or a SIDE, never behind the
-     arm: there is about 2 left between an 8 thick buckle and the table, and higher up it would hit.
+     Strap round the block; the block is far below the table, so the buckle can go anywhere.
      Hold the block with your other hand while you pull the strap, so the pull does not go into
      the encoder. Tie the armband to the arm with the long tie or cord.
   6. Turn the arm slowly through the whole swing by hand, both ways. Nothing may touch: watch the
-     strap, the disc's screws and the cable.
+     strap, the disc's screws, the joint's tie buckles and the cable.
+     Joint test: with the arm hanging still, record 10 seconds; hold the hub, twist the block firmly
+     both ways, let go and record 10 more. The resting angle must agree within 0.2 degree; if not,
+     the pins are loose.
 
 
 5. SWINGING
@@ -106,10 +128,9 @@ Roughly 400 to 500 g of filament and 15 to 22 hours (estimated from volumes, not
     in the first session, or the shaft feels rough, stop: the encoder's bearing is wearing.
 
 What to expect (calculated with guessed weights, not measured)
-  Speed           about 1.25 swings a second, faster than the older 400 long arm (0.9)
-  From 40 degrees about 300 degrees a second at the bottom; the phone's end moves at 1.2 m/s
-  How long        unknown: it depends on the bearing's friction. This arm is lighter and shorter, so
-                  expect it to stop sooner than the old one would; possibly less than half the swings.
+  Speed           about 0.9 full swings (there and back) a second, in the range of a relaxed lower leg
+  From 40 degrees about 220 degrees a second at the bottom; the tip moves at about 1.5 m/s
+  How long        unknown until measured: it depends on the encoder bearing's friction.
 
 Safety: something soft on the floor under the arm; nobody sits at that edge; fingers out of the gap
 between arm and bracket. Phone only, no added weights: the encoder's own bearing carries the arm.
@@ -121,8 +142,10 @@ A C-clamp presses far harder than a swing pulls, so 20 and 40 degrees are fine o
 Bracket   Foot 170 along the edge x 120 back x 12 thick. Front plate 6 thick. Lip 15 below the table
           top. Shaft about 45 above the table. V takes an encoder body 35 to 41 across. Clamp circles
           32 across, 66 either side of the middle and 60 back from the table's edge.
-Arm       250 long over all: shaft centre to tip 230. Bar 24 x 10. Hub 40 across; its slots fit a
-          disc with opposite holes 13 to 29 apart.
-Block     170 x 93 x 22, from 60 to 230 from the shaft. Lip 70 wide, 16 high. Block plus phone is
+Arm       390 from the shaft centre to the tip. Each piece 240 long, bar 24 x 10; they overlap by
+          70. Hub 40 across; its slots fit a disc with opposite holes 13 to 29 apart.
+Joint     pins at 162.5 (6 across) and 212.5 (4.5 across, 2 off the centre line) from the shaft;
+          cable-tie grooves at 175 and 200. The lower piece's top end sits 150 below the shaft.
+Block     170 x 93 x 22, on the lower piece, 220 to 390 from the shaft. Lip 70 wide, 16 high. Block plus phone is
           about 25 cm round (sized from armbands sold online, not from yours).
 Encoder   Orange 3806-OPTI-600-AB-OC: 38 body, 6 shaft, 0.15 degree steps. Limit 2 kgf sideways.

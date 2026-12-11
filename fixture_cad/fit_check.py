@@ -3,11 +3,12 @@
     python fixture_cad/fit_check.py            # exit code 1 if anything is wrong
 
 Two checks, then the same checks on a fixture spoiled on purpose, which must FAIL:
-  fit     overlap (mm3) of arm and phone, and of every pair of bracket, encoder,
+  fit     overlap (mm3) of every pair of arm, block, phone and dowels, and of every pair of bracket, encoder,
           table (15, 30 and 70 mm thick) and C-clamp, the clamp on either side
   swing   smallest air gap (mm) between anything that swings and anything that stands still,
           every 15 degrees from -90 to +90 (the strap's buckle: every 10 from -50 to +50), and
           the C-clamp at least MIN_CLAMP_AIR away, because real clamps and handles differ
+  joint   the two arm pieces can be joined in exactly one way
 
 The swing gap is only as good as the metal disc on the encoder, which NOBODY HAS MEASURED: how far
 it holds the arm off the bracket's front plate is the gap. It is taken here as a 30 mm disc 3 thick
@@ -34,6 +35,7 @@ PHONE = (78.0, 160.0, 12.0)                     # a large phone in a case
 DISC_D, DISC_T = 30.0, 3.0                      # GUESS, not measured
 MIN_CLAMP_AIR = 40.0                            # mm between anything swinging and the C-clamp
 BUCKLE_DEG = range(-50, 51, 10)
+BRIM = 5.0                                      # mm of brim round each part on the bed (print guide)
 MIN_AIR = 0.9                                   # mm between anything swinging and anything standing still
 TOL = 1.0                                       # mm3: below this two solids are only touching
 
@@ -42,26 +44,42 @@ def _up(w):                                     # a part drawn flat (XY) stood u
     return w.rotate((0, 0, 0), (1, 0, 0), 90)
 
 
-def moving(arm_y):
-    """The swinging parts at rest (hanging), the arm's back face at y = arm_y."""
+def moving(arm_y, ext_top_r=P.EXT_TOP_R):
+    """The swinging parts at rest (hanging), the upper arm's back face at y = arm_y. The lower piece
+    lies on the upper one's front; the block's back is in that plane, arm_y + ARM_T."""
+    az = P.AXIS_Z
+    out = {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, az)),
+           "arm_extension": _up(P.arm_extension()).translate((0, arm_y + 2 * P.ARM_T, az - ext_top_r))}
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, False, False))
              .translate((0, -P.BAND_PLATE[1] / 2 + P.BAND_LIP[1], P.BAND_PLATE[2])))      # bottom edge on the lip
-    stood = (phone.rotate((0, 0, 0), (1, 0, 0), 90).rotate((0, 0, 0), (0, 0, 1), 180)
-             .translate((0, arm_y, P.AXIS_Z - P.BLOCK_R)))
-    return {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, P.AXIS_Z)), "phone": stood}
+    out["phone"] = (phone.rotate((0, 0, 0), (1, 0, 0), 90).rotate((0, 0, 0), (0, 0, 1), 180)
+                    .translate((0, arm_y + P.ARM_T, az - ext_top_r - P.PADDLE_AT)))
+    for k, (x, r, d) in enumerate(zip(P.JOINT_X, P.JOINT_R, P.JOINT_D)):     # dowels through both arm pieces
+        out[f"joint_pin_{k}"] = (P.joint_pin(d).rotate((0, 0, 0), (1, 0, 0), -90)
+                                 .translate((x, arm_y + 0.2, az - r)))
+    return out
 
 
 def behind(arm_y, thick, centre_r=P.BLOCK_R):
-    """The armband (60 high) where it passes behind the block, `thick` deep."""
+    """The armband (60 high) where it passes behind the block, `thick` deep, on the upper arm's front plane."""
     return (cq.Workplane("XY").box(P.BAND_PLATE[0], thick, 60, centered=(True, False, True))
-            .translate((0, arm_y - thick, P.AXIS_Z - centre_r)))
+            .translate((0, arm_y + P.ARM_T - thick, P.AXIS_Z - centre_r)))
 
 
 def attached(arm_y):
     """What else swings with the arm, as plain shapes: only its nearness to the bracket matters."""
     disc = (cq.Workplane("XZ").center(0, P.AXIS_Z).circle(DISC_D / 2).circle(3.3).extrude(-DISC_T)
             .translate((0, arm_y - DISC_T, 0)))
-    return {"disc": disc, "strap": behind(arm_y, 3.0)}
+    return {"disc": disc, "strap": behind(arm_y, 3.0), "tie_buckles": tie_buckles(arm_y, P.ARM_W / 2 + 3.5)}
+
+
+def tie_buckles(arm_y, x, y_off=0.0):
+    """The joint's two cable-tie buckles, 6 x 10 x 6, centred x from the arm's centre line."""
+    b = None
+    for r in P.TIE_R:
+        k = cq.Workplane("XY").box(6, 10, 6).translate((x, arm_y + y_off, P.AXIS_Z - r))
+        b = k if b is None else b.union(k)
+    return b
 
 
 def c_clamp(side, bench_thick, y=-P.LAND_Y):
@@ -138,6 +156,21 @@ def swing_gap(swinging, standing, degrees=range(-90, 91, 15)):
     return best, where, measured
 
 
+def ways_to_join(joint_x=P.JOINT_X, joint_d=P.JOINT_D):
+    """Every way both dowel holes of the lower piece meet holes of the same size in the upper one:
+    [(distance from the shaft to the lower piece's top end, 'turned' / 'back to front' / '')]."""
+    upper = list(zip(joint_x, P.JOINT_R, joint_d))
+    lower = list(zip(joint_x, P.EXT_HOLES, joint_d))
+    ways = []
+    for flip, turn in itertools.product((1, -1), (1, -1)):               # back to front; end for end
+        for (ux0, ur0, ud0), (ux1, ur1, ud1) in itertools.permutations(upper, 2):
+            (x0, r0, d0), (x1, r1, d1) = [(flip * turn * x, turn * r, d) for x, r, d in lower]
+            if (abs(ud0 - d0) < 0.5 and abs(ud1 - d1) < 0.5
+                    and math.hypot((ux1 - ux0) - (x1 - x0), (ur1 - ur0) - (r1 - r0)) < 0.5):
+                ways.append((ur0 - r0, " ".join(w for w, on in (("back to front", flip < 0), ("turned", turn < 0)) if on)))
+    return ways
+
+
 def overhang(name):
     """Area (mm2) of faces that hang over nothing at under 45 degrees when the part prints, the bed aside."""
     import numpy as np
@@ -164,8 +197,10 @@ def spoiled():
     tip = cq.Workplane("XZ").center(13.0, P.AXIS_Z).circle(1.5).extrude(-3.0).translate((0, y - DISC_T - 3.0, 0))
     must_hit("disc screw 3 mm too long, poking out behind", {"screw_tip": tip}, st)
     must_hit("table top sticking out 15 mm past the lip", moving(y), {"bench": st["bench"].translate((0, 15, 0))})
-    must_hit("strap's 8 mm buckle behind the block, strap round the TOP of the block",
-             {"buckle": behind(y, 8.0, P.BLOCK_R - P.BAND_PLATE[1] / 2 + 30)}, st, degrees=BUCKLE_DEG)
+    wrong = moving(y)
+    must_hit("lower piece fitted BEHIND the upper arm instead of in front",
+             {"arm_extension": wrong["arm_extension"].translate((0, -2 * P.ARM_T, 0)),
+              "phone": wrong["phone"].translate((0, -2 * P.ARM_T, 0))}, st)
     front = cq.Workplane("XY").box(35, 35, 130, centered=(True, False, True)).translate((70, 1, -25))
     must_hit("C-clamp put over the FRONT edge of the table", moving(y), {"c_clamp": front})
     must_hit("C-clamp 40 mm from the front edge", {**moving(y), "strap": behind(y, 8.0)},
@@ -173,8 +208,12 @@ def spoiled():
     said = fit_problems({"bracket": st["bracket"], "c_clamp": st["c_clamp"].translate((-40, 60, 0))})
     out.append(("C-clamp pushed in against the encoder's block", bool(said), "; ".join(said)))
     low = moving(y)
-    said = fit_problems({"arm": low["arm"], "phone": low["phone"].translate((0, 0, -5))})
+    said = fit_problems({"arm_extension": low["arm_extension"], "phone": low["phone"].translate((0, 0, -5))})
     out.append(("phone pushed down through the lip", bool(said), "; ".join(said)))
+    said = fit_problems(moving(y, P.EXT_TOP_R - 10))
+    out.append(("lower arm joined 10 mm too high", bool(said), "; ".join(said[:2])))
+    n = len(ways_to_join(joint_x=(0.0, 0.0), joint_d=(4.5, 4.5)))
+    out.append(("joint as it was in v8, both dowels alike", n != 1, f"{n} ways to join the arm pieces"))
     return out
 
 
@@ -189,7 +228,7 @@ def main():
         off = f"swing, arm {arm_y - PLATE_FRONT_Y:.0f} off the plate:"
         print(f"{off} nearest to the C-clamp {near:.1f} mm")
         print(f"{off} smallest gap {gap:.2f} mm ({where}); {n} pairs measured")
-        for thick in (3.0, 8.0):                 # the armband behind the block, flat or with its buckle there
+        for thick in (3.0, 8.0):                 # the armband behind the block, flat or with its buckle there (v11's risk)
             g, w, _ = swing_gap({"strap": behind(arm_y, thick)}, static(30.0), degrees=BUCKLE_DEG)
             print(f"{off} {thick:.0f} mm thick strap behind the block, within 50 degrees: {g:.2f} mm ({w})")
             if g < MIN_AIR:
@@ -198,18 +237,22 @@ def main():
             problems.append(f"only {near:.1f} mm between the swing and the C-clamp")
         if gap < MIN_AIR or n == 0:
             problems.append(f"swing gap {gap:.2f} mm, {where}; {n} pairs measured")
-    assert P.BLOCK_R - P.BAND_PLATE[1] / 2 >= P.BLOCK_TOP_MIN_R
+    assert P.BLOCK_R - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)
     for thick, side in itertools.product((15.0, 30.0, 70.0), (1, -1)):
         problems += [f"{thick:.0f} table: {t}" for t in fit_problems(static(thick, clamp=True, side=side))]
     print(f"C-clamp needed: opens to the table's thickness + {P.FOOT_T:.1f} mm, throat at least "
           f"{P.FOOT_W / 2 - P.LAND_X:.0f} mm with the foot's end level with the table's side edge")
-    for name in ("bracket", "arm"):
+    ways = ways_to_join()
+    print(f"ways to join the arm pieces: {len(ways)} {ways}")
+    if ways != [(P.EXT_TOP_R, "")]:
+        problems.append(f"the arm pieces join {len(ways)} ways: {ways}")
+    for name in ("bracket", "arm", "arm_lower"):
         print(f"unsupported overhang when printed: {name} {overhang(name):.0f} mm2")
     for name in P.PARTS:
         w = P.printable(name).val()
         bb = w.BoundingBox()
-        if max(bb.xlen, bb.ylen, bb.zlen) > P.MAX_PRINT + 0.01 or not w.isValid() or len(P.printable(name).solids().vals()) != 1:
-            problems.append(f"{name}: too long for the printer, or not one valid solid")
+        if max(bb.xlen, bb.ylen) + 2 * BRIM > P.MAX_PRINT + 0.01 or bb.zlen > P.MAX_PRINT or not w.isValid() or len(P.printable(name).solids().vals()) != 1:
+            problems.append(f"{name}: too long for the printer with a {BRIM:.0f} mm brim, or not one valid solid")
     print("\nSpoiled on purpose; each must be caught:")
     for mistake, caught, said in spoiled():
         print(f"  {'caught' if caught else 'MISSED':7s} {mistake}: {said}")
