@@ -27,11 +27,13 @@ WHAT IS IN THIS FOLDER
 Keep these files together in one folder.
 
 FIXING THE BRACKET TO THE TABLE (before the first swing of every session)
-  The bracket hooks over the table edge and is held by two printed clamp screws from below.
-  Fingertips on the knobs, both a little at a time, until the bracket does not move.
-  Re-tighten after the first half hour, at the start of EVERY session and after every 10
-  swings: printed threads relax, and a loose clamp moves the encoder. Full steps are in
-  PRINT_GUIDE.txt, with the print files.
+  The bracket sits on the table top at a corner: lip against the front edge, one ordinary C-clamp
+  over the SIDE edge, on the printed circle with a washer or coin under its pad. Never clamp the
+  front edge: the arm swings there. Snug, not hard. Nothing soft under the bracket.
+  Clamp it BEFORE the arm goes on: with the arm and phone on it can tip off the table.
+  Check it at the start of EVERY session and every 10 swings. In every recording, the angle with the
+  arm hanging still must be the same (within 0.15) before and after; if not, do not count it.
+  Holding it by hand is for setting up only. Full steps are in PRINT_GUIDE.txt, with the print files.
 
 BOARDS (name to give after --board)
   teensy40, teensy41                 1000 readings a second   3.3 V signals only

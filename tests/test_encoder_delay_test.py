@@ -14,10 +14,17 @@ from encoder_esp32_csv import read_esp32_csv, write_esp32_csv  # noqa: E402
 CPR = 8000
 OFFSET_MS = 1_234_567.0     # board clock minus phone clock
 DELAY_MS = 23.0
+SWING_HZ = 0.9              # the 400 mm arm; the 250 mm one swings at about 1.25
 
 
 def angle(t_s):
-    return 40.0 * np.exp(-t_s / 8.0) * np.cos(2 * np.pi * 0.9 * t_s)
+    return 40.0 * np.exp(-t_s / 8.0) * np.cos(2 * np.pi * SWING_HZ * t_s)
+
+
+@pytest.fixture(params=[0.9, 1.25])
+def both_arms(request, monkeypatch):
+    """Run the test at each arm's swing rate."""
+    monkeypatch.setattr(sys.modules[__name__], "SWING_HZ", request.param)
 
 
 def rate(t_s, h=1e-4):
@@ -68,7 +75,7 @@ def make(tmp_path, *, seed=1, dur_s=60.0, delay_ms=DELAY_MS, drift_ppm=0.0, down
     return phone, read_esp32_csv(enc_path), enc_path
 
 
-def test_recovers_known_delay_with_symmetric_jitter(tmp_path):
+def test_recovers_known_delay_with_symmetric_jitter(tmp_path, both_arms):
     phone, enc, _ = make(tmp_path)
     r = D.delay_ms(phone, enc)
     assert abs(r.delay_ms - DELAY_MS) < 1.0
@@ -82,7 +89,7 @@ def test_zero_delay_reads_zero(tmp_path):
     assert abs(D.delay_ms(phone, enc).delay_ms) < 1.0
 
 
-def test_either_mounting_polarity(tmp_path):
+def test_either_mounting_polarity(tmp_path, both_arms):
     phone, enc, _ = make(tmp_path, polarity=-1.0)
     assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.0
 
@@ -95,7 +102,7 @@ def test_bound_covers_the_error_with_asymmetric_path(tmp_path):
     assert err <= r.bound_ms
 
 
-def test_clock_drift_is_fitted(tmp_path):
+def test_clock_drift_is_fitted(tmp_path, both_arms):
     phone, enc, _ = make(tmp_path, drift_ppm=80.0)
     r = D.delay_ms(phone, enc)
     assert abs(r.clock.drift_ppm - 80.0) < 10.0
@@ -137,11 +144,11 @@ def test_cli_writes_one_row(tmp_path, capsys):
     assert len(rows) == 2 and rows[0].startswith("phone_file,")
 
 
-def test_fast_decaying_swing_is_not_biased(tmp_path, monkeypatch):
+def test_fast_decaying_swing_is_not_biased(tmp_path, monkeypatch, both_arms):
     """A swing that dies in a few cycles. An un-normalised cross-correlation reads such a
     swing several milliseconds early; this pins the normalisation."""
     monkeypatch.setattr(sys.modules[__name__], "angle",
-                        lambda t: 40.0 * np.exp(-t / 2.0) * np.cos(2 * np.pi * 0.9 * t))
+                        lambda t: 40.0 * np.exp(-t / 2.0) * np.cos(2 * np.pi * SWING_HZ * t))
     phone, enc, _ = make(tmp_path, dur_s=12.0)
     assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.0
 
@@ -210,15 +217,15 @@ def test_noise_instead_of_a_swing_is_refused(tmp_path):
         D.delay_ms(phone, enc)
 
 
-def test_small_swing_in_heavy_noise_is_refused(tmp_path, monkeypatch):
+def test_small_swing_in_heavy_noise_is_refused(tmp_path, monkeypatch, both_arms):
     monkeypatch.setattr(sys.modules[__name__], "angle",
-                        lambda t: 3.0 * np.exp(-t / 8.0) * np.cos(2 * np.pi * 0.9 * t))
+                        lambda t: 3.0 * np.exp(-t / 8.0) * np.cos(2 * np.pi * SWING_HZ * t))
     phone, enc, _ = make(tmp_path, noise_dps=20.0)
     with pytest.raises(D.DelayTestError, match="does not follow"):
         D.delay_ms(phone, enc)
 
 
-def test_ordinary_gyro_noise_costs_under_a_millisecond(tmp_path):
+def test_ordinary_gyro_noise_costs_under_a_millisecond(tmp_path, both_arms):
     phone, enc, _ = make(tmp_path, noise_dps=2.0)
     assert abs(D.delay_ms(phone, enc).delay_ms - DELAY_MS) < 1.0
 
