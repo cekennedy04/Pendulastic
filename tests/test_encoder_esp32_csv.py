@@ -19,8 +19,9 @@ def swing(n=3000, t0_us=5_000_000, amp_deg=40.0, f_hz=0.9):
     return t, c
 
 
-def test_round_trip_gives_degrees_and_seconds(tmp_path):
-    t, c = swing()
+@pytest.mark.parametrize("f_hz", [0.9, 1.25])
+def test_round_trip_gives_degrees_and_seconds(tmp_path, f_hz):
+    t, c = swing(f_hz=f_hz)
     p = tmp_path / "pf1204_001.csv"
     write_esp32_csv(p, t, c, counts_per_rev=CPR)
     tr = read_encoder(p, "esp32_csv")

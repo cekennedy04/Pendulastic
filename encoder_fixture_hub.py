@@ -553,8 +553,9 @@ class SerialLink(Link):
 
 class SimLink(Link):
     """A made-up board: the arm is held at 40 degrees, released 2 s after each recording starts
-    and swings at 0.9 Hz. Its clock is deliberately offset from the laptop's."""
+    and swings at SWING_HZ (the 250 mm arm, estimated). Its clock is deliberately offset from the laptop's."""
     firmware = "simulated"
+    SWING_HZ = 1.25
     counts_per_rev = 2400
 
     def __init__(self, hold_s=2.0):
@@ -574,7 +575,7 @@ class SimLink(Link):
         if self._release_us is None or t_us < self._release_us:
             return 40.0
         s = (t_us - self._release_us) / 1e6
-        return 40.0 * math.exp(-s / 8.0) * math.cos(2 * math.pi * 0.9 * s)
+        return 40.0 * math.exp(-s / 8.0) * math.cos(2 * math.pi * self.SWING_HZ * s)
 
     def _reader(self):
         while self._run:

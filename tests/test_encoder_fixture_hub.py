@@ -128,10 +128,12 @@ def test_upload_for_an_unknown_recording_is_refused(tmp_path):
     assert asyncio.run(_session(tmp_path, body)) == 400
 
 
-def test_whole_chain_recovers_a_known_phone_delay(tmp_path):
+@pytest.mark.parametrize("swing_hz", [0.9, 1.25])
+def test_whole_chain_recovers_a_known_phone_delay(tmp_path, monkeypatch, swing_hz):
     """A pretend phone with its own clock records a swing 23 ms late. The hub must hand back
     23 ms, within the bound it states, using only the exchanges and the two recordings."""
     DELAY, PHONE_CLOCK = 23.0, 777_000.0
+    monkeypatch.setattr(H.SimLink, "SWING_HZ", swing_hz)
 
     def phone_now():
         return time.perf_counter() * 1000.0 + PHONE_CLOCK

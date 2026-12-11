@@ -14,11 +14,11 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
 - Orange 3806-OPTI-600-AB-OC encoder (0.15 deg per count: pilot only).
 - A small board, USB to the laptop. Any Arduino-compatible board works; the one on hand is
   believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
-- Printed bracket, arm and armband block (`fixture_cad/`, branch
-  `feat/fixture-printed-pilot`). The arm hangs on the encoder itself: phone only, no weights.
+- Printed bracket and one-piece arm (`fixture_cad/`). The arm hangs on the encoder itself: phone
+  only, no weights.
 - The bracket sits on the table top at a corner, its lip against the front edge, held by one
-  ordinary C-clamp over the SIDE edge (never the front edge: the arm hits it). Unclamped, it tips off
-  the table once the arm and phone are on.
+  ordinary C-clamp over the SIDE edge, 60 mm back from the front (the printed circle), never the
+  front edge: the arm hits it. Unclamped, it can tip off the table once the arm and phone are on.
 
 ## Boards
 
@@ -108,10 +108,10 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 
 ## Checks before the first real recording
 
-- [ ] C-clamp tight, before the arm goes on: push the top of the bracket by hand; it must not shift
-      or rock. Again after the first half hour, at the start of every session and after every 10
-      swings. Press Zero again afterwards. Swings with the bracket held by hand or only by towels do
-      not count: if it tilts 1 deg, the reference angle is 1 deg wrong and nothing shows it.
+- [ ] C-clamp snug, before the arm goes on: push the top of the bracket by hand. The plate may bend
+      about 1 mm and spring back; the foot must not slide, lift or rock. Again after the first half
+      hour, at the start of every session and every 10 swings. Press Zero again afterwards. Pencil
+      line on the table along the foot. Swings with the bracket held by hand do not count.
 - [ ] Arm hanging still: press Zero. The page reads 0.0 deg and stays there.
 - [ ] Turn the arm exactly one full turn against a mark: the page reads 360.0 or -360.0 deg.
 - [ ] Turn it back: the page returns to 0.0 deg (no lost counts).
@@ -126,7 +126,7 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
       board clock's 71.6 minute wrap.
 - [ ] Hold the block still at about 40 deg: the page and an inclinometer laid on the arm agree.
 - [ ] Every session, first swing: a 40 deg release (20 if the arm sits more than 6 mm out) left
-      to ring down. Note the swing size 30 s after release. More than 20 % smaller than in the
+      to ring down. Note how many seconds until the swings are under 10 deg. More than 20 % shorter than in the
       first session, or the shaft rough or ticking when turned slowly by hand: stop (the
       encoder's bearing carries the arm).
 - [ ] Shortest round trip on the page: note it. It limits how tight the delay bound can be.
@@ -174,9 +174,12 @@ stick after every session. No participant data is involved.
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- One fixed arm length, 400 mm from the shaft centre to the tip (two printed pieces, dowelled and
-  cable-tied), not the 500 mm the plan describes. It swings at about 0.9 Hz with the phone on
-  (estimate). If the pen line across the arm joint breaks, the swings since it was drawn do not count.
+- One fixed arm, 230 mm from the shaft centre to the tip, not the 500 mm the plan describes. It
+  swings at about 1.25 Hz with the phone on and peaks at about 300 deg/s from 40 deg (calculated with
+  guessed weights). How many swings it gives depends on the bearing's friction, not yet measured.
+- Every recording: the arm's resting angle before the lift and after it stops must agree within one
+  count (0.15 deg), and the pencil line must still match the foot; otherwise the swing is void. A
+  bracket that flexes and springs back during the swing is not caught by this.
 - Releases from 20 and 40 deg only; 60 deg waits for the metal pivot.
 - The delay bound includes Wi-Fi, the laptop and USB. Its size on real hardware is not known.
 - Only hardware can show: that the internal pull-ups are strong enough for this encoder at
