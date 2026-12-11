@@ -14,7 +14,7 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
 - Orange 3806-OPTI-600-AB-OC encoder (0.15 deg per count: pilot only).
 - A small board, USB to the laptop. Any Arduino-compatible board works; the one on hand is
   believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
-- Printed bracket and one-piece arm (`fixture_cad/`). The arm hangs on the encoder itself: phone
+- Printed bracket and two-piece arm (`fixture_cad/`). The arm hangs on the encoder itself: phone
   only, no weights.
 - The bracket sits on the table top at a corner, its lip against the front edge, held by one
   ordinary C-clamp over the SIDE edge, 60 mm back from the front (the printed circle), never the
@@ -174,9 +174,10 @@ stick after every session. No participant data is involved.
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- One fixed arm, 230 mm from the shaft centre to the tip, not the 500 mm the plan describes. It
-  swings at about 1.25 Hz with the phone on and peaks at about 300 deg/s from 40 deg (calculated with
-  guessed weights). How many swings it gives depends on the bearing's friction, not yet measured.
+- One fixed arm length, 390 mm from the shaft centre to the tip (two printed pieces, dowelled and
+  cable-tied), not the 500 mm the plan describes. It swings at about 0.9 Hz with the phone on and
+  peaks at about 220 deg/s from 40 deg (calculated with guessed weights). If the pen line across the
+  arm joint breaks, the swings since it was drawn do not count.
 - Every recording: the arm's resting angle before the lift and after it stops must agree within one
   count (0.15 deg), and the pencil line must still match the foot; otherwise the swing is void. A
   bracket that flexes and springs back during the swing is not caught by this.
