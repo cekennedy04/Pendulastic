@@ -27,7 +27,7 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    decisions"). The analysis refuses or flags a session without them.
 3. **Supervisor: confirm or change the acceptance limits** before session S1. As proposed
    they fail a perfect synthetic sensor on A5, A7 and Z*.
-4. **Print the two fixture parts (version 11, #171) and run the pilot checks**
+4. **Print the fixture parts (version 12, #173) and run the pilot checks**
    (`fixture_cad/PRINT_GUIDE.txt`, `docs/bench/ENCODER_PENDULUM_PILOT_RUN_SHEET.md`), then
    **pilot P0 and S1** on the free pendulum (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`).
    Nothing has been printed, and no board or phone has run the fixture programs. No bench
@@ -175,16 +175,24 @@ Older, still open:
     `fixture_firmware/encoder_logger` (board program 1.2.0, any Arduino-compatible board),
     `usb_kit/build_usb.py` (copy for another computer; `--replace` updates in place and
     keeps recordings). Run against a simulated encoder and a simulated board only.
-  - **Printed parts, version 11 (#171, merged 2026-12-11; replaces version 9, #166):** two
-    parts in `fixture_cad/`, a plain bracket (170 x 78 x 126 mm) and a one-piece arm (250 mm,
-    230 mm from the shaft centre to the tip, `arm.stl` or `arm_M4.stl`). The bracket sits on
-    a table corner, its lip against the front edge, held by one ordinary C-clamp over the
-    side edge. The printed clamp, the two-piece arm and its pins are gone.
+  - **Printed parts, version 12 (#173, merged 2026-12-11; replaces version 11, #171, and
+    version 9, #166):** in `fixture_cad/`, a plain bracket (170 x 78 x 126 mm) and an arm in
+    two 240 mm pieces (`arm.stl` or `arm_M4.stl`, and `arm_lower.stl` with the phone block
+    at its tip), joined by two pins and two cable ties: 390 mm from the shaft centre to the
+    tip. The pin holes are drilled through both pieces together after tying. The bracket
+    sits on a table corner, its lip against the front edge, held by one ordinary C-clamp
+    over the side edge. There is no printed clamp. Version 11's one-piece 250 mm arm was
+    dropped the same day (owner: the arm has to be long).
   - **Checked in CAD only:** `fixture_cad/fit_check.py` finds nothing overlapping and 1 mm of
     air round the swing. That 1 mm assumes a size for the metal disc on the encoder, which
     has not been measured.
-  - **Estimates, from guessed weights:** about 1.25 swings a second and about 300 deg/s at
+  - **Estimates, from guessed weights:** about 0.9 swings a second and about 220 deg/s at
     the bottom from 40 deg. How many swings the arm gives is unknown.
+  - **Open, from the independent review of version 12:** the coupling on the encoder has not
+    been measured. If it holds the arm more than 6 mm off the plate, releases are from 20
+    deg only (owner deferred this until she measures it). The table's front face must be
+    clear where the arm swings. The bearing load is estimated at 80 to 90 % of the
+    encoder's rating with the arm 6 mm off the plate.
   - **Limits:** phone only, no weights (the encoder's own bearing carries the arm); releases
     from 20 and 40 deg only; unclamped, the bracket can tip off the table once the arm and
     phone are on; a bracket that tilts and springs back during a swing is not caught by the
@@ -413,7 +421,8 @@ Older, still open:
   request).
 - **`excluded_trials.json` and `trial_quality_tags.json` are local only (#167).** They are
   ignored by git and found through `pt_report_common.registry_path`. Never commit them.
-- **PR #171 (merged 2026-12-11): fixture version 11.** See 1a.
+- **PR #173 (merged 2026-12-11): fixture version 12**, replacing version 11 (#171, merged the
+  same day). See 1a.
 - **PR #168 (merged 2026-12-11): Pendulastic Lateral**, a separate app in `webapp-lateral/`
   with lateral swing as an eighth PT parameter. Branch
   `claude/pendulastic-lateral-179691573112290`. No deploy is recorded here; see 2.3 and "Next" item 6.
@@ -678,7 +687,7 @@ History is in `docs/reports/` and the PRs. One line each.
 - **#137** corpus replay clock (merged 2026-11-27). **#136, #134, #133, #135** smoothing
   cost and benefit, encoder analysis, live-result fix, control PT distribution (merged
   2026-11-30).
-- **#157 to #160, #162** encoder fixture programs and the USB copy. **#166, #171** printed
-  fixture parts, version 9 then version 11 (merged 2026-12-11).
+- **#157 to #160, #162** encoder fixture programs and the USB copy. **#166, #171, #173** printed
+  fixture parts, versions 9, 11 and 12 (12 is current, merged 2026-12-11).
 - **#165, #167** reports, drafts and per-trial files taken out of the repo (2026-12-09).
 - Rejected: the onset release detector port (fixes 12 corpus trials, breaks 2).
