@@ -33,7 +33,7 @@ FIXING THE BRACKET TO THE TABLE (before the first swing of every session)
   Clamp it BEFORE the arm goes on: with the arm and phone on it can tip off the table.
   Check it at the start of EVERY session and every 10 swings. In every recording, the angle with the
   arm hanging still must be the same (within 0.15) before and after; if not, do not count it.
-  Holding it by hand is for setting up only. Full steps are in PRINT_GUIDE.txt, with the print files.
+  Holding it by hand is for setting up only; with the arm on, it tips over unclamped. Full steps are in PRINT_GUIDE.txt, with the print files.
 
 BOARDS (name to give after --board)
   teensy40, teensy41                 1000 readings a second   3.3 V signals only
