@@ -16,11 +16,11 @@ and the phone (about 0.4 kg). That is a pilot shortcut: the approved design
 encoder with a separate shaft and bearings, and is still required before any weights go on.
 
 Hardware (owner, 2026-12-07: as little as possible): four M3 screws hold the arm to the
-encoder's disc, because any play there is a measurement error. The table clamp (owner,
-2026-12-08: a screw from below, like a table-top grinder) is printed too, screws and nuts
-(owner, 2026-12-09: no metal bolts).
-Everything else is printed or strapped: armband strap, cable ties. The rigid cradle (cradle + moving_jaw) is optional
-and is the only other part that needs screws.
+encoder's disc, because any play there is a measurement error. The bracket sits on the table top at a
+CORNER of the table and one ordinary C-clamp, over the table's side edge, holds it down (owner,
+2026-12-11: no printed clamp). The clamp must not go over the front edge: the arm swings there.
+Everything else is printed or strapped: armband strap, cable ties. The rigid cradle (cradle + moving_jaw)
+is optional and is the only other part that needs screws.
 
 Every dimension is a constant below; change it and re-run:
     python fixture_cad/pilot_parts.py                     # rewrites fixture_cad/stl/*.stl
@@ -49,36 +49,15 @@ FLANGE_HOLE_D = 3.4        # M3 clearance, GUESS: no datasheet covers the disc
 FIT = 0.4                  # printing clearance on bores
 
 # ── bench bracket ──
-BASE = (90.0, 130.0, 12.0) # along bench edge, into the bench, thickness (owner 2026-12-08: longer, was 70; 12 thick, was 8,
-                           # for the clamp load)
-JAW_DEPTH = 110.0          # how far the lower jaw reaches under the bench (was 50)
+FOOT_W, FOOT_D, FOOT_T = 170.0, 120.0, 12.0   # the foot on the table top: along the front edge, back from it, thick
+LIP_H = 15.0               # the front plate reaches this far below the table top and stops against the table's edge
+PLATE_W = 90.0             # the front plate above the foot
+LAND_X, LAND_Y = 66.0, 60.0        # centre of each clamp spot: either side of the encoder, back from the table's edge
+LAND_D, LAND_DEPTH = 32.0, 1.5     # its shallow dish, so the clamp's pad cannot walk
+RIB_X, RIB_T, RIB_H, RIB_L = 42.0, 8.0, 44.0, 70.0   # the two ribs that stiffen the plate, from its back along the foot
 RING_DEPTH = 30.0          # the V block under the encoder, front to back
-JAW_DROP = 80.0            # bench top to the lower jaw (was 62): tables from about 10 to 70 mm thick
-JAW_T = 24.0               # lower jaw thickness: an 18 mm printed nut with 6 mm of solid plastic under it
-WEB_BACK = 8.0             # the hook's web is this much thicker towards the table, below the table top only
-                           # (forwards would eat the arm's clearance); the table edge stops against it
-# Table clamp: two printed screws, the knob part of the screw, come up through the lower jaw and
-# press a pad on the underside of the table. Each turns in a separate printed nut that drops into
-# a hex pocket in the top of the jaw; the load pushes the nut DOWN onto solid plastic. The nut is
-# separate because the bracket prints on its side, which would leave a thread in it rough, and so
-# that a bad thread costs a small nut and not the bracket.
-CLAMP_X, CLAMP_Y = 24.0, 30.0      # two screws, this far either side of centre and in from the bracket's front.
-# Close to the web: the bending in the hook is the screw's force x its distance to the web. The
-# 32 mm pad still lands 6 mm in from the table edge.
-SCREW_D, SCREW_P, SCREW_DEPTH = 18.0, 5.0, 1.5   # thread: 45 degree flanks, so it prints upright without support
-SCREW_GAP = 0.4                    # clearance on the radius between screw and nut
-SCREW_LEN = 94.0                   # knob to tip: the knob still clears the jaw on a 10 mm table
-SPIGOT_D, SPIGOT_L = 10.0, 5.0     # plain tip that sits in the pad
-KNOB_D, KNOB_H = 40.0, 14.0
-LEAD_IN = 1.8                      # the thread's tapered end, below the spigot
-NUT_AF, NUT_H = 28.0, 18.0         # 3.2 full turns engaged
-NUT_FIT = 1.0                      # the pocket is this much wider than the nut across flats (0.5 a side). Generous:
-                                   # the bracket prints on its side, so the pocket's sides come out rough, and the
-                                   # nut only has to be kept from turning
-POCKET_TOP = 17.0                  # the pocket's roof as printed (+x side): 45 degree slopes up to a 12 mm flat bridge
-HOOK_GUSSET = 6.0                  # 45 degree fillet where the lower jaw meets the web, the hook's most loaded corner
-PLATE_T_FRONT = 6.0        # front plate: encoder stop, and the web down to the lower jaw
-V_APEX_Z = BASE[2] + 6.0                         # bottom of the V the encoder body rests in
+PLATE_T_FRONT = 6.0        # front plate: encoder stop, and the lip over the table edge
+V_APEX_Z = FOOT_T + 6.0                          # bottom of the V the encoder body rests in
 AXIS_Z = V_APEX_Z + (ENC_BODY_D / 2) * math.sqrt(2.0)   # shaft height for a 38 mm body (35-41 mm bodies sit +/-2 mm)
 SLOT_R = (6.5, 14.5)       # the hub's slots take a 4-hole disc with opposite holes 13 to 29 mm apart
 
@@ -119,53 +98,30 @@ PADDLE_AT = EXT_LEN - BAND_PLATE[1] / 2   # block centre, from the lower piece's
 BLOCK_TOP_MIN_R = HUB_D / 2 + 6.0  # the block's top edge stays below the arm's round hub, clear of the disc screws
 
 
-def _nut_pocket():
-    """What is cut out for a clamp nut, its floor at z = 0: a hexagon, with its +x end (the roof,
-    when the bracket prints on its side) opened out to 45 degree slopes and a short flat top."""
-    half = (NUT_AF + NUT_FIT) / 2
-    side = half * math.tan(math.pi / 6)                                 # half a hexagon side
-    rise = POCKET_TOP - side
-    return (cq.Workplane("XY").polyline([(-2 * side, 0), (-side, -half), (side, -half), (POCKET_TOP, -half + rise),
-                                         (POCKET_TOP, half - rise), (side, half), (-side, half)]).close().extrude(NUT_H))
-
-
-def nut_pocket_gauge():
-    """A block with one nut pocket, cut and printed the same way as the bracket's. Print it before
-    the bracket: if a clamp_nut does not drop in here, it will not drop into the bracket either."""
-    b = (cq.Workplane("XY").box(2 * POCKET_TOP + 8, NUT_AF + NUT_FIT + 8, NUT_H + 3, centered=(True, True, False))
-         .translate((0, 0, -3.0)))
-    return b.cut(_nut_pocket()).cut(cq.Workplane("XY").workplane(offset=-3).circle(SCREW_D / 2 + 1.0).extrude(3))
-
-
 def bracket():
     """One piece, no screws, and no dimension of the encoder has to be exact: the body lies in a
     V (any diameter from 35 to 41 mm centres itself) with its face against the front plate, held
-    down by two cable ties through the tunnels under the V. The bracket hooks over the table
-    edge and is clamped from below by two printed screws. There is no release stop (2026-12-08): a
-    stop near the shaft turns any push on the arm into a load on the encoder's bearing about 8
-    times larger, so the arm is lifted to the angle shown live on the hub page instead.
-    Print it lying on its side, the +x side up (the nut pockets' roofs are shaped for that side)."""
-    bx, by, bz = BASE
-    base = cq.Workplane("XY").box(bx, by, bz, centered=(True, False, False)).translate((0, -by, 0))
-    vee_top = V_APEX_Z + 16.0
-    clip = (cq.Workplane("XY").box(56.0, RING_DEPTH, vee_top - bz, centered=(True, False, False))
-            .translate((0, -RING_DEPTH, bz)))
-    front = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, bz + JAW_DROP + JAW_T, centered=(True, False, False))
-             .translate((0, 0, -JAW_DROP - JAW_T)))                     # web, bench edge to lower jaw
-    back = (cq.Workplane("XY").box(bx, WEB_BACK, JAW_DROP + JAW_T, centered=(True, False, False))
-            .translate((0, -WEB_BACK, -JAW_DROP - JAW_T)))              # the same web, thickened towards the table
-    plate = (cq.Workplane("XY").box(bx, PLATE_T_FRONT, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - bz, centered=(True, False, False))
-             .translate((0, 0, bz)))
-    jaw = (cq.Workplane("XY").box(bx, JAW_DEPTH + PLATE_T_FRONT, JAW_T, centered=(True, False, False))
-           .translate((0, -JAW_DEPTH, -JAW_DROP - JAW_T)))
-    gusset = (cq.Workplane("YZ").polyline([(-WEB_BACK, -JAW_DROP), (-WEB_BACK - HOOK_GUSSET, -JAW_DROP),
-                                            (-WEB_BACK, -JAW_DROP + HOOK_GUSSET)]).close()
-              .extrude(bx).translate((-bx / 2, 0, 0)))
-    body = base.union(clip).union(front).union(back).union(plate).union(jaw).union(gusset)
-    for x in (-CLAMP_X, CLAMP_X):                                       # clamp screws and their nut pockets
-        body = body.cut(cq.Workplane("XY").workplane(offset=-JAW_DROP - JAW_T).center(x, -CLAMP_Y)
-                        .circle(SCREW_D / 2 + 1.0).extrude(JAW_T))
-        body = body.cut(_nut_pocket().translate((x, -CLAMP_Y, -JAW_DROP - NUT_H)))
+    down by two cable ties through the tunnels under the V. The flat foot sits on the table top, the
+    lip below it stops against the table's edge, and one C-clamp presses on either dished clamp
+    spot. There is no release stop (2026-12-08): a stop near the shaft turns any push on the arm
+    into a load on the encoder's bearing about 8 times larger, so the arm is lifted to the
+    angle shown live on the hub page instead. Prints standing on its front plate, no supports."""
+    t = PLATE_T_FRONT
+    foot = cq.Workplane("XY").box(FOOT_W, FOOT_D + t, FOOT_T, centered=(True, False, False)).translate((0, -FOOT_D, 0))
+    lip = cq.Workplane("XY").box(FOOT_W, t, LIP_H, centered=(True, False, False)).translate((0, 0, -LIP_H))
+    clip = (cq.Workplane("XY").box(56.0, RING_DEPTH, V_APEX_Z + 16.0 - FOOT_T, centered=(True, False, False))
+            .translate((0, -RING_DEPTH, FOOT_T)))
+    plate = (cq.Workplane("XY").box(PLATE_W, t, AXIS_Z + ENC_BOSS_D / 2 + 8.0 - FOOT_T, centered=(True, False, False))
+             .translate((0, 0, FOOT_T)))
+    body = foot.union(lip).union(clip).union(plate)
+    for sx in (-1, 1):
+        rib = (cq.Workplane("YZ").polyline([(1.0, FOOT_T - 1), (1.0, FOOT_T + RIB_H), (0, FOOT_T + RIB_H),
+                                            (-RIB_L, FOOT_T), (-RIB_L, FOOT_T - 1)]).close()
+               .extrude(RIB_T / 2, both=True).translate((sx * (RIB_X - RIB_T / 2 + 2), 0, 0)))
+        body = body.union(rib)
+        dish = cq.Solid.makeCone(LAND_D / 2 - LAND_DEPTH, LAND_D / 2, LAND_DEPTH,
+                                 cq.Vector(sx * LAND_X, -LAND_Y, FOOT_T - LAND_DEPTH), cq.Vector(0, 0, 1))
+        body = body.cut(cq.Workplane("XY").add(dish))                   # sloped sides: they print without support
     vee = (cq.Workplane("XZ").polyline([(0, V_APEX_Z), (40, V_APEX_Z + 40), (-40, V_APEX_Z + 40)]).close()
            .extrude(RING_DEPTH + 1))                                    # 90 degree V: any round body centres itself
     body = body.cut(vee)
@@ -173,8 +129,8 @@ def bracket():
         body = body.cut(cq.Workplane("XZ").center(0, AXIS_Z + dz).circle((ENC_BOSS_D + 4.0) / 2)
                         .extrude(-PLATE_T_FRONT - 1))
     for yc in (-7.0, -23.0):                                            # two tunnels, a cable tie in each, so the
-        body = body.cut(cq.Workplane("XY").box(bx + 2, 7.0, 3.0, centered=(True, False, False))   # body cannot
-                        .translate((0, yc - 3.5, bz + 1.0)))            # pitch in the V as the arm swings
+        body = body.cut(cq.Workplane("XY").box(60.0, 7.0, 3.0, centered=(True, False, False))   # body cannot
+                        .translate((0, yc - 3.5, FOOT_T + 1.0)))            # pitch in the V as the arm swings
     return body
 
 
@@ -196,95 +152,6 @@ def _tie_groove(y, on_top):
     z0 = ARM_T - TIE_DEPTH if on_top else 0.0
     return g.union(cq.Workplane("XY").center(0, y).rect(ARM_W + 2, TIE_W).extrude(TIE_DEPTH)
                    .translate((0, 0, z0)))
-
-
-def clamp_pad():
-    """Sits on the tip of a clamp screw so the screw does not mark the table. Print hole-up."""
-    return (cq.Workplane("XY").circle(16.0).extrude(8.0).faces(">Z").edges().chamfer(1.0)
-            .cut(cq.Workplane("XY").workplane(offset=4.0).circle(SPIGOT_D / 2 + FIT).extrude(4.0)))
-
-
-def _thread(z0, z1, gap=0.0):
-    """A threaded rod from z0 to z1 (gap > 0: fattened all round, to cut a nut with). The helix
-    always starts from a whole pitch, so any two threads are in step when moved by whole pitches."""
-    rc = SCREW_D / 2 - SCREW_DEPTH + gap                                 # root radius
-    ro = SCREW_D / 2 + gap
-    flat = SCREW_P / 2 - SCREW_DEPTH                                    # flat on the crest
-    inside = 0.4                                                        # the ridge starts inside the core
-    hw_out, hw_in = flat / 2, flat / 2 + SCREW_DEPTH                    # 45 degree flanks
-    start = (math.floor(z0 / SCREW_P) - 1) * SCREW_P
-    height = (math.ceil((z1 - start) / SCREW_P) + 1) * SCREW_P
-    corners = [(rc - inside, -hw_in), (rc, -hw_in), (ro, -hw_out), (ro, hw_out), (rc, hw_in), (rc - inside, hw_in)]
-    rails = [cq.Wire.makeHelix(SCREW_P, height, rad).translate(cq.Vector(0, 0, start + dz)) for rad, dz in corners]
-    faces = [cq.Face.makeRuledSurface(rails[k], rails[(k + 1) % 6]) for k in range(6)]
-    for end in (0.0, 1.0):                                              # close the two ends of the ridge
-        faces.append(cq.Face.makeFromWires(cq.Wire.makePolygon([w.positionAt(end) for w in rails], close=True)))
-    ridge = cq.Workplane(cq.Solid.makeSolid(cq.Shell.makeShell(faces)).fix())
-    if ridge.val().Volume() < 0:
-        ridge = cq.Workplane(cq.Solid(ridge.val().wrapped.Reversed()))
-    core = cq.Workplane("XY").workplane(offset=z0).circle(rc).extrude(z1 - z0)
-    keep = cq.Workplane("XY").workplane(offset=z0).circle(ro + 1).extrude(z1 - z0)
-    return core.union(ridge.intersect(keep))
-
-
-def clamp_screw(length=SCREW_LEN):
-    """Clamp screw and its knob in one. Knob underside at z = 0. Print standing on the knob."""
-    k = cq.Workplane("XY").circle(KNOB_D / 2).extrude(KNOB_H)
-    for i in range(8):
-        t = 2 * math.pi * i / 8
-        k = k.cut(cq.Workplane("XY").center((KNOB_D / 2 + 3) * math.cos(t), (KNOB_D / 2 + 3) * math.sin(t))
-                  .circle(6.0).extrude(KNOB_H))
-    top = KNOB_H + length - SPIGOT_L
-    rod = _thread(KNOB_H - 1.0, top)
-    lead = cq.Workplane("XY").circle(SCREW_D / 2 + 1).extrude(top).faces(">Z").chamfer(LEAD_IN + 1.0)   # lead-in
-    spigot = cq.Workplane("XY").workplane(offset=top - 1).circle(SPIGOT_D / 2).extrude(SPIGOT_L + 1).faces(">Z").chamfer(1.0)
-    return k.union(rod.intersect(lead)).union(spigot)
-
-
-def clamp_nut():
-    """Drops into the hex pocket in the lower jaw. Print flat."""
-    n = cq.Workplane("XY").polygon(6, NUT_AF / math.cos(math.pi / 6)).extrude(NUT_H)
-    n = n.cut(_thread(-SCREW_P, NUT_H + SCREW_P, SCREW_GAP))
-    ro = SCREW_D / 2 + SCREW_GAP                                         # lead-in, both faces
-    for z, h in ((0.0, 1.0), (NUT_H, -1.0)):
-        n = n.cut(cq.Workplane("XY").add(cq.Solid.makeCone(ro + 0.3, ro - 0.7, 1.0, cq.Vector(0, 0, z), cq.Vector(0, 0, h))))
-    return n
-
-
-def clamp_in_place(x, bench_thick, plain=False):
-    """One side of the table clamp, tightened on a table this thick: (pad, screw, nut). plain:
-    screw and nut as solid envelopes without threads, quick and safe for collision booleans."""
-    tip = -bench_thick - 4.0                                             # on the floor of the pad's hole
-    foot, seat = tip - SCREW_LEN - KNOB_H, -JAW_DROP - NUT_H             # knob's underside; the nut's
-    if plain:
-        screw = (cq.Workplane("XY").circle(KNOB_D / 2).extrude(KNOB_H)
-                 .union(cq.Workplane("XY").circle(SCREW_D / 2).extrude(KNOB_H + SCREW_LEN - SPIGOT_L))
-                 .union(cq.Workplane("XY").circle(SPIGOT_D / 2).extrude(KNOB_H + SCREW_LEN)))
-        nut = cq.Workplane("XY").polygon(6, NUT_AF / math.cos(math.pi / 6)).extrude(NUT_H)
-    else:
-        turn = 360.0 * ((foot - seat) % SCREW_P) / SCREW_P               # so the two threads mesh
-        screw = clamp_screw().rotate((0, 0, 0), (0, 0, 1), turn)
-        nut = clamp_nut()
-    return (clamp_pad().rotate((0, 0, 0), (1, 0, 0), 180).translate((x, -CLAMP_Y, -bench_thick)),
-            screw.translate((x, -CLAMP_Y, foot)), nut.translate((x, -CLAMP_Y, seat)))
-
-
-def thread_engaged(bench_thick):
-    """Length of full thread the screw and nut share on a table this thick."""
-    tip = -bench_thick - 4.0
-    return (min(-JAW_DROP - 1.0, tip - SPIGOT_L - LEAD_IN)
-            - max(-JAW_DROP - NUT_H + 1.0, tip - SCREW_LEN))
-
-
-def thread_test_screw():
-    """A short screw to try in a clamp_nut before printing anything else."""
-    return clamp_screw(35.0)
-
-
-def spacer(thick):
-    def make():
-        return cq.Workplane("XY").box(50.0, 40.0, thick, centered=(True, True, False))
-    return make
 
 
 def arm(screw_d=FLANGE_HOLE_D):
@@ -415,21 +282,18 @@ def fit_gauge():
 
 
 PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension,
-         "cradle": cradle, "moving_jaw": moving_jaw, "clamp_pad": clamp_pad, "clamp_screw": clamp_screw,
-         "clamp_nut": clamp_nut, "thread_test_screw": thread_test_screw, "nut_pocket_gauge": nut_pocket_gauge,
-         "joint_pin": joint_pin, "joint_pin_thick": lambda: joint_pin(JOINT_D[0]),
-         "spacer_10": spacer(10.0), "spacer_20": spacer(20.0)}
+         "cradle": cradle, "moving_jaw": moving_jaw, "joint_pin": joint_pin,
+         "joint_pin_thick": lambda: joint_pin(JOINT_D[0])}
 
 #: In the print set, parts that are not needed to start go in these folders.
-SUBFOLDER = {"fit_gauge": "optional", "spacer_10": "optional", "spacer_20": "optional",
-             "cradle": "optional_rigid_phone_holder", "moving_jaw": "optional_rigid_phone_holder"}
+SUBFOLDER = {"fit_gauge": "optional", "cradle": "optional_rigid_phone_holder", "moving_jaw": "optional_rigid_phone_holder"}
 
 
 def printable(name):
     """A part the way up it prints, its lowest point on the bed."""
     w = PARTS[name]()
-    if name in ("bracket", "nut_pocket_gauge"):
-        w = w.rotate((0, 0, 0), (0, 1, 0), -90)                         # +x up
+    if name == "bracket":
+        w = w.rotate((0, 0, 0), (1, 0, 0), -90)                         # on its front plate, the foot standing up
     if name == "arm_lower":
         w = w.rotate((0, 0, 0), (1, 0, 0), 180)                         # back down, lip up
     return w.translate((0, 0, -w.val().BoundingBox().zmin))

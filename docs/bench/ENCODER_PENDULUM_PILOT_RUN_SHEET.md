@@ -16,8 +16,9 @@ Test plan: `docs/plans/2026-11-18-001-plan-free-pendulum-encoder-weight-validati
   believed to be a Teensy 4.0 on a lab-made carrier board (not yet confirmed over USB).
 - Printed bracket, arm and armband block (`fixture_cad/`, branch
   `feat/fixture-printed-pilot`). The arm hangs on the encoder itself: phone only, no weights.
-- The bracket hooks over the table edge (10 to 70 mm thick) and is clamped from below by two
-  printed screws in printed nuts, a pad on each tip. Finger tight. The clamp is untested.
+- The bracket sits on the table top at a corner, its lip against the front edge, held by one
+  ordinary C-clamp over the SIDE edge (never the front edge: the arm hits it). Unclamped, it tips off
+  the table once the arm and phone are on.
 
 ## Boards
 
@@ -107,9 +108,10 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 
 ## Checks before the first real recording
 
-- [ ] Clamp tight: tighten both clamp screws with the fingertips, then push the top of the bracket
-      by hand; it must not shift or rock. Again after the first half hour, at the start of every
-      session and after every 10 swings (printed threads relax). Press Zero again afterwards.
+- [ ] C-clamp tight, before the arm goes on: push the top of the bracket by hand; it must not shift
+      or rock. Again after the first half hour, at the start of every session and after every 10
+      swings. Press Zero again afterwards. Swings with the bracket held by hand or only by towels do
+      not count: if it tilts 1 deg, the reference angle is 1 deg wrong and nothing shows it.
 - [ ] Arm hanging still: press Zero. The page reads 0.0 deg and stays there.
 - [ ] Turn the arm exactly one full turn against a mark: the page reads 360.0 or -360.0 deg.
 - [ ] Turn it back: the page returns to 0.0 deg (no lost counts).

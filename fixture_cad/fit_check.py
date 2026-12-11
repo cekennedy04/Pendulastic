@@ -3,8 +3,8 @@
     python fixture_cad/fit_check.py            # exit code 1 if anything is wrong
 
 Three checks, then the same checks on a fixture spoiled on purpose, which must FAIL:
-  fit     overlap (mm3) of every pair of arm, block, phone and dowels, and of every pair of
-          standing parts with the clamp tightened on a 10, 30 and 70 mm table
+  fit     overlap (mm3) of every pair of arm, block, phone and dowels, and of bracket, encoder,
+          table (15, 30 and 70 mm thick) and C-clamp, the clamp on either side
   swing   smallest air gap (mm) between anything that swings and anything that stands still,
           every 15 degrees from -90 to +90
   joint   the two arm pieces can be joined in exactly one way
@@ -12,8 +12,9 @@ Three checks, then the same checks on a fixture spoiled on purpose, which must F
 The swing gap is only as good as the metal disc on the encoder, which NOBODY HAS MEASURED: how far
 it holds the arm off the bracket's front plate is the gap. It is taken here as a 30 mm disc 3 thick
 with 1 mm of air behind it (what the print guide asks for), at the nearest and the furthest the
-shaft allows. The armband strap and the tie buckles are plain boxes. Not modelled: the
-cable, screw heads other than the disc's, printing error, the rigid cradle, the spacers.
+shaft allows. The armband strap, the tie buckles and the C-clamp are plain boxes. The clamp is drawn
+over the table's side edge, where the print guide says to put it, its spine 35 deep. Not modelled: the
+cable, screw heads other than the disc's, printing error, the rigid cradle.
 """
 import itertools
 import math
@@ -75,17 +76,29 @@ def attached(arm_y):
     return {"disc": disc, "tie_buckles": buckles, "strap": strap}
 
 
-def static(bench_thick=30.0, clamp=False):
+def c_clamp(side, bench_thick):
+    """A roomy C-clamp over the table's side edge (side = 1 or -1), its screw below the table."""
+    x, y, edge = P.LAND_X, -P.LAND_Y, P.FOOT_W / 2 + 2.0
+    top, under = P.FOOT_T - P.LAND_DEPTH, -bench_thick
+    c = cq.Workplane("XY").center(x, y).circle(12.0).extrude(15.0).translate((0, 0, top))           # fixed pad
+    c = c.union(cq.Workplane("XY").box(edge + 35 - x + 12, 25, 25, centered=(False, True, False)).translate((x - 12, y, top + 15)))
+    c = c.union(cq.Workplane("XY").box(35, 25, top + 40 - under + 60, centered=(False, True, False)).translate((edge, y, under - 60)))
+    c = c.union(cq.Workplane("XY").box(edge + 35 - x + 12, 25, 25, centered=(False, True, False)).translate((x - 12, y, under - 60)))
+    c = c.union(cq.Workplane("XY").center(x, y).circle(12.0).extrude(-160.0).translate((0, 0, under)))            # screw
+    return c if side > 0 else c.mirror("YZ")
+
+
+def static(bench_thick=30.0, clamp=False, side=1):
     az = P.AXIS_Z
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)
            .union(cq.Workplane("XZ").center(0, az).circle(P.ENC_BOSS_D / 2).extrude(-5.0))
            .union(cq.Workplane("XZ").center(0, az).circle(3.0).extrude(-SHAFT_END_Y)))
-    bench = (cq.Workplane("XY").box(400, 300, bench_thick, centered=(True, False, False))
-             .translate((0, -300 - P.WEB_BACK, -bench_thick)))            # its edge against the thickened web
+    bench = cq.Workplane("XY").box(500, 300, bench_thick, centered=False).translate((P.FOOT_W / 2 - 500, -300, -bench_thick))
+    if side < 0:                                 # the table's corner: its side edge level with the foot's end
+        bench = bench.mirror("YZ")
     out = {"bracket": P.bracket(), "encoder": enc, "bench": bench}
-    if clamp:                                    # the table clamp, tightened (screw threads: see main)
-        for k, x in enumerate((-P.CLAMP_X, P.CLAMP_X)):
-            out[f"clamp_pad_{k}"], out[f"clamp_screw_{k}"], out[f"clamp_nut_{k}"] = P.clamp_in_place(x, bench_thick, plain=True)
+    if clamp:
+        out["c_clamp"] = c_clamp(side, bench_thick)
     return out
 
 
@@ -152,6 +165,18 @@ def ways_to_join(joint_x=P.JOINT_X, joint_d=P.JOINT_D):
     return ways
 
 
+def overhang(name):
+    """Area (mm2) of faces that hang over nothing at under 45 degrees when the part prints, the bed aside."""
+    import numpy as np
+    v, f = P.printable(name).val().tessellate(0.1)
+    v = np.array([p.toTuple() for p in v])
+    a = v[np.array(f)]
+    n = np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0])
+    size = np.linalg.norm(n, axis=1)
+    down = (n[:, 2] < -0.72 * size) & (a[:, :, 2].min(axis=1) > 0.3)
+    return float(size[down].sum() / 2)
+
+
 def spoiled():
     """The same checks on deliberate mistakes. Returns [(mistake, caught?, what the check said)]."""
     y, joint = ARM_Y_RANGE[0], list(P.JOINT_R)
@@ -162,15 +187,17 @@ def spoiled():
     tip = cq.Workplane("XZ").center(13.0, P.AXIS_Z).circle(1.5).extrude(-3.0).translate((0, y - DISC_T - 3.0, 0))
     gap, where, _ = swing_gap({"screw_tip": tip}, st)
     out.append(("disc screw 3 mm too long, poking out behind", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
-    knob = {"clamp_screw_0": st["clamp_screw_0"].translate((0, 60, 0))}
-    gap, where, _ = swing_gap(moving(y, P.EXT_TOP_R, P.PADDLE_AT, joint), knob)
-    out.append(("clamp moved 60 mm forward, under the arm", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
+    front = cq.Workplane("XY").box(35, 35, 130, centered=(True, False, True)).translate((70, 1, -25))
+    gap, where, _ = swing_gap(moving(y, P.EXT_TOP_R, P.PADDLE_AT, joint), {"c_clamp": front})
+    out.append(("C-clamp put over the FRONT edge of the table", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
+    ledge = {"bench": st["bench"].translate((0, 15, 0))}
+    gap, where, _ = swing_gap(moving(y, P.EXT_TOP_R, P.PADDLE_AT, joint), ledge)
+    out.append(("table top sticking out 15 mm past the lip", gap < MIN_AIR, f"gap {gap:.2f}, {where}"))
     bad = moving(y, P.EXT_TOP_R - 10, P.PADDLE_AT, joint)
     said = fit_problems(bad)
     out.append(("lower arm joined 10 mm too high", bool(said), "; ".join(said[:2])))
-    high = {"bracket": st["bracket"], "nut": st["clamp_nut_0"].translate((0, 0, -2))}
-    said = fit_problems(high)
-    out.append(("clamp nut 2 mm too low in its pocket", bool(said), "; ".join(said)))
+    said = fit_problems({"bracket": st["bracket"], "c_clamp": st["c_clamp"].translate((-30, 0, 0))})
+    out.append(("C-clamp pushed in onto the rib", bool(said), "; ".join(said)))
     n = len(ways_to_join(joint_x=(0.0, 0.0), joint_d=(4.5, 4.5)))
     out.append(("joint as it was in v8, both dowels alike", n != 1, f"{n} ways to join the arm pieces"))
     return out
@@ -182,22 +209,17 @@ def main():
         parts = moving(arm_y, P.EXT_TOP_R, P.PADDLE_AT, list(P.JOINT_R))
         problems += fit_problems(parts)
         gap, where, n = swing_gap({**parts, **attached(arm_y)}, static(30.0, clamp=True))
+        near, what, _ = swing_gap({**parts, **attached(arm_y)}, {"c_clamp": c_clamp(1, 30.0)})
+        print(f"swing, arm {arm_y - PLATE_FRONT_Y:.0f} off the plate: nearest to the C-clamp {near:.1f} mm ({what})")
         print(f"swing, arm {arm_y - PLATE_FRONT_Y:.0f} off the plate: smallest gap {gap:.2f} mm ({where}); {n} pairs measured")
         if gap < MIN_AIR or n == 0:
             problems.append(f"swing gap {gap:.2f} mm, {where}; {n} pairs measured")
     assert P.EXT_TOP_R + P.PADDLE_AT - P.BAND_PLATE[1] / 2 >= max(P.BLOCK_TOP_MIN_R, max(P.TIE_R) + 10.0)
-    for thick in (10.0, 30.0, 70.0):             # thinnest, typical and thickest table the clamp is meant for
-        # a screw is meant to be inside its own nut: that pair is measured below
-        own = [(f"clamp_screw_{k}", f"clamp_nut_{k}") for k in (0, 1)]
-        problems += [f"{thick:.0f} table: {t}" for t in fit_problems(static(thick, clamp=True), own)]
-        _, screw, nut = P.clamp_in_place(0.0, thick)
-        # A boolean between two threads can wrongly come out empty, so measure the gap instead.
-        gap, engaged = screw.val().distance(nut.val()), P.thread_engaged(thick)
-        knob = -thick - 4.0 - P.SCREW_LEN        # top of the knob, below the jaw: room for fingers
-        print(f"{thick:.0f} table: thread gap {gap:.2f}, {engaged / P.SCREW_P:.1f} full turns engaged, "
-              f"knob {-P.JAW_DROP - P.JAW_T - knob:.0f} below the jaw")
-        if gap < 0.2 or engaged < 3 * P.SCREW_P or knob > -P.JAW_DROP - P.JAW_T - 2.0:
-            problems.append(f"{thick:.0f} table: thread gap, engagement or knob room")
+    for thick, side in itertools.product((15.0, 30.0, 70.0), (1, -1)):
+        problems += [f"{thick:.0f} table: {t}" for t in fit_problems(static(thick, clamp=True, side=side))]
+    print(f"C-clamp needed: opens to the table's thickness + {P.FOOT_T - P.LAND_DEPTH:.1f} mm, throat at least "
+          f"{P.FOOT_W / 2 - P.LAND_X:.0f} mm with the foot's end level with the table's side edge")
+    print(f"unsupported overhang when printed: bracket {overhang('bracket'):.0f} mm2")
     ways = ways_to_join()
     print(f"ways to join the arm pieces: {len(ways)} {ways}")
     if ways != [(P.EXT_TOP_R, "")]:

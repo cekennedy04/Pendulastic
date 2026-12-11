@@ -27,14 +27,10 @@ def placed(radius=None, bench_thick=30.0):
     enc = (cq.Workplane("XZ").center(0, az).circle(P.ENC_BODY_D / 2).extrude(35.0)
            .union(cq.Workplane("XZ").center(0, az).circle(3.0).extrude(-ARM_Y))
            .union(cq.Workplane("XZ").center(0, az).circle(15.0).extrude(-3.0).translate((0, ARM_Y, 0))))
-    bench = cq.Workplane("XY").box(300, 160, bench_thick, centered=(True, False, False)).translate((0, -160 - P.WEB_BACK, -bench_thick))
-    # the two printed clamp screws, tightened until their pads meet the underside of the table
-    clamp = []
-    for k, cx in enumerate((-P.CLAMP_X, P.CLAMP_X)):
-        for part, w in zip(("pad", "screw", "nut"), P.clamp_in_place(cx, bench_thick)):
-            clamp.append((f"clamp {part} {k}", w, {"pad": "#e7b6d8", "screw": "#b279a2", "nut": "#eeca3b"}[part]))
-    return [("bench", bench, "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
-            *clamp, ("arm", arm, "#f58518"),
+    import fit_check as F
+    st = F.static(bench_thick, clamp=True)
+    return [("bench", st["bench"], "#d9d2c5"), ("bracket", P.bracket(), "#4c78a8"), ("encoder", enc, "#333333"),
+            ("c-clamp", st["c_clamp"], "#b279a2"), ("arm", arm, "#f58518"),
             ("arm extension", ext, "#e45756"), 
             ("phone", on_arm(phone), "#bab0ac")]
 
