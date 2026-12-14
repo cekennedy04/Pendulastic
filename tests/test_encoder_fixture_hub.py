@@ -217,6 +217,26 @@ def test_two_pages_pressing_stop_together_both_hear_it_was_saved(tmp_path):
     assert a["k"] == b["k"] == "stopped" and a["run"] == b["run"]
 
 
+def test_status_gives_the_running_start_id_and_a_second_stop_is_marked(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            started = await ws.receive_json(timeout=5)
+            async with s.get(url + "/status") as r:
+                during = await r.json()
+            await asyncio.sleep(0.3)
+            await ws.send_json({"k": "stop"})
+            await ws.receive_json(timeout=5)
+            await ws.send_json({"k": "stop"})                         # a second tap
+            again = await ws.receive_json(timeout=5)
+            async with s.get(url + "/status") as r:
+                after = await r.json()
+            return started, during, again, after
+    started, during, again, after = asyncio.run(_session(tmp_path, body))
+    assert during["run"] == started["run"] and after["run"] is None
+    assert again["k"] == "error" and again["nothing_to_stop"]
+
+
 def test_stop_without_start_and_double_start_are_refused(tmp_path):
     async def body(link, s, url):
         async with s.ws_connect(url + "/ws") as ws:

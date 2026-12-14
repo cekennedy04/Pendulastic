@@ -814,7 +814,9 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                     await tell_all({"k": "started", "trial": state["trial"], "run": state["run"]})
                 elif kind == "stop":
                     if not state["trial"]:
-                        raise HubError("nothing is recording")
+                        # Usually a second tap on Stop, after the first saved it: the page ignores it.
+                        await sock.send_json({"k": "error", "text": "nothing is recording", "nothing_to_stop": True})
+                        continue
                     run = state["run"]
                     try:
                         await stop()
@@ -859,7 +861,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
         return web.json_response({"connected": link.connected, "firmware": link.firmware, "board": link.describe(),
                                   "counts_per_rev": link.counts_per_rev, "count": count,
                                   "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"],
-                                  "last_saved": state["last"]})
+                                  "run": state["run"] if state["trial"] else None, "last_saved": state["last"]})
 
     async def upload(request):
         phone = await request.json()

@@ -47,6 +47,7 @@ const $ = id => document.getElementById(id);
 let ws, recording = false, motionOn = false, trial = null, run = null, wake = null;   // run: the hub's id of this Start
 let motion = [], hme = [], orientation = [], exchanges = [], bestRtt = Infinity;
 let seen = 0, noRate = 0, noStamp = 0, lastInterval = null;
+let clockStepMs = null;    // measured once, at Enable: measuring it holds the page up for 0.3 s
 let changedAt = 0;        // when Start or Stop last took effect: /status may lag behind it for a moment
 
 // How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
@@ -79,9 +80,7 @@ function connect() {
         // The last recording ended while this page's connection was down, and a new one has begun before
         // the page noticed: send its part now, from what was recorded up to here.
         const prev = snapshot();
-        fetch("/status").then(r => r.json()).then(s => {
-          if (s.last_saved && s.last_saved.run === prev.run) finish(s.last_saved, prev);
-        }).catch(() => {});
+        fetch("/status").then(r => r.json()).then(s => leftBehind(prev, s), () => leftBehind(prev, null));
       }
       trial = m.trial; run = m.run; recording = true; changedAt = performance.now(); motion = []; hme = []; orientation = []; exchanges = []; noStamp = 0; hidden = 0;
       $("start").disabled = true; $("stop").disabled = false;
@@ -93,6 +92,10 @@ function connect() {
       else say("Saved " + m.encoder_file + ". This page missed the start of that recording (its connection " +
                "dropped), so it has no phone part for it.", "bad");
     } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
+    else if (m.k === "error" && m.nothing_to_stop) {
+      // A second tap on Stop, or a Stop from a page that missed the end: the result already shown stays.
+      if (!recording) { $("stop").disabled = true; $("start").disabled = false; }
+    }
     else if (m.k === "error") {
       if (m.not_saved && m.run === run) {
         // Nothing was saved, and the next Start may reuse the name: forget this one entirely.
@@ -109,16 +112,17 @@ setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: "x
 
 setInterval(async () => {
   try {
+    const asked = performance.now();
     const s = await (await fetch("/status")).json();
     $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
-    if (performance.now() - changedAt < 1500) return;      // a reply sent before the change must not undo it
-    if (!s.recording && recording) {
-      // The recording ended and this page did not hear it (its connection dropped at Stop).
+    if (asked < changedAt || performance.now() - changedAt < 1500) return;   // a reply from before the change must not undo it
+    if (recording && (!s.recording || (s.run && s.run !== run))) {
+      // The recording this page was on ended and it did not hear it (its connection dropped at Stop),
+      // and perhaps the next one began unheard too.
       const snap = snapshot();
       recording = false; $("stop").disabled = true; $("start").disabled = false;
-      if (s.last_saved && s.last_saved.run === snap.run) finish(s.last_saved, snap);
-      else { say(trial + " ended without being saved (see the laptop). Record it again.", "bad"); run = null; trial = null; }
+      leftBehind(snap, s);
     } else if (!s.recording && !recording && !$("stop").disabled) {
       $("stop").disabled = true; $("start").disabled = false;
     }
@@ -174,6 +178,7 @@ $("enable").onclick = async () => {
     if (typeof DeviceOrientationEvent !== "undefined" && (askOrientation === null || await askOrientation === "granted")) {
       window.addEventListener("deviceorientation", onOrientation);
     }
+    clockStepMs = clockStep();
     motionOn = true; $("enable").disabled = true; $("enable").textContent = "Motion enabled";
     setTimeout(() => {
       if (seen === 0) {
@@ -219,11 +224,22 @@ function snapshot() {
   return {run, trial, motion, hme, orientation, exchanges, noStamp, hidden};
 }
 
+// A recording ended without this page hearing it. `s`: the hub's /status, or null if it could not be read.
+function leftBehind(snap, s) {
+  if (s && s.last_saved && s.last_saved.run === snap.run) return finish(s.last_saved, snap);
+  if (!s) {
+    // Not known whether it was saved: try to send it; if the laptop has no such recording it is kept for Save.
+    return finish({trial: snap.trial, encoder_file: snap.trial + ".csv", warnings: []}, snap);
+  }
+  tellAbout(snap.run, snap.trial + " ended without being saved (see the laptop). Record it again.", "bad");
+  if (run === snap.run) { run = null; trial = null; }
+}
+
 // A recording's later messages replace what is on the page only while it is still the latest one;
 // otherwise they are added below, so the current recording's instructions stay in view.
 function tellAbout(r, text, cls) {
   if (r === run) say(text, cls);
-  else { $("msg").textContent += "\n\n" + text; if (cls === "bad") $("msg").className = "bad"; }
+  else $("msg").textContent += "\n\n" + (cls === "bad" ? "PROBLEM WITH AN EARLIER RECORDING: " : "") + text;
 }
 const pending = new Map(); // recordings not yet on the laptop, by name: the Save button keeps them all
 
@@ -231,7 +247,7 @@ async function finish(m, snap) {
   if (snap.run === done) return;
   done = snap.run;
   const {motion, hme, orientation, exchanges, noStamp, hidden} = snap;
-  $("nm").textContent = motion.length;
+  if (snap.run === run) $("nm").textContent = motion.length;
   const warn = (m.warnings && m.warnings.length) ? "\nENCODER WARNING: " + m.warnings.join(" ") : "";
   const gap = hidden ? "\nWARNING: this page was hidden during the recording, so the phone's part has a gap and " +
                        "is refused. Keep this page in front and the phone unlocked." : "";
@@ -245,7 +261,7 @@ async function finish(m, snap) {
                 user_agent: navigator.userAgent, encoder_file: m.encoder_file,
                 motion_columns: MOTION_COLUMNS, motion: motion, orientation_columns: ORIENTATION_COLUMNS,
                 orientation: orientation, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
-                clock_step_ms: clockStep(), motion_interval_reported: lastInterval, times_page_hidden: hidden};
+                clock_step_ms: clockStepMs, motion_interval_reported: lastInterval, times_page_hidden: hidden};
   pending.set(m.trial, body); showKeep();
   let r;
   try { r = await send(body); }
