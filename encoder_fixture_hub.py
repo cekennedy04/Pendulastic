@@ -799,7 +799,10 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                 elif kind == "start":
                     async with busy:
                         if state["trial"]:
-                            raise HubError(f"{state['trial']} is still recording; stop it first")
+                            # Usually a second tap on Start: the page keeps its instructions on screen.
+                            await sock.send_json({"k": "error", "already_recording": True,
+                                                  "text": f"{state['trial']} is still recording; stop it first"})
+                            continue
                         if not link.connected:
                             raise HubError("the board is no longer connected: check the cable and start the hub again")
                         health0 = await link.health() or await link.health()     # also shows a restart

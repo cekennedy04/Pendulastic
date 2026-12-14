@@ -96,3 +96,18 @@ def test_a_late_stop_after_the_status_check_sent_the_part_does_not_send_it_again
 def test_a_restart_under_the_same_name_does_not_take_the_failed_recordings_motion(page):
     r = page["missed_failure_and_restart"]
     assert r["uploads"] == [] and "missed the start" in r["msg"]
+
+
+def test_a_second_tap_on_start_cannot_cover_the_instructions(page):
+    r = page["double_start"]
+    assert r["greyed"] and r["msg"].startswith("Recording pf1214_016") and r["cls"] == ""
+
+
+def test_a_refused_start_can_be_pressed_again(page):
+    assert page["refused_start"]["start_enabled"]
+
+
+def test_a_phone_without_motion_enabled_is_warned_in_red_and_the_laptop_is_not(page):
+    phone, laptop = page["no_enable"]["phone"], page["no_enable"]["laptop"]
+    assert phone[0] == "bad" and "Tap Enable motion" in phone[1]
+    assert laptop[0] == "" and "Tap Enable motion" not in laptop[1]

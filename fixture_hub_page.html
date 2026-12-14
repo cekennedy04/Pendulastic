@@ -92,6 +92,7 @@ function connect() {
       else say("Saved " + m.encoder_file + ". This page missed the start of that recording (its connection " +
                "dropped), so it has no phone part for it.", "bad");
     } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
+    else if (m.k === "error" && m.already_recording && recording) { /* a second tap on Start: keep the instructions */ }
     else if (m.k === "error" && m.nothing_to_stop) {
       // A second tap on Stop, or a Stop from a page that missed the end: the result already shown stays.
       if (!recording) { $("stop").disabled = true; $("start").disabled = false; }
@@ -102,6 +103,7 @@ function connect() {
         recording = false; run = null; trial = null; changedAt = performance.now();
         $("stop").disabled = true; $("start").disabled = false;
       }
+      if (!recording) $("start").disabled = false;           // Start was refused: it may be tried again
       say(m.text, "bad");
     }
   };
@@ -213,7 +215,7 @@ function tell(kind) {
   else say("The laptop program is not reachable. Check that it is running and the phone is on the same Wi-Fi.", "bad");
 }
 $("zero").onclick = () => tell("zero");
-$("start").onclick = () => tell("start");
+$("start").onclick = () => { $("start").disabled = true; tell("start"); };   // greyed at once: no second tap
 $("stop").onclick = () => tell("stop");
 
 let done = null;           // the last recording (hub's run id) finish() has dealt with: it runs once per recording
@@ -252,8 +254,11 @@ async function finish(m, snap) {
   const gap = hidden ? "\nWARNING: this page was hidden during the recording, so the phone's part has a gap and " +
                        "is refused. Keep this page in front and the phone unlocked." : "";
   if (!motionOn || motion.length < 100) {
-    tellAbout(snap.run, "Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." + warn,
-              warn ? "bad" : "");
+    // On a phone that is a mistake (Enable motion was not tapped, or the page was reloaded); on the laptop it is normal.
+    const phone = (navigator.maxTouchPoints || 0) > 0;
+    tellAbout(snap.run, "Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." +
+              (phone && !motionOn ? "\nTap Enable motion before Start: this swing has no phone part." : "") + warn,
+              warn || (phone && !motionOn) ? "bad" : "");
     return;
   }
   tellAbout(snap.run, "Saved " + m.encoder_file + ". Sending the phone recording…" + gap, gap ? "bad" : "");

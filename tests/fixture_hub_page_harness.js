@@ -13,7 +13,7 @@ const vm = require("vm");
 const html = fs.readFileSync(process.env.FIXTURE_PAGE || path.join(__dirname, "..", "fixture_hub_page.html"), "utf8");
 const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
 
-function page(hub) {
+function page(hub, touch = 0) {
   const els = {};
   const el = id => els[id] || (els[id] = {id, textContent: "", className: "", value: "pretend", hidden: id === "keep",
                                           disabled: false, onclick: null});
@@ -33,7 +33,7 @@ function page(hub) {
     setInterval: (f, ms) => { intervals.push({f, ms}); return intervals.length; },
     performance: {now: () => (clock += 0.5)},
     location: {protocol: "https:", host: "hub", hostname: "hub"},
-    navigator: {userAgent: "pretend"},
+    navigator: {userAgent: "pretend", maxTouchPoints: touch},
     window: {isSecureContext: true, addEventListener: (k, f) => { listeners[k] = f; }},
     document: {getElementById: el, addEventListener: (k, f) => { listeners["doc:" + k] = f; },
                createElement: () => ({click() {}, remove() {}}), body: {appendChild() {}}, visibilityState: "visible"},
@@ -186,6 +186,29 @@ const out = {};
     p.msg(stopped("pf1214_015", "r16"));
     await settle();
     out.missed_failure_and_restart = {uploads: sent(h), msg: p.el("msg").textContent};
+  }
+  {   // a second tap on Start: Start greys at once, and the hub's refusal does not cover the instructions
+    const h = hubWith(), p = page(h.hub);
+    await p.enable();
+    p.el("start").onclick();
+    const greyed = p.el("start").disabled;
+    p.msg({k: "started", trial: "pf1214_016", run: "r17"});
+    p.msg({k: "error", text: "pf1214_016 is still recording; stop it first", already_recording: true});
+    out.double_start = {greyed, msg: p.el("msg").textContent, cls: p.el("msg").className};
+    p.msg(stopped("pf1214_016", "r17")); await settle();
+  }
+  {   // Start refused (not zeroed): Start can be pressed again
+    const h = hubWith(), p = page(h.hub);
+    p.el("start").onclick();
+    p.msg({k: "error", text: "the encoder has not been zeroed"});
+    out.refused_start = {start_enabled: !p.el("start").disabled};
+  }
+  {   // a phone that never tapped Enable motion is told, in red; the laptop is not
+    const phone = page(hubWith().hub, 5), laptop = page(hubWith().hub, 0);
+    for (const p of [phone, laptop]) { p.msg({k: "started", trial: "pf1214_017", run: "r18"}); p.msg(stopped("pf1214_017", "r18")); }
+    await settle();
+    out.no_enable = {phone: [phone.el("msg").className, phone.el("msg").textContent],
+                     laptop: [laptop.el("msg").className, laptop.el("msg").textContent]};
   }
   console.log(JSON.stringify(out));
 })().catch(e => { console.log(JSON.stringify({error: String(e.stack || e)})); process.exit(1); });
