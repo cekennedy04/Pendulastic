@@ -65,6 +65,7 @@ import ipaddress
 import json
 import math
 import os
+import uuid
 import random
 import socket
 import ssl
@@ -726,7 +727,8 @@ def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None
 def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
-    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False, "last": None}
+    # `run` is new at every Start, unlike the trial's name, which a Start after a failed Stop reuses.
+    state = {"trial": None, "run": None, "health0": None, "bad0": 0, "pinging": False, "last": None}
     busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
     pages: set = set()                            # every open page hears Start and Stop, whoever pressed it
 
@@ -807,18 +809,19 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                         if health0 is None:
                             raise HubError("the board did not answer when asked for its counters; try Start again")
                         state["health0"], state["bad0"] = health0, link.bad_lines
-                        state["trial"] = next_trial_name(out_dir)
+                        state["trial"], state["run"] = next_trial_name(out_dir), uuid.uuid4().hex[:12]
                         link.start_recording()
-                    await tell_all({"k": "started", "trial": state["trial"]})
+                    await tell_all({"k": "started", "trial": state["trial"], "run": state["run"]})
                 elif kind == "stop":
                     if not state["trial"]:
                         raise HubError("nothing is recording")
+                    run = state["run"]
                     try:
                         await stop()
                     except (HubError, asyncio.TimeoutError) as ex:
                         # Every page was recording this one: every page must hear it was not saved.
                         await tell_all({"k": "error", "text": str(ex) or "the board did not answer",
-                                        "not_saved": True})
+                                        "not_saved": True, "run": run})
                 elif kind == "zero":
                     async with busy:
                         if state["trial"]:
@@ -833,7 +836,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
     async def stop():
         async with busy:
             if not state["trial"]:
-                raise HubError("nothing is recording")
+                return                                  # another page's Stop got there first and saved it
             link.pause_recording()                      # nothing after Stop is kept
             try:
                 health1 = await link.health() or await link.health()
@@ -844,8 +847,9 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                 link.discard_recording()
                 state["trial"] = None
                 raise
+            run = state["run"]
             name, n, warn = stop_and_write(health1)
-            state["last"] = {"k": "stopped", "trial": name, "encoder_file": name + ".csv",
+            state["last"] = {"k": "stopped", "trial": name, "run": run, "encoder_file": name + ".csv",
                              "samples": n, "warnings": warn}
         await tell_all(state["last"])
 

@@ -171,6 +171,52 @@ def test_only_one_phone_file_is_kept_per_recording(tmp_path):
     assert asyncio.run(_session(tmp_path, body)) == [200, 200, 409]
 
 
+def test_every_start_has_its_own_id_even_when_the_name_is_reused(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            a = await ws.receive_json(timeout=5)
+            real = link.health
+
+            async def silent():
+                return None
+            link.health = silent                                    # this Stop cannot save
+            await ws.send_json({"k": "stop"})
+            failed = await ws.receive_json(timeout=5)
+            link.health = real
+            await ws.send_json({"k": "start"})
+            b = await ws.receive_json(timeout=5)
+            return a, failed, b
+    a, failed, b = asyncio.run(_session(tmp_path, body))
+    assert failed["not_saved"] and failed["run"] == a["run"]
+    assert b["trial"] == a["trial"] and b["run"] != a["run"]         # same name, different recording
+
+
+def test_two_pages_pressing_stop_together_both_hear_it_was_saved(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as one, s.ws_connect(url + "/ws") as two:
+            await one.send_json({"k": "start"})
+            await one.receive_json(timeout=5), await two.receive_json(timeout=5)
+            await asyncio.sleep(0.3)
+            real = link.health
+
+            async def slow():
+                await asyncio.sleep(0.2)
+                return await real()
+            link.health = slow
+            await one.send_json({"k": "stop"})
+            await asyncio.sleep(0.05)
+            await two.send_json({"k": "stop"})
+            got = [await one.receive_json(timeout=5), await two.receive_json(timeout=5)]
+            await asyncio.sleep(0.5)
+            for ws in (one, two):                                   # nothing else may follow
+                with pytest.raises(asyncio.TimeoutError):
+                    await ws.receive_json(timeout=0.3)
+            return got
+    a, b = asyncio.run(_session(tmp_path, body))
+    assert a["k"] == b["k"] == "stopped" and a["run"] == b["run"]
+
+
 def test_stop_without_start_and_double_start_are_refused(tmp_path):
     async def body(link, s, url):
         async with s.ws_connect(url + "/ws") as ws:
