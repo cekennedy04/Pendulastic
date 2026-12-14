@@ -62,7 +62,9 @@ def moving(arm_y, ext_top_r=P.EXT_TOP_R, flipped=False):
 
 
 def key_seat(arm_y):
-    """(air between the pieces' flat faces, air between ridge and groove, overlap mm3) as assembled."""
+    """(air between the pieces' flat faces, air between ridge and groove, overlap mm3) as assembled.
+    The face gap is KEY_GAP by construction (moving() puts it there); what this can catch is a groove
+    that does not take the ridge (overlap) or does not reach it (air between ridge and groove)."""
     m = moving(arm_y)
     face = m["arm_extension"].val().distance(_up(P.arm().cut(P.key_ridge())).translate((0, arm_y + P.ARM_T, P.AXIS_Z)).val())
     return face, m["arm"].val().distance(m["arm_extension"].val()), overlap(m["arm"], m["arm_extension"])

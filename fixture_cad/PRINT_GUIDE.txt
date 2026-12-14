@@ -40,7 +40,8 @@ Supports             None
 
 How they lie on the bed (the files open this way up)
   arm, arm_M4   Flat on its back (the hub's flat face, where the disc goes), the ridge pointing UP,
-                along the bed's long side. Needs a bed of 250.
+                along the bed's long side. Needs a bed of 250. If a disc screw catches in a slot,
+                scrape the slot's bottom edge: the first layer often comes out a little narrow.
   arm_lower     Flat back down, the groove on the bed, the lip pointing up, the same way. It does
                 NOT fit corner to corner on a smaller bed (the block is 93 wide).
                 The groove prints face down, so scrape any brim or squashed first layer out of its
@@ -91,10 +92,13 @@ Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not
      on the FRONT of the upper arm (the side with the ridge), the marked end at the top, and press
      the ridge into the groove: the lower piece then sits square and does not slide. It only goes
      one way; turned round, it rocks on the ridge. Put a cable tie round both pieces in each of the
-     two grooves across them, buckle on the SIDE edge, and pull hard with pliers: the ties pull the
-     ridge tight into the groove, which is what stops the pieces moving. Cut the tails flush.
-     If the ridge will not drop all the way in, scrape the groove's edges, not the ridge. Draw a pen line across the joint: if it breaks, those swings do not
-     count. Re-tighten or replace the ties every week.
+     two grooves across them, buckle on the SIDE edge. Pull FIRMLY by hand or with pliers, but not
+     to breaking: a snug tie already holds the joint about 20 times harder than a swing pulls on it.
+     The ties pull the ridge into the groove; their grip is what stops the pieces moving. Leave
+     about 10 of tail on each so it can be pulled tighter later.
+     If the ridge will not drop all the way in, scrape the groove's edges, not the ridge.
+     Draw a pen line across the joint: if it ever breaks, those swings do not count. Check the ties
+     every week: pull the tails tighter, or cut the tie off and fit a new one.
   4. Screw the upper arm to the disc through the four slots, the phone side facing you, holding the
      arm's weight while you do. Measure the gap from the front plate to the back of the arm and
      write it on the bracket: 6 or less, release from 20 or 40 degrees. More than 6: 20 only.
@@ -105,9 +109,12 @@ Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not
      the encoder. Tie the armband to the arm with the long tie or cord.
   6. Turn the arm slowly through the whole swing by hand, both ways. Nothing may touch: watch the
      strap, the disc's screws, the joint's tie buckles and the cable.
-     Joint test: with the arm hanging still, record 10 seconds; hold the hub, twist the block firmly
-     both ways, let go and record 10 more. The resting angle must agree within 0.2 degree; if not,
-     pull the two cable ties tighter (or replace them) and test again.
+     Joint test. The encoder sees only the upper arm, so it cannot see the joint slip by itself:
+     compare the PHONE with the encoder. With the phone in place and the arm hanging still, record
+     10 seconds. Hold the hub, twist the block firmly both ways, let go, and record 10 seconds more.
+     Work out (phone's resting angle minus encoder's resting angle) for each recording. The two must
+     agree within 0.2 degree. If not, pull the ties tighter or fit new ones and test again. The pen
+     line across the joint must still be unbroken.
 
 
 5. SWINGING

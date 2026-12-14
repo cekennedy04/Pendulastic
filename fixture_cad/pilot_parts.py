@@ -5,9 +5,12 @@ from the shaft centre to the tip (owner, 2026-12-11: the point of the design is 
 arm was too short). 240, not the printer's 250, so a brim still fits on the bed (review 2026-12-11).
 Nothing to drill and no pins (owner, 2026-12-14: no drill): a V-shaped ridge printed on the upper
 piece seats in a matching V groove in the lower one, and the two cable ties in grooves across both
-pieces pull it home. The V centres itself, so printing tolerance leaves no play: the flanks touch and
-the flat faces stay 0.2 mm apart. The groove's sloped ends locate the pieces along the arm too. The
-lower piece only seats one way: turned back to front, its flat face meets the ridge.
+pieces pull it home. At the drawn size the V's sloped sides and its 45 degree ends all touch, with the
+flat faces 0.2 mm apart. A real print is never exactly that size, so only one pair will touch: printed
+short, the ends touch and the ridge rides up to leave about +/-0.15 mm sideways; printed long, the ends
+do not touch. Either way it is the ties' grip that holds the joint, about 20 times what a 40 degree
+swing pulls on it (review 2026-12-14). The lower piece only seats one way: turned back to front, its
+flat face meets the ridge.
 The block the phone's armband wraps round is printed as part of the lower piece,
 at its tip: one fixed phone position. No other holes in the arm.
 
