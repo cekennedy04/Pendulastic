@@ -176,9 +176,20 @@ record in it as well:
 
 `python imu_filter_comparison.py data/fixture_sessions --plots`
 
-Runs the app's method and six others on the same raw motion from every recording and scores each
+Runs the app's method and seven others on the same raw motion from every recording and scores each
 against the encoder (`filter_report/filter_comparison.md`). For each swing: hold still two seconds,
-release, and press Stop only once the arm hangs still. It will not choose on fewer than 6 swings.
+release, and press Stop only once the arm hangs still. It names no filter from fewer than 6 swings or
+from one day only, and never one that needs the end of the recording. Its "app" row is the app's
+method on the reference analysis settings, not exactly what the phone shows live.
+
+During every recording keep the hub page in front on the phone and the phone unlocked (set its
+auto-lock to Never). If the page is hidden even briefly the phone's motion stops, and the phone's
+part of that recording is refused. Start and Stop work from any open hub page. If the phone says
+its recording could not be sent, do not reload: tap Save and copy the file into
+`data/fixture_sessions`.
+
+What the browser gives is not what the app records: about 60 samples a second (the app: 100),
+no magnetometer, and on an iPhone Apple's processed motion rather than the raw sensors.
 
 ## Files
 

@@ -107,7 +107,9 @@ Follow RUN_SHEET.md for the checks to do the first time a real board is connecte
 
 APP TRACKING ACCURACY (the app's angle against the encoder)
   Every recording with the phone also saves pfMMDD_NNN_app.jsonl, the phone's raw motion in the
-  app's own format, so there is no need to record in the app as well:
+  app's own format, to run the app's angle method on. It is the BROWSER's motion (about 60 samples
+  a second; on an iPhone Apple's processed values), not what the app records (100 a second, raw),
+  so it checks the method, not the app's own recording. To check that, record in the app as well:
         python encoder_pendulum_validation.py trial --phone data\fixture_sessions\pfMMDD_NNN_app.jsonl --encoder data\fixture_sessions\pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots
   Give --encoder-fs 500 for an Uno, Nano, Mega, Leonardo or Micro, and the MEASURED distance
   from the pivot to the phone, in metres, after --radius-m.
@@ -119,7 +121,11 @@ APP TRACKING ACCURACY (the app's angle against the encoder)
 WHICH FILTER FOLLOWS THE ENCODER BEST
         python imu_filter_comparison.py data\fixture_sessions --plots
   Tries the app's method and others on the same raw phone motion and writes the results in
-  filter_report. Press Stop only after the arm hangs still. Needs at least 6 swings to choose.
+  filter_report. Press Stop only after the arm hangs still. Names a filter only from at least 6
+  swings recorded on more than one day.
+  While recording keep the hub page in front on the phone and the phone unlocked (auto-lock Never):
+  a hidden page stops the motion and the phone's part is refused. If the phone says it could not
+  send its recording, do not reload: tap Save and copy the file into data\fixture_sessions.
 
 NOTES (checked 2026-12-08 on a clean copy of this folder with Python 3.12)
   * --summarise stops with a "cannot find the path" error if no recording has been saved yet

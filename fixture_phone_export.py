@@ -9,7 +9,10 @@ does this itself after every recording.
 The numbers are the browser's own, the same two sensors by the same mapping as the app
 (webapp/src/capture.js): acceleration including gravity as given, rotation rate beta, gamma, alpha
 to x, y, z in rad/s. Nothing is filtered or interpolated. The clock is the page's, from the first
-sample; a sample with a missing value is left out, and the count of those is returned.
+sample; a sample with a missing value is left out, and the count of those is returned. A recording
+whose motion stops for a while (screen locked, page in the background) is refused, not bridged.
+`phone_ts_ms` is rounded to whole ms, as the app writes it; `t` keeps the full stamp. The
+`_phone.json` keeps everything else the browser gave (acceleration without gravity, orientation).
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ import sys
 
 import numpy as np
 
-from encoder_delay_test import OTHER_TIMELINE_MS, ROUNDING_MS
+from encoder_delay_test import OTHER_TIMELINE_MS, ROUNDING_MS, gap_problem
 
 MIN_SAMPLES = 100
 
@@ -53,7 +56,11 @@ def motion_rows(phone: dict) -> tuple[np.ndarray, int]:
     if np.any(np.diff(m[:, 0]) < 0):
         raise PhoneExportError("the phone's motion time stamps go backwards")
     again = np.r_[False, np.diff(m[:, 0]) == 0]            # two events on one stamp: keep the first
-    return m[~again], left_out + int(again.sum())
+    m, left_out = m[~again], left_out + int(again.sum())
+    gap = gap_problem(m[:, 0])
+    if gap:
+        raise PhoneExportError(gap)
+    return m, left_out
 
 
 def app_samples(rows: np.ndarray) -> list[dict]:

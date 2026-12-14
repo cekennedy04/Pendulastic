@@ -108,6 +108,21 @@ def test_encoder_only_recording_is_a_readable_logger_file(tmp_path):
     assert tr.meta["firmware"] == "simulated" and abs(tr.angle_deg[0] - 40) < 0.2
 
 
+def test_start_and_stop_reach_every_open_page(tmp_path):
+    """Stop pressed on the laptop must reach the phone, or the phone never sends its part."""
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as phone, s.ws_connect(url + "/ws") as laptop:
+            await laptop.send_str("not json")                       # ignored, the page stays connected
+            await laptop.send_json({"k": "start"})
+            heard = [await phone.receive_json(timeout=5), await laptop.receive_json(timeout=5)]
+            await asyncio.sleep(0.5)
+            await laptop.send_json({"k": "stop"})
+            return heard + [await phone.receive_json(timeout=5), await laptop.receive_json(timeout=5)]
+    a, b, c, d = asyncio.run(_session(tmp_path, body))
+    assert a["k"] == b["k"] == "started" and c["k"] == d["k"] == "stopped"
+    assert c["encoder_file"] == a["trial"] + ".csv"
+
+
 def test_stop_without_start_and_double_start_are_refused(tmp_path):
     async def body(link, s, url):
         async with s.ws_connect(url + "/ws") as ws:

@@ -38,6 +38,11 @@ MAX_CLOCK_STEP_MS = 20.0
 #: Motion samples slower than this cannot follow a swing through the 6 Hz filter.
 MAX_MOTION_INTERVAL_MS = 60.0
 SLOW_MOTION_INTERVAL_MS = 25.0
+#: A pause in the phone's motion longer than this many usual intervals (and than MIN_GAP_MS) means
+#: the events stopped: the screen locked, or the page went to the background. Nothing can say what
+#: the arm did then, so such a recording is refused rather than bridged.
+GAP_FACTOR = 3.0
+MIN_GAP_MS = 50.0
 #: `performance.now() - event.timeStamp` is how long an event waited before the page saw it:
 #: a few ms, never negative. Later than OTHER_TIMELINE_MS, or earlier than the clock's rounding
 #: allows, means the browser stamps motion events on some other clock; the time the page
@@ -68,6 +73,28 @@ LOWPASS_HZ = 6.0
 GRID_HZ = 1000.0
 #: `performance.now() - event.timeStamp` should be one constant; a wider band is flagged.
 TIMELINE_SPREAD_LIMIT_MS = 5.0
+
+
+def motion_gap(t_ms) -> tuple[float, float]:
+    """(the longest pause between motion samples, ms; where it starts, ms from the first sample)."""
+    d = np.diff(np.asarray(t_ms, float))
+    if len(d) == 0:
+        return 0.0, 0.0
+    i = int(np.argmax(d))
+    return float(d[i]), float(t_ms[i] - t_ms[0])
+
+
+def gap_problem(t_ms) -> str | None:
+    """Why these motion times cannot be used as one unbroken recording, or None."""
+    d = np.diff(np.asarray(t_ms, float))
+    if len(d) < 2:
+        return None
+    gap, at = motion_gap(t_ms)
+    if gap > max(GAP_FACTOR * float(np.median(d)), MIN_GAP_MS):
+        return (f"the phone's motion stopped for {gap:.0f} ms, {at / 1000:.1f} s into the recording (the "
+                f"screen locked, or the page went to the background). Keep the hub page in front and the "
+                f"phone unlocked, and record again")
+    return None
 
 
 class DelayTestError(RuntimeError):
@@ -204,6 +231,9 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
                              f"{MAX_MOTION_INTERVAL_MS:g} ms): too slow to follow the swing. Low-power mode?")
     if interval > SLOW_MOTION_INTERVAL_MS:
         flags.append("slow_motion_rate")
+    gap = gap_problem(m[:, 0])
+    if gap:
+        raise DelayTestError(gap)
     if "t0_us" not in encoder.meta:
         raise DelayTestError("the encoder trace carries no board time (meta['t0_us']); read it with esp32_csv")
     if step_ms > ROUNDING_MS:

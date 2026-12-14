@@ -728,6 +728,14 @@ def make_app(link: Link, out_dir: str) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)
     state = {"trial": None, "health0": None, "bad0": 0, "pinging": False}
     busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
+    pages: set = set()                            # every open page hears Start and Stop, whoever pressed it
+
+    async def tell_all(msg):
+        for p in list(pages):
+            try:
+                await p.send_json(msg)
+            except (ConnectionError, RuntimeError):
+                pages.discard(p)
 
     async def page(_):
         return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
@@ -761,11 +769,22 @@ def make_app(link: Link, out_dir: str) -> web.Application:
     async def ws(request):
         sock = web.WebSocketResponse(heartbeat=20)
         await sock.prepare(request)
+        pages.add(sock)
+        try:
+            await serve(sock)
+        finally:
+            pages.discard(sock)
+        return sock
+
+    async def serve(sock):
         async for msg in sock:
             if msg.type != WSMsgType.TEXT:
                 continue
-            m = json.loads(msg.data)
-            kind = m.get("k")
+            try:
+                m = json.loads(msg.data)
+                kind = m.get("k")
+            except (ValueError, AttributeError):
+                continue                              # garbled: ignore it, keep the connection
             try:
                 if kind == "x":                       # clock exchange: stamped by the board itself
                     if not link.connected:
@@ -790,7 +809,7 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                         state["health0"], state["bad0"] = health0, link.bad_lines
                         state["trial"] = next_trial_name(out_dir)
                         link.start_recording()
-                    await sock.send_json({"k": "started", "trial": state["trial"]})
+                    await tell_all({"k": "started", "trial": state["trial"]})
                 elif kind == "stop":
                     async with busy:
                         if not state["trial"]:
@@ -806,8 +825,8 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                             state["trial"] = None
                             raise
                         name, n, warn = stop_and_write(health1)
-                    await sock.send_json({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
-                                          "samples": n, "warnings": warn})
+                    await tell_all({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
+                                    "samples": n, "warnings": warn})
                 elif kind == "zero":
                     async with busy:
                         if state["trial"]:
@@ -818,7 +837,6 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                 await sock.send_json({"k": "error", "text": "the board did not answer a clock ping"})
             except HubError as ex:
                 await sock.send_json({"k": "error", "text": str(ex)})
-        return sock
 
     async def status(_):
         t_us, count = link.last

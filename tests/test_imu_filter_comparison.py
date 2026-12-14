@@ -172,6 +172,37 @@ def test_a_filter_missing_a_swing_is_not_ranked_first():
         return {"trial": n, "swing_s": 9, "sensor_delay_ms": 1, "clock_bound_ms": 1, "flags": [], "samples_left_out": 0,
                 "rows": [{"trial": n, "filter": k, "rmse_deg": v, "rmse_nolag_deg": v, "lag_ms": 0.0, "gain": 1.0,
                           "rest_err_deg": 0.0} for k, v in rm.items()]}
-    rs = [res(f"s{i}", app=3.0, gyro=2.0) for i in range(C.MIN_SWINGS - 1)] + [res("x", app=3.0, gyro=2.0, kalman=0.1)]
+    rs = [res(f"pf121{i % 2}_00{i}", app=3.0, gyro=2.0) for i in range(C.MIN_SWINGS - 1)]
+    rs += [res("pf1212_009", app=3.0, gyro=2.0, kalman=0.1)]
     text = C.summary(rs, [])
-    assert "Smallest error on these swings: **gyro**" in text and "kalman (NOT on every swing)" in text
+    assert "filters that can run live: **gyro**" in text and "kalman (NOT on every swing)" in text
+
+
+def _res(n, **rm):
+    return {"trial": n, "swing_s": 9, "sensor_delay_ms": 1, "clock_bound_ms": 1, "flags": [], "samples_left_out": 0,
+            "rows": [{"trial": n, "filter": k, "rmse_deg": v, "rmse_nolag_deg": v, "lag_ms": 0.0, "gain": 1.0,
+                      "rest_err_deg": 0.0} for k, v in rm.items()]}
+
+
+def test_a_filter_that_needs_the_end_of_the_recording_is_never_named():
+    rs = [_res(f"pf121{i % 2}_00{i}", app=3.0, gyro=2.0, gyro_two_ends=0.5) for i in range(C.MIN_SWINGS)]
+    text = C.summary(rs, [])
+    assert "gyro_two_ends (after the recording only)" in text       # shown, ranked first ...
+    assert "can run live: **gyro**" in text                         # ... but not the one named
+
+
+def test_no_filter_is_named_from_one_day():
+    text = C.summary([_res(f"pf1211_00{i}", app=3.0, gyro=2.0) for i in range(C.MIN_SWINGS)], [])
+    assert "No filter is named" in text and "**gyro**" not in text
+
+
+def test_a_pause_in_the_phones_motion_is_refused_not_bridged(tmp_path):
+    path = recording(tmp_path)
+    phone = load(path)
+    cut = len(phone["motion"]) // 2                                  # the screen locked for half a second
+    phone["motion"] = phone["motion"][:cut] + phone["motion"][cut + 50:]
+    phone["handler_minus_event_ms"] = phone["handler_minus_event_ms"][:len(phone["motion"])]
+    with pytest.raises(X.PhoneExportError, match="motion stopped"):
+        X.motion_rows(phone)
+    with pytest.raises(C.ComparisonError, match="motion stopped"):
+        C.compare(phone, read_esp32_csv(tmp_path / "pf1211_001.csv"))

@@ -6,7 +6,9 @@ Runs every filter below on the SAME raw phone samples of each fixture recording 
 `pfMMDD_NNN_phone.json` with its `pfMMDD_NNN.csv`), and scores each against the encoder. Writes
 filter_comparison.csv (every swing, every filter) and filter_comparison.md (the summary).
 
-  app            what the Pendulastic app does now (its replay on the reference settings)
+  app            the app's angle method, replayed on the reference analysis settings. Those fit the
+                 swing axis on the whole recording, which the app running live cannot, so this is
+                 the method at its best, not exactly what the phone shows during a test
   app_unsmoothed the same without the app's last step, the smoothing (EMA)
   gyro           the gyroscope alone, added up over time; its offset is taken from the hold
   gyro_two_ends  the same, with the drift straightened out between the hold and the rest at the
@@ -25,6 +27,12 @@ curves, so a filter's delay counts against it. `rmse_deg` is the score; `rmse_no
 left once the filter's own delay is taken out, `gain` is 1 for a right-sized swing, and
 `rest_err_deg` is the error once the arm is hanging still (drift). The phone sensor's own delay is in
 every filter's lag; it is reported per swing as `sensor_delay_ms`.
+
+Looking ahead. Every filter here, live or not, is given the swing axis fitted on the whole recording
+and its sign (which way round the phone is mounted) from the encoder; a filter running live would
+have to find both itself. That is the same for all, so it does not favour one, but every error here
+is a little smaller than it would be live. A filter that needs the end of the recording
+(gyro_two_ends) is shown but never named as the one to use.
 
 What it cannot do. The settings here are fixed in advance and were not tuned; tuning them on the same
 swings that score them would flatter the result. A rigid pendulum is not a leg: a filter that
@@ -293,9 +301,12 @@ def summary(results, refused) -> str:
     elif len(names) < MIN_SWINGS:
         lines.append(f"**Too few swings to choose a filter** ({len(names)}; at least {MIN_SWINGS}, over different "
                      f"days and release angles). Read this as a check that the recordings work.")
-    elif full:
-        lines.append(f"Smallest error on these swings: **{full[0]}**. Check it on swings that were not used here, and "
-                     f"on people, before changing the app.")
+    elif len(days := {n[2:6] for n in names if n[:2] == "pf" and n[2:6].isdigit()}) < 2:
+        lines.append(f"**No filter is named:** all {len(names)} swings are from one day. Record more on another "
+                     f"day, from both release angles, so a winner is not just that day's setup.")
+    elif live := [f for f in full if f not in AFTERWARDS]:
+        lines.append(f"Smallest error on these swings among filters that can run live: **{live[0]}**. Check it on "
+                     f"swings that were not used here, and on people, before changing the app.")
     left = [f"- {n}: {why}" for n, why in refused]
     left += [f"- {x['trial']}, {x['filter']}: {x['why_not']}" for r in results for x in r["rows"] if "why_not" in x]
     lines += ["", "## Not counted", "", *(left or ["Nothing was left out."])]
