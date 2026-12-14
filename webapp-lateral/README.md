@@ -10,8 +10,9 @@ Not validated. The banner saying so is required by the spec and has no
 dismiss control.
 
 **Deployment:** its own Vercel project, `pendulastic-lateral`, at
-https://pendulastic-lateral.vercel.app. **Not deployed yet.** A first deploy
-needs the owner's yes (`STATUS.md`). Pendulastic stays at
+https://pendulastic-lateral.vercel.app. **Live since 2026-12-11** (first deploy,
+build `b0da16d1650e` at `7225c8f`). Every further deploy needs the owner's yes
+(`STATUS.md`). Pendulastic stays at
 https://pendulastic-app.vercel.app and is not touched by anything here.
 
 ## What differs from Pendulastic
@@ -300,8 +301,9 @@ tells you if not.
 ## Deploying to Vercel (the live app)
 
 This app deploys to its own Vercel project, `pendulastic-lateral`, at
-**https://pendulastic-lateral.vercel.app** (not deployed yet; the first deploy
-needs the owner's yes, and the project is created by the first `npm run deploy`). Deploying is a **local build followed
+**https://pendulastic-lateral.vercel.app** (live since 2026-12-11; every deploy
+needs the owner's yes). The project already exists; it was created in the Vercel
+dashboard, not by the deploy script. Deploying is a **local build followed
 by a folder upload** — it is *not* triggered by pushing to GitHub, and cannot
 be (see the next section for why). To ship a new build, from a clean checkout
 of `origin/main`:
@@ -335,8 +337,7 @@ deploy the app's footer (Session view) shows the same id.
 Prerequisites are the same as the build step above: Node, `cargo` with the
 `wasm32-unknown-unknown` target, and a matching `wasm-bindgen` CLI. `npx vercel`
 downloads the Vercel CLI on first use; you need to be a member of the Vercel
-account that owns `pendulastic-lateral` (or create your own project — the CLI
-prompts to create one if the name does not exist under your account).
+account that owns `pendulastic-lateral`.
 
 Things that will bite you:
 

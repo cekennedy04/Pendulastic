@@ -3,11 +3,12 @@
 Pendulastic measures lower-limb spasticity with the Wartenberg pendulum test, using a phone's motion
 sensors (IMU). The study covers three groups: unaffected controls, stroke and MS.
 
-The repository holds **three programs**. Each has its own folder and its own instructions:
+The repository holds **four programs**. Each has its own folder and its own instructions:
 
 | Program | What it does | Where it is | How to start it |
 |---|---|---|---|
 | **1. Pendulastic phone app** | Records the pendulum test with the phone's IMU and scores it on the phone | [`webapp/`](webapp/) (scoring engine in Rust: [`mobile-imu-core/`](mobile-imu-core/)) | Open https://pendulastic-app.vercel.app in Safari on an iPhone → *Share* → *Add to Home Screen*. Details: [`webapp/README.md`](webapp/README.md) |
+| **1b. Pendulastic Lateral** | A separate copy of the phone app that adds lateral swing as an eighth PT parameter. Its own storage and export format; not validated | [`webapp-lateral/`](webapp-lateral/) (same Rust core) | Open https://pendulastic-lateral.vercel.app in Safari on an iPhone → *Share* → *Add to Home Screen*. Details: [`webapp-lateral/README.md`](webapp-lateral/README.md) |
 | **2. Motor rig (knee emulator)** | Plays simulated pendulum swings on the motor rig with a 1 kHz encoder, so the phone can be checked against a known movement | [`neuromech/`](neuromech/): model [`model_rt.py`](neuromech/model_rt.py), Pendulum Designer [`designer/`](neuromech/designer/), plain player [`labview/player/`](neuromech/labview/player/) | `python -m neuromech.rig_bundle` builds the folder that goes on the rig PC; there, open `START_HERE.txt` and follow `RIG_CHECKLIST.txt`. Details: [`neuromech/README.md`](neuromech/README.md) |
 | **3. Sync recorder** | Records the phone IMU, OptiTrack (Motive) and the camera at the same time for participant sessions | Repo root: [`pendulastic_app.py`](pendulastic_app.py), with [`pendulastic_imu_server.py`](pendulastic_imu_server.py) (phone) and [`motive_sync.py`](motive_sync.py) (OptiTrack) | Double-click `START_RECORDER.bat` (first run installs the packages). Step by step, with the Motive settings: [`usb_kit/RECORDER_README.txt`](usb_kit/RECORDER_README.txt) |
 
