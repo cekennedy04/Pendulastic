@@ -123,6 +123,54 @@ def test_start_and_stop_reach_every_open_page(tmp_path):
     assert c["encoder_file"] == a["trial"] + ".csv"
 
 
+def test_a_stop_that_cannot_save_is_told_to_every_page(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as phone, s.ws_connect(url + "/ws") as laptop:
+            await laptop.send_json({"k": "start"})
+            await phone.receive_json(timeout=5), await laptop.receive_json(timeout=5)
+
+            async def silent():
+                return None
+            link.health = silent                                    # the board stops answering
+            await laptop.send_json({"k": "stop"})
+            got = [await phone.receive_json(timeout=5), await laptop.receive_json(timeout=5)]
+            async with s.get(url + "/status") as r:
+                return got, await r.json()
+    (a, b), status = asyncio.run(_session(tmp_path, body))
+    assert a["k"] == b["k"] == "error" and a["not_saved"] and "nothing was saved" in a["text"]
+    assert status["recording"] is None and status["last_saved"] is None
+
+
+def test_status_names_the_last_saved_recording_for_a_page_that_missed_stop(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            await ws.receive_json(timeout=5)
+            await asyncio.sleep(0.3)
+            await ws.send_json({"k": "stop"})
+            stopped = await ws.receive_json(timeout=5)
+        async with s.get(url + "/status") as r:
+            return stopped, await r.json()
+    stopped, status = asyncio.run(_session(tmp_path, body))
+    assert status["last_saved"] == stopped
+
+
+def test_only_one_phone_file_is_kept_per_recording(tmp_path):
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            await ws.receive_json(timeout=5)
+            await asyncio.sleep(0.3)
+            await ws.send_json({"k": "stop"})
+            name = (await ws.receive_json(timeout=5))["encoder_file"]
+        codes = []
+        for uid in ("a", "a", "b"):                              # first, its retry, another phone
+            async with s.post(url + "/upload", json={"encoder_file": name, "upload_id": uid, "motion": []}) as r:
+                codes.append(r.status)
+        return codes
+    assert asyncio.run(_session(tmp_path, body)) == [200, 200, 409]
+
+
 def test_stop_without_start_and_double_start_are_refused(tmp_path):
     async def body(link, s, url):
         async with s.ws_connect(url + "/ws") as ws:

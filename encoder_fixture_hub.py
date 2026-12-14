@@ -726,7 +726,7 @@ def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None
 def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
-    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False}
+    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False, "last": None}
     busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
     pages: set = set()                            # every open page hears Start and Stop, whoever pressed it
 
@@ -811,22 +811,14 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                         link.start_recording()
                     await tell_all({"k": "started", "trial": state["trial"]})
                 elif kind == "stop":
-                    async with busy:
-                        if not state["trial"]:
-                            raise HubError("nothing is recording")
-                        link.pause_recording()                      # nothing after Stop is kept
-                        try:
-                            health1 = await link.health() or await link.health()
-                            if health1 is None:       # no header: a restart since the Zero cannot be ruled out
-                                raise HubError("the board stopped answering, so the recording cannot be checked: "
-                                               "nothing was saved. Check the board, press Zero, and record again")
-                        except HubError:
-                            link.discard_recording()
-                            state["trial"] = None
-                            raise
-                        name, n, warn = stop_and_write(health1)
-                    await tell_all({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
-                                    "samples": n, "warnings": warn})
+                    if not state["trial"]:
+                        raise HubError("nothing is recording")
+                    try:
+                        await stop()
+                    except (HubError, asyncio.TimeoutError) as ex:
+                        # Every page was recording this one: every page must hear it was not saved.
+                        await tell_all({"k": "error", "text": str(ex) or "the board did not answer",
+                                        "not_saved": True})
                 elif kind == "zero":
                     async with busy:
                         if state["trial"]:
@@ -838,12 +830,32 @@ def make_app(link: Link, out_dir: str) -> web.Application:
             except HubError as ex:
                 await sock.send_json({"k": "error", "text": str(ex)})
 
+    async def stop():
+        async with busy:
+            if not state["trial"]:
+                raise HubError("nothing is recording")
+            link.pause_recording()                      # nothing after Stop is kept
+            try:
+                health1 = await link.health() or await link.health()
+                if health1 is None:       # no header: a restart since the Zero cannot be ruled out
+                    raise HubError("the board stopped answering, so the recording cannot be checked: "
+                                   "nothing was saved. Check the board, press Zero, and record again")
+            except HubError:
+                link.discard_recording()
+                state["trial"] = None
+                raise
+            name, n, warn = stop_and_write(health1)
+            state["last"] = {"k": "stopped", "trial": name, "encoder_file": name + ".csv",
+                             "samples": n, "warnings": warn}
+        await tell_all(state["last"])
+
     async def status(_):
         t_us, count = link.last
         cpr = link.counts_per_rev or 1
         return web.json_response({"connected": link.connected, "firmware": link.firmware, "board": link.describe(),
                                   "counts_per_rev": link.counts_per_rev, "count": count,
-                                  "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"]})
+                                  "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"],
+                                  "last_saved": state["last"]})
 
     async def upload(request):
         phone = await request.json()
@@ -851,7 +863,18 @@ def make_app(link: Link, out_dir: str) -> web.Application:
         csv_path = os.path.join(out_dir, name + ".csv")
         if not name.startswith("pf") or not os.path.exists(csv_path):
             return web.json_response({"ok": False, "text": "no encoder file of that name"}, status=400)
-        with open(os.path.join(out_dir, name + "_phone.json"), "w", encoding="utf-8") as f:
+        dest = os.path.join(out_dir, name + "_phone.json")
+        if os.path.exists(dest):
+            # One phone per recording. The same page sending again (a retry whose answer was lost) is fine.
+            try:
+                with open(dest, encoding="utf-8") as f:
+                    same = phone.get("upload_id") and json.load(f).get("upload_id") == phone.get("upload_id")
+            except (OSError, ValueError):
+                same = False
+            if not same:
+                return web.json_response({"ok": False, "text": f"{name} already has a phone recording from "
+                                          f"another page; only one phone per recording is kept"}, status=409)
+        with open(dest, "w", encoding="utf-8") as f:
             json.dump(phone, f)
         out = {"ok": True, "trial": name, "motion_samples": len(phone.get("motion", [])),
                "exchanges": len(phone.get("exchanges", []))}

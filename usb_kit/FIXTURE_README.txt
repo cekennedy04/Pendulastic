@@ -126,6 +126,10 @@ WHICH FILTER FOLLOWS THE ENCODER BEST
   While recording keep the hub page in front on the phone and the phone unlocked (auto-lock Never):
   a hidden page stops the motion and the phone's part is refused. If the phone says it could not
   send its recording, do not reload: tap Save and copy the file into data\fixture_sessions.
+  A phone recording saved on the phone (Save button) and copied into data\fixture_sessions by hand
+  gets its delay figure and app export with:
+        python encoder_delay_test.py data\fixture_sessions\pfMMDD_NNN_phone.json data\fixture_sessions\pfMMDD_NNN.csv
+        python fixture_phone_export.py data\fixture_sessions\pfMMDD_NNN_phone.json
 
 NOTES (checked 2026-12-08 on a clean copy of this folder with Python 3.12)
   * --summarise stops with a "cannot find the path" error if no recording has been saved yet

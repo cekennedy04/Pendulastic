@@ -80,9 +80,14 @@ function connect() {
       say("Recording " + trial + ". Wait two seconds, then release.");
     } else if (m.k === "stopped") {
       recording = false; changedAt = performance.now(); $("stop").disabled = true; $("start").disabled = false;
-      finish(m);
+      if (m.trial === trial) finish(m);
+      else say("Saved " + m.encoder_file + ". This page missed the start of that recording (its connection " +
+               "dropped), so it has no phone part for it.", "bad");
     } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
-    else if (m.k === "error") { say(m.text, "bad"); }
+    else if (m.k === "error") {
+      if (m.not_saved && recording) { recording = false; changedAt = performance.now(); $("stop").disabled = true; $("start").disabled = false; }
+      say(m.text, "bad");
+    }
   };
 }
 
@@ -96,9 +101,10 @@ setInterval(async () => {
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
     if (performance.now() - changedAt < 1500) return;      // a reply sent before the change must not undo it
     if (!s.recording && recording) {
-      // The hub ended the recording without saving it (a restart, or the board went away);
-      // its message is already on the page. Put the buttons back.
+      // The recording ended and this page did not hear it (its connection dropped at Stop).
       recording = false; $("stop").disabled = true; $("start").disabled = false;
+      if (s.last_saved && s.last_saved.trial === trial) finish(s.last_saved);
+      else say(trial + " ended without being saved (see the laptop). Record it again.", "bad");
     } else if (!s.recording && !recording && !$("stop").disabled) {
       $("stop").disabled = true; $("start").disabled = false;
     }
@@ -181,7 +187,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") { if (motionOn) keepAwake(); }
   else if (recording) hidden++;
 });
-window.addEventListener("beforeunload", e => { if (recording || unsent) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", e => { if (recording || pending.size) { e.preventDefault(); e.returnValue = ""; } });
 
 function tell(kind) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: kind}));
@@ -191,61 +197,77 @@ $("zero").onclick = () => tell("zero");
 $("start").onclick = () => tell("start");
 $("stop").onclick = () => tell("stop");
 
+let done = null;           // the last recording finish() has dealt with: it runs once per recording
+const pending = new Map(); // recordings not yet on the laptop, by name: the Save button keeps them all
+
 async function finish(m) {
+  if (m.trial === done) return;
+  done = m.trial;
   $("nm").textContent = motion.length;
   const warn = (m.warnings && m.warnings.length) ? "\nENCODER WARNING: " + m.warnings.join(" ") : "";
+  const gap = hidden ? "\nWARNING: this page was hidden during the recording, so the phone's part has a gap and " +
+                       "is refused. Keep this page in front and the phone unlocked." : "";
   if (!motionOn || motion.length < 100) {
     say("Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." + warn,
         warn ? "bad" : "");
     return;
   }
-  say("Saved " + m.encoder_file + ". Sending the phone recording…");
-  const body = {version: 3, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
+  say("Saved " + m.encoder_file + ". Sending the phone recording…" + gap, gap ? "bad" : "");
+  const body = {version: 3, upload_id: m.trial + "-" + Math.random().toString(36).slice(2), phone_model: $("model").value,
+                user_agent: navigator.userAgent, encoder_file: m.encoder_file,
                 motion_columns: MOTION_COLUMNS, motion: motion, orientation_columns: ORIENTATION_COLUMNS,
                 orientation: orientation, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
                 clock_step_ms: clockStep(), motion_interval_reported: lastInterval, times_page_hidden: hidden};
-  unsent = body;
-  if (hidden) say("The page was hidden during the recording, so the phone's part has a gap and will be refused. " +
-                  "Keep this page in front and the phone unlocked.", "bad");
-  try {
-    const r = await send(body);
-    unsent = null; $("keep").hidden = true;
-    if (r.delay) {
-      say(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
-          " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn,
-          warn ? "bad" : "good");
-    } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused + warn, "bad"); }
-    else { say(m.trial + " saved." + warn, warn ? "bad" : ""); }
-  } catch (e) {
-    say("The phone recording could not be sent (" + e + "). Do not reload this page. Tap Save on the phone, " +
-        "then copy the file into data/fixture_sessions on the laptop.", "bad");
-    $("keep").hidden = false;
+  pending.set(m.trial, body); showKeep();
+  let r;
+  try { r = await send(body); }
+  catch (e) {
+    say("The phone recording " + m.trial + " could not be sent (" + e + "). Do not reload this page. Tap Save " +
+        "on the phone, then copy the file into data/fixture_sessions on the laptop." + gap, "bad");
+    return;
   }
+  pending.delete(m.trial); showKeep();
+  if (m.trial !== done) return;                    // a later recording's message is on the page now: keep it
+  if (r.delay) {
+    say(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
+        " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn + gap,
+        warn || gap ? "bad" : "good");
+  } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused + warn + gap, "bad"); }
+  else { say(m.trial + " saved." + warn + gap, warn || gap ? "bad" : ""); }
 }
 
-// Three tries, a second apart and then three, before giving up.
+// Three tries, a second apart and then three, each given 20 s, before giving up.
 async function send(body) {
   let last;
   for (const wait of [0, 1000, 3000]) {
     if (wait) await new Promise(r => setTimeout(r, wait));
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
     try {
       const res = await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},
-                                          body: JSON.stringify(body)});
+                                          body: JSON.stringify(body), signal: stop.signal});
       if (res.ok) return await res.json();
-      last = "the laptop answered " + res.status;
+      let text = "";
+      try { text = (await res.json()).text || ""; } catch (e) {}
+      last = "the laptop answered " + res.status + (text ? ": " + text : "");
       if (res.status < 500) break;                     // it read the file and refused it: trying again will not help
-    } catch (e) { last = e; }
+    } catch (e) { last = e.name === "AbortError" ? "no answer in 20 s" : e; }
+    finally { clearTimeout(timer); }
   }
   throw last;
 }
 
-let unsent = null;
+function showKeep() {
+  $("keep").hidden = pending.size === 0;
+  $("keep").textContent = "Save " + (pending.size > 1 ? pending.size + " phone recordings" : "the phone recording") +
+                          " on this phone";
+}
 $("keep").onclick = () => {
-  if (!unsent) return;
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(unsent)], {type: "application/json"}));
-  a.download = unsent.encoder_file.replace(/\.csv$/, "") + "_phone.json";
-  a.click();
+  for (const [name, body] of pending) {
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([JSON.stringify(body)], {type: "application/json"}));
+    a.href = url; a.download = name + "_phone.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
 };
 
 if (!window.isSecureContext && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") {

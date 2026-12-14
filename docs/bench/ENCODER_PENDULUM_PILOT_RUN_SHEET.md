@@ -186,7 +186,9 @@ During every recording keep the hub page in front on the phone and the phone unl
 auto-lock to Never). If the page is hidden even briefly the phone's motion stops, and the phone's
 part of that recording is refused. Start and Stop work from any open hub page. If the phone says
 its recording could not be sent, do not reload: tap Save and copy the file into
-`data/fixture_sessions`.
+`data/fixture_sessions`. Then `python encoder_delay_test.py <file>_phone.json <file>.csv` gives its delay and
+`python fixture_phone_export.py <file>_phone.json` its app export. On an iPhone nothing stops a reload,
+so do not touch the page until the result shows. Only one phone's part is kept per recording.
 
 What the browser gives is not what the app records: about 60 samples a second (the app: 100),
 no magnetometer, and on an iPhone Apple's processed motion rather than the raw sensors.

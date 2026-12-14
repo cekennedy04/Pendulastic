@@ -196,6 +196,16 @@ def test_no_filter_is_named_from_one_day():
     assert "No filter is named" in text and "**gyro**" not in text
 
 
+def test_a_browser_hiccup_passes_and_a_locked_screen_does_not():
+    import encoder_delay_test as D
+    t = np.arange(0, 10_000, 1000 / 60)                              # 60 a second
+    assert D.gap_problem(t) is None
+    assert D.gap_problem(np.r_[t[:300], t[304:]]) is None             # four events missed: 83 ms
+    assert D.gap_problem(np.r_[t[:300], t[310:]]) is None             # a 167 ms stall
+    assert "stopped for 317 ms" in D.gap_problem(np.r_[t[:300], t[318:]])          # 18 events missed: 317 ms
+    assert D.gap_problem(np.r_[t[:300], t[480:]])                     # three seconds locked
+
+
 def test_a_pause_in_the_phones_motion_is_refused_not_bridged(tmp_path):
     path = recording(tmp_path)
     phone = load(path)

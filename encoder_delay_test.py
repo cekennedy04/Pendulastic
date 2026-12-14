@@ -41,8 +41,10 @@ SLOW_MOTION_INTERVAL_MS = 25.0
 #: A pause in the phone's motion longer than this many usual intervals (and than MIN_GAP_MS) means
 #: the events stopped: the screen locked, or the page went to the background. Nothing can say what
 #: the arm did then, so such a recording is refused rather than bridged.
+#: The floor is well above a browser's own hiccups (two or three missed events, a ~70 ms stall)
+#: and well below a screen lock, which lasts seconds. Review 2026-12-14.
 GAP_FACTOR = 3.0
-MIN_GAP_MS = 50.0
+MIN_GAP_MS = 250.0
 #: `performance.now() - event.timeStamp` is how long an event waited before the page saw it:
 #: a few ms, never negative. Later than OTHER_TIMELINE_MS, or earlier than the clock's rounding
 #: allows, means the browser stamps motion events on some other clock; the time the page
