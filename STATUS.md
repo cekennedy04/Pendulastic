@@ -31,11 +31,12 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`). No bench session with the encoder
    fixture is recorded in the repo yet.
 5. **No further redeploy** without the owner's separate yes.
-6. **Pendulastic Lateral (new app, 2026-12-09, owner request): PR #168, branch
-   `claude/pendulastic-lateral-179691573112290`, open, not merged, not deployed.** Lateral swing is an eighth
-   PT parameter. It is a separate app in `webapp-lateral/` with its own Vercel project
-   `pendulastic-lateral`. Pendulastic itself is unchanged. Merging needs a PR and review.
-   A first deploy needs the owner's separate yes. See 2.3.
+6. **Pendulastic Lateral is live at https://pendulastic-lateral.vercel.app.** It was
+   merged as PR #168 at `7225c8f` and first deployed on 2026-12-11, owner approved, build
+   `b0da16d1650e`. Lateral swing is an eighth PT parameter. It is a separate app in
+   `webapp-lateral/` with its own Vercel project, `pendulastic-lateral`. Pendulastic itself
+   is unchanged and was not redeployed. A further Lateral deploy needs the owner's yes.
+   See 2.3.
 
 ## Quality bar (owner, 2026-11-11)
 
@@ -305,7 +306,7 @@ Older, still open:
 - The app's `lateral_motion` still measures against the axis rule from before #130.
 - **Pendulastic Lateral, a separate app (owner request 2026-12-09; plan
   `docs/plans/2026-12-09-001-plan-pendulastic-lateral-app.md`; branch
-  `claude/pendulastic-lateral-179691573112290`, PR #168, not merged, not deployed).**
+  PR #168, merged 2026-12-11 at `7225c8f`; deployed the same day, build `b0da16d1650e`).**
   - Owner decisions:
     - It is its own folder `webapp-lateral/` and its own URL (Vercel project
       `pendulastic-lateral`), with its own storage, caches and export schema.
@@ -377,11 +378,12 @@ Older, still open:
 
 ## 4. Open PRs and branches
 
-- **PR #168 (open, 2026-12-09): Pendulastic Lateral**, a separate app in `webapp-lateral/`
-  with lateral swing as an eighth PT parameter. Branch
-  `claude/pendulastic-lateral-179691573112290`. Not deployed; see 2.3 and "Next" item 6.
-  The earlier branch `claude/serene-lovelace-myxh1d` holds the same work on the
-  pre-rewrite history and can be deleted.
+- **PR #168 (merged 2026-12-11 and deployed): Pendulastic Lateral**, a separate app in
+  `webapp-lateral/` with lateral swing as an eighth PT parameter (see 2.3 and "Next" item
+  6). Two branches can be deleted:
+  - `claude/pendulastic-lateral-179691573112290`, which is merged.
+  - `claude/serene-lovelace-myxh1d`, the same work on the history from before the
+    rewrite.
 
 - **PR #161 (merged and deployed 2026-12-08): the PT score as published.**
   Owner asked for the app's score computed exactly as Popović-Maneski 2018, equation 1
@@ -498,8 +500,13 @@ These are not interchangeable.
 - **No deploy without the owner's yes** (section 3).
 - Pendulastic Lateral: `npm run deploy` in `webapp-lateral/`, the same script and
   checks, Vercel project `pendulastic-lateral`
-  (https://pendulastic-lateral.vercel.app). Never deployed. Its first deploy creates
-  the project.
+  (https://pendulastic-lateral.vercel.app). First deployed 2026-12-11, build
+  `b0da16d1650e` at `7225c8f`.
+  - The project is in the same Vercel account as `pendulastic-app`. It was created in
+    the dashboard and is linked to a placeholder GitHub repository,
+    `cekennedy04/pendulastic-lateral`, with Git deploys disabled. Deploys come from this
+    script only.
+  - The deploy token is scoped to this one project.
 
 ### 5.4 Wasm build
 
