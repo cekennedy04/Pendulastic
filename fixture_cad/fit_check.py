@@ -3,12 +3,12 @@
     python fixture_cad/fit_check.py            # exit code 1 if anything is wrong
 
 Two checks, then the same checks on a fixture spoiled on purpose, which must FAIL:
-  fit     overlap (mm3) of every pair of arm, block, phone and dowels, and of every pair of bracket, encoder,
+  fit     overlap (mm3) of every pair of arm pieces and phone, and of every pair of bracket, encoder,
           table (15, 30 and 70 mm thick) and C-clamp, the clamp on either side
   swing   smallest air gap (mm) between anything that swings and anything that stands still,
           every 15 degrees from -90 to +90 (the strap's buckle: every 10 from -50 to +50), and
           the C-clamp at least MIN_CLAMP_AIR away, because real clamps and handles differ
-  joint   the two arm pieces can be joined in exactly one way
+  joint   the ridge seats in the groove with its flanks touching and the faces KEY_GAP apart
 
 The swing gap is only as good as the metal disc on the encoder, which NOBODY HAS MEASURED: how far
 it holds the arm off the bracket's front plate is the gap. It is taken here as a 30 mm disc 3 thick
@@ -44,26 +44,34 @@ def _up(w):                                     # a part drawn flat (XY) stood u
     return w.rotate((0, 0, 0), (1, 0, 0), 90)
 
 
-def moving(arm_y, ext_top_r=P.EXT_TOP_R):
+def moving(arm_y, ext_top_r=P.EXT_TOP_R, flipped=False):
     """The swinging parts at rest (hanging), the upper arm's back face at y = arm_y. The lower piece
-    lies on the upper one's front; the block's back is in that plane, arm_y + ARM_T."""
-    az = P.AXIS_Z
+    lies on the upper one's front, KEY_GAP off it (the V seats on its flanks); the block's back is in
+    that plane. flipped: the lower piece turned back to front (a mistake)."""
+    az, back = P.AXIS_Z, arm_y + P.ARM_T + P.KEY_GAP
+    ext = P.arm_extension()
+    if flipped:
+        ext = ext.mirror("XY", basePointVector=(0, 0, P.ARM_T / 2))
     out = {"arm": _up(P.arm()).translate((0, arm_y + P.ARM_T, az)),
-           "arm_extension": _up(P.arm_extension()).translate((0, arm_y + 2 * P.ARM_T, az - ext_top_r))}
+           "arm_extension": _up(ext).translate((0, back + P.ARM_T, az - ext_top_r))}
     phone = (cq.Workplane("XY").box(*PHONE, centered=(True, False, False))
              .translate((0, -P.BAND_PLATE[1] / 2 + P.BAND_LIP[1], P.BAND_PLATE[2])))      # bottom edge on the lip
     out["phone"] = (phone.rotate((0, 0, 0), (1, 0, 0), 90).rotate((0, 0, 0), (0, 0, 1), 180)
-                    .translate((0, arm_y + P.ARM_T, az - ext_top_r - P.PADDLE_AT)))
-    for k, (x, r, d) in enumerate(zip(P.JOINT_X, P.JOINT_R, P.JOINT_D)):     # dowels through both arm pieces
-        out[f"joint_pin_{k}"] = (P.joint_pin(d).rotate((0, 0, 0), (1, 0, 0), -90)
-                                 .translate((x, arm_y + 0.2, az - r)))
+                    .translate((0, back, az - ext_top_r - P.PADDLE_AT)))
     return out
+
+
+def key_seat(arm_y):
+    """(air between the pieces' flat faces, air between ridge and groove, overlap mm3) as assembled."""
+    m = moving(arm_y)
+    face = m["arm_extension"].val().distance(_up(P.arm().cut(P.key_ridge())).translate((0, arm_y + P.ARM_T, P.AXIS_Z)).val())
+    return face, m["arm"].val().distance(m["arm_extension"].val()), overlap(m["arm"], m["arm_extension"])
 
 
 def behind(arm_y, thick, centre_r=P.BLOCK_R):
     """The armband (60 high) where it passes behind the block, `thick` deep, on the upper arm's front plane."""
     return (cq.Workplane("XY").box(P.BAND_PLATE[0], thick, 60, centered=(True, False, True))
-            .translate((0, arm_y + P.ARM_T - thick, P.AXIS_Z - centre_r)))
+            .translate((0, arm_y + P.ARM_T + P.KEY_GAP - thick, P.AXIS_Z - centre_r)))
 
 
 def attached(arm_y):
@@ -156,21 +164,6 @@ def swing_gap(swinging, standing, degrees=range(-90, 91, 15)):
     return best, where, measured
 
 
-def ways_to_join(joint_x=P.JOINT_X, joint_d=P.JOINT_D):
-    """Every way both dowel holes of the lower piece meet holes of the same size in the upper one:
-    [(distance from the shaft to the lower piece's top end, 'turned' / 'back to front' / '')]."""
-    upper = list(zip(joint_x, P.JOINT_R, joint_d))
-    lower = list(zip(joint_x, P.EXT_HOLES, joint_d))
-    ways = []
-    for flip, turn in itertools.product((1, -1), (1, -1)):               # back to front; end for end
-        for (ux0, ur0, ud0), (ux1, ur1, ud1) in itertools.permutations(upper, 2):
-            (x0, r0, d0), (x1, r1, d1) = [(flip * turn * x, turn * r, d) for x, r, d in lower]
-            if (abs(ud0 - d0) < 0.5 and abs(ud1 - d1) < 0.5
-                    and math.hypot((ux1 - ux0) - (x1 - x0), (ur1 - ur0) - (r1 - r0)) < 0.5):
-                ways.append((ur0 - r0, " ".join(w for w, on in (("back to front", flip < 0), ("turned", turn < 0)) if on)))
-    return ways
-
-
 def overhang(name):
     """Area (mm2) of faces that hang over nothing at under 45 degrees when the part prints, the bed aside."""
     import numpy as np
@@ -212,8 +205,8 @@ def spoiled():
     out.append(("phone pushed down through the lip", bool(said), "; ".join(said)))
     said = fit_problems(moving(y, P.EXT_TOP_R - 10))
     out.append(("lower arm joined 10 mm too high", bool(said), "; ".join(said[:2])))
-    n = len(ways_to_join(joint_x=(0.0, 0.0), joint_d=(4.5, 4.5)))
-    out.append(("joint as it was in v8, both dowels alike", n != 1, f"{n} ways to join the arm pieces"))
+    said = fit_problems({k: v for k, v in moving(y, flipped=True).items() if k != "phone"})
+    out.append(("lower piece turned back to front", bool(said), "; ".join(said[:1])))
     return out
 
 
@@ -242,10 +235,10 @@ def main():
         problems += [f"{thick:.0f} table: {t}" for t in fit_problems(static(thick, clamp=True, side=side))]
     print(f"C-clamp needed: opens to the table's thickness + {P.FOOT_T:.1f} mm, throat at least "
           f"{P.FOOT_W / 2 - P.LAND_X:.0f} mm with the foot's end level with the table's side edge")
-    ways = ways_to_join()
-    print(f"ways to join the arm pieces: {len(ways)} {ways}")
-    if ways != [(P.EXT_TOP_R, "")]:
-        problems.append(f"the arm pieces join {len(ways)} ways: {ways}")
+    face, key, ov = key_seat(ARM_Y_RANGE[0])
+    print(f"joint: flat faces {face:.2f} mm apart, ridge to groove {key:.3f} mm, overlap {ov:.1f} mm3")
+    if abs(face - P.KEY_GAP) > 0.02 or key > 0.02 or ov > TOL:
+        problems.append(f"the ridge does not seat on its flanks: faces {face:.2f}, ridge {key:.3f}, overlap {ov:.1f}")
     for name in ("bracket", "arm", "arm_lower"):
         print(f"unsupported overhang when printed: {name} {overhang(name):.0f} mm2")
     for name in P.PARTS:

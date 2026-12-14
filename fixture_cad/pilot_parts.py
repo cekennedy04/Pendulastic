@@ -3,11 +3,12 @@
 The arm is two 240 mm pieces that overlap by 70 mm and are joined at ONE fixed length: 390 mm
 from the shaft centre to the tip (owner, 2026-12-11: the point of the design is a long arm; a 250 mm
 arm was too short). 240, not the printer's 250, so a brim still fits on the bed (review 2026-12-11).
-Two dowels 50 mm apart set the pieces' alignment and stop them turning against each other (each pin
-sits in two holes, so 0.1 mm of play in each is up to about 0.2 deg; the holes are drilled through
-both pieces together at assembly to take the play out); two cable ties in grooves between
-them hold the pieces together. One dowel is thicker and the other sits off centre, so the pieces only
-go together one way. The block the phone's armband wraps round is printed as part of the lower piece,
+Nothing to drill and no pins (owner, 2026-12-14: no drill): a V-shaped ridge printed on the upper
+piece seats in a matching V groove in the lower one, and the two cable ties in grooves across both
+pieces pull it home. The V centres itself, so printing tolerance leaves no play: the flanks touch and
+the flat faces stay 0.2 mm apart. The groove's sloped ends locate the pieces along the arm too. The
+lower piece only seats one way: turned back to front, its flat face meets the ridge.
+The block the phone's armband wraps round is printed as part of the lower piece,
 at its tip: one fixed phone position. No other holes in the arm.
 
 The arm hangs directly on the encoder's flange, so the encoder's own bearing carries the arm
@@ -67,11 +68,11 @@ PIECE_LEN = 240.0          # each arm piece: 10 under the bed, so a brim fits (r
 ARM_TIP_R = PIECE_LEN - HUB_D / 2                # upper piece: hub plus bar is 240 mm (tip 220 from the shaft)
 EXT_LEN = PIECE_LEN                              # lower piece
 EXT_TOP_R = 150.0          # the lower piece's top end, from the pivot: tip at 150 + 240 = 390
-JOINT_R = (162.5, 212.5)   # dowels, 50 apart (review 2026-12-09: 25 apart doubled the play's angle)
-TIE_R = (175.0, 200.0)     # cable-tie grooves between the dowels (lower piece: 25 and 50 from its top)
-JOINT_X = (0.0, 2.0)       # the lower dowel is 2 off centre and the upper one thicker, so that the two pieces
-JOINT_D = (6.0, 4.5)       # can only be joined one way (fit_check.ways_to_join)
-EXT_HOLES = tuple(r - EXT_TOP_R for r in JOINT_R)   # lower piece: only the two dowel holes (12.5, 62.5)
+TIE_R = (175.0, 200.0)     # cable-tie grooves across both pieces (lower piece: 25 and 50 from its top)
+KEY_R = (160.0, 210.0)     # the ridge runs from 160 to 210 mm from the shaft, at its base (50 long)
+KEY_H = 3.5                # ridge height; 90 degree V, so 7 wide at its base; 45 degree ends
+KEY_GAP = 0.2              # the groove is this much smaller each way, so the flanks touch and the faces do not
+KEY_RELIEF = (1.2, 0.8)    # slot under the groove's apex (wide, deep): the ridge's tip never bottoms out
 TIE_W, TIE_DEPTH = 4.2, 1.4   # for ties up to 3.6 wide and 1.3 thick: the band lies flush
 
 # ── armband block ──
@@ -120,11 +121,30 @@ def bracket():
     return body
 
 
-def joint_pin(d=JOINT_D[1]):
-    """Plain dowel, as long as the two arm pieces are thick together, so nothing stands proud on
-    either side. The same size as its hole: printed holes come out small, so it is a firm push
-    fit, and any play here turns the phone against the encoder."""
-    return cq.Workplane("XY").circle(d / 2).extrude(2 * ARM_T - 0.4).faces(">Z or <Z").chamfer(0.5)
+def _hip(length, h, centre_y):
+    """A 90 degree V ridge `h` high on z = 0 pointing to -z, `length` long at its base along y,
+    with 45 degree ends (a hipped roof)."""
+    v = (cq.Workplane("XZ").polyline([(-h, 0), (h, 0), (0, -h)]).close()
+         .extrude(length / 2 + 1, both=True))
+    ends = (cq.Workplane("YZ").polyline([(-length / 2, 0), (length / 2, 0), (length / 2 - h, -h),
+                                         (-length / 2 + h, -h)]).close().extrude(h + 1, both=True))
+    return v.intersect(ends).translate((0, centre_y, 0))
+
+
+def key_ridge():
+    """The ridge on the upper arm's front face (z = 0), pointing to the front (-z)."""
+    return _hip(KEY_R[1] - KEY_R[0], KEY_H, -(KEY_R[0] + KEY_R[1]) / 2)
+
+
+def key_groove():
+    """What is cut from the lower piece's back face, in the upper arm's frame (that face at z = 0):
+    the ridge's V made KEY_GAP smaller, plus a relief slot under its apex."""
+    h, (rw, rd) = KEY_H - KEY_GAP, KEY_RELIEF
+    centre = -(KEY_R[0] + KEY_R[1]) / 2
+    g = _hip(KEY_R[1] - KEY_R[0] - 2 * KEY_GAP, h, centre)
+    slot = (cq.Workplane("XY").center(0, centre).rect(rw, KEY_R[1] - KEY_R[0] - 2 * KEY_H)
+            .extrude(-(h + rd)))
+    return g.union(slot)
 
 
 def _tie_groove(y, on_top):
@@ -141,7 +161,7 @@ def _tie_groove(y, on_top):
 
 
 def arm(screw_d=FLANGE_HOLE_D):
-    """Upper piece: hub for the encoder's disc and a bar with the two dowel holes. The hub has
+    """Upper piece: hub for the encoder's disc and a bar with the V ridge on its front. The hub has
     slots, not holes, so it fits whatever the spacing of the disc's four holes turns out to be.
     Two versions are exported: slots for M3 screws (arm.stl) and for M4 (arm_M4.stl)."""
     a = cq.Workplane("XY").circle(HUB_D / 2).extrude(ARM_T)
@@ -155,11 +175,9 @@ def arm(screw_d=FLANGE_HOLE_D):
         mid, length = (SLOT_R[0] + SLOT_R[1]) / 2, SLOT_R[1] - SLOT_R[0] + screw_d
         a = a.cut(cq.Workplane("XY").transformed(rotate=(0, 0, t)).center(mid, 0).slot2D(length, screw_d)
                   .extrude(ARM_T))
-    for x, r, d in zip(JOINT_X, JOINT_R, JOINT_D):                        # the two dowel holes
-        a = a.cut(cq.Workplane("XY").center(x, -r).circle(d / 2).extrude(ARM_T))
-    for r in TIE_R:                                                      # groove on the back (top as printed)
+    for r in TIE_R:                                                      # groove on the back (bed side as printed)
         a = a.cut(_tie_groove(-r, on_top=True))
-    return a
+    return a.union(key_ridge())
 
 
 def _band_body():
@@ -175,14 +193,14 @@ def _band_body():
 
 def arm_extension():
     """Lower piece, one part with the armband block: a bar, its top end at y = 0 and its front
-    at z = 0, joined to the upper arm by two dowels; the block's back is flush with the bar's back
+    at z = 0, keyed to the upper arm by the V groove in its back; the block's back is flush with the bar's back
     (z = ARM_T), phone face and lip to the front (-z). Prints back down, lip up, no supports."""
     half = ARM_W / 2
     e = cq.Workplane("XY").center(0, -EXT_LEN / 2).rect(ARM_W, EXT_LEN - ARM_W).extrude(ARM_T)
     for y in (-half, -(EXT_LEN - half)):
         e = e.union(cq.Workplane("XY").center(0, y).circle(half).extrude(ARM_T))
-    for x, y, d in zip(JOINT_X, EXT_HOLES, JOINT_D):
-        e = e.cut(cq.Workplane("XY").center(x, -y).circle(d / 2).extrude(ARM_T))
+    # the groove, cut into the back (z = ARM_T); key_groove() is drawn in the upper arm's frame
+    e = e.cut(key_groove().translate((0, EXT_TOP_R, ARM_T)))
     e = e.cut(cq.Workplane("XY").center(0, -4.0).rect(6, 0.8).extrude(0.6))   # top mark, on the grooved front
     for r in TIE_R:                                                      # groove on the front (bottom as printed)
         e = e.cut(_tie_groove(-(r - EXT_TOP_R), on_top=False))
@@ -215,8 +233,7 @@ def fit_gauge():
     return g
 
 
-PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension,
-         "joint_pin": joint_pin, "joint_pin_thick": lambda: joint_pin(JOINT_D[0])}
+PARTS = {"fit_gauge": fit_gauge, "bracket": bracket, "arm": arm, "arm_M4": lambda: arm(4.4), "arm_lower": arm_extension}
 
 #: In the print set, parts that are not needed to start go in these folders.
 SUBFOLDER = {"fit_gauge": "optional"}
@@ -227,8 +244,8 @@ def printable(name):
     w = PARTS[name]()
     if name == "bracket":
         w = w.rotate((0, 0, 0), (1, 0, 0), -90)                         # on its front plate, the foot standing up
-    if name == "arm_lower":
-        w = w.rotate((0, 0, 0), (1, 0, 0), 180)                         # back down, lip up
+    if name in ("arm", "arm_M4", "arm_lower"):
+        w = w.rotate((0, 0, 0), (1, 0, 0), 180)                         # back down: ridge up / lip up
     return w.translate((0, 0, -w.val().BoundingBox().zmin))
 
 

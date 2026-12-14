@@ -174,7 +174,7 @@ stick after every session. No participant data is involved.
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- One fixed arm length, 390 mm from the shaft centre to the tip (two printed pieces, dowelled and
+- One fixed arm length, 390 mm from the shaft centre to the tip (two printed pieces, keyed and
   cable-tied), not the 500 mm the plan describes. It swings at about 0.9 Hz with the phone on and
   peaks at about 220 deg/s from 40 deg (calculated with guessed weights). If the pen line across the
   arm joint breaks, the swings since it was drawn do not count.
