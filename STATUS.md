@@ -27,12 +27,14 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    decisions"). The analysis refuses or flags a session without them.
 3. **Supervisor: confirm or change the acceptance limits** before session S1. As proposed
    they fail a perfect synthetic sensor on A5, A7 and Z*.
-4. **Print the fixture parts (version 12, #173) and run the pilot checks**
+4. **Print the fixture parts and run the pilot checks**
    (`fixture_cad/PRINT_GUIDE.txt`, `docs/bench/ENCODER_PENDULUM_PILOT_RUN_SHEET.md`), then
    **pilot P0 and S1** on the free pendulum (`docs/bench/FREE_PENDULUM_ENCODER_RUN_SHEET.md`).
    Nothing has been printed, and no board or phone has run the fixture programs. No bench
    session with the encoder fixture is recorded in the repo yet. Owner still to supply: the
    C-clamp's opening and reach, the table's thickness, and a table with a square corner.
+   `main` holds version 12 (#173), which needs a drill. The owner has none, so the parts to
+   print are version 13 (PR #174, open): merge it before printing from the repo.
 5. **No further redeploy** without the owner's separate yes.
 6. **Pendulastic Lateral (new app, 2026-12-09, owner request): PR #168, branch
    `claude/pendulastic-lateral-179691573112290`, merged 2026-12-11; no deploy is recorded
@@ -183,6 +185,18 @@ Older, still open:
     sits on a table corner, its lip against the front edge, held by one ordinary C-clamp
     over the side edge. There is no printed clamp. Version 11's one-piece 250 mm arm was
     dropped the same day (owner: the arm has to be long).
+  - **Open pull requests, not on `main` (2026-12-15):**
+    - **#174, version 13.** The two pins and the drilling are replaced by a printed V ridge
+      on the upper arm and a matching groove in the lower piece, held by the same two cable
+      ties (owner: no drill). Both arm pieces change; the bracket and the 390 mm length do
+      not. Not printed: whether the groove, which prints face down, seats cleanly is unknown.
+    - **#175, raw phone motion.** The hub page saves all of the phone's motion with each
+      recording, also in the app's export format (`fixture_phone_export.py`), and
+      `imu_filter_comparison.py` scores the app's method and seven others against the
+      encoder. This is the browser's motion (about 60 samples a second; on an iPhone Apple's
+      processed values), not the app's own recording. Run against simulated data only.
+    - The owner's USB copy was built from these two branches on 2026-12-14, so it is ahead
+      of `main`.
   - **Checked in CAD only:** `fixture_cad/fit_check.py` finds nothing overlapping and 1 mm of
     air round the swing. That 1 mm assumes a size for the metal disc on the encoder, which
     has not been measured.
@@ -423,6 +437,8 @@ Older, still open:
   ignored by git and found through `pt_report_common.registry_path`. Never commit them.
 - **PR #173 (merged 2026-12-11): fixture version 12**, replacing version 11 (#171, merged the
   same day). See 1a.
+- **PRs #174 (fixture version 13, no drill) and #175 (raw phone motion and filter
+  comparison): open, 2026-12-15.** See 1a.
 - **PR #168 (merged 2026-12-11): Pendulastic Lateral**, a separate app in `webapp-lateral/`
   with lateral swing as an eighth PT parameter. Branch
   `claude/pendulastic-lateral-179691573112290`. No deploy is recorded here; see 2.3 and "Next" item 6.
