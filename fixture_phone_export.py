@@ -23,7 +23,7 @@ import sys
 
 import numpy as np
 
-from encoder_delay_test import OTHER_TIMELINE_MS, ROUNDING_MS, gap_problem
+from encoder_delay_test import OTHER_TIMELINE_MS, ROUNDING_MS, gap_problem, hidden_problem
 
 MIN_SAMPLES = 100
 
@@ -43,6 +43,9 @@ def motion_rows(phone: dict) -> tuple[np.ndarray, int]:
         raise PhoneExportError(f"the phone file's motion samples are not numbers ({ex})") from ex
     if m.ndim != 2 or m.shape[1] != 7 or len(m) < MIN_SAMPLES:
         raise PhoneExportError(f"the phone file has fewer than {MIN_SAMPLES} motion samples")
+    hidden = hidden_problem(phone)
+    if hidden:
+        raise PhoneExportError(hidden)
     late = np.asarray(phone.get("handler_minus_event_ms", []), float)
     if len(late) == len(m) and np.isfinite(late).all():
         step = max(ROUNDING_MS, float(phone.get("clock_step_ms") or 0.0))

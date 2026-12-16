@@ -34,6 +34,17 @@ have to find both itself. That is the same for all, so it does not favour one, b
 is a little smaller than it would be live. A filter that needs the end of the recording
 (gyro_two_ends) is shown but never named as the one to use.
 
+The app rows take their own zero where the app finds the still hold, which in a replay is a moment
+after the release has begun, so they carry an offset the other filters do not. The report shows each
+filter's error with its constant offset removed too, to compare on the same footing.
+
+Naming one. A filter is named only if it stays ahead of the next one when the phone's timing is
+moved by the clock uncertainty either way (an error of a few ms changes the scores by about 0.05 deg
+per ms), beats it on at least two thirds of the swings, and the swings come from at least two days,
+each release angle used, and one phone model. Swings flagged as not comparable (the phone's clock
+stamps are not the page's, or the delay is negative) and swings with a pause in the phone's motion
+during the swing are not counted.
+
 What it cannot do. The settings here are fixed in advance and were not tuned; tuning them on the same
 swings that score them would flatter the result. A rigid pendulum is not a leg: a filter that
 wins here still has to be checked on people. The encoder steps are 0.15 deg.
@@ -67,6 +78,15 @@ REST_S = 1.5                      # the still stretch at the end
 SETTLED_DEG = 1.0
 MIN_SWING_S = 3.0
 MIN_SWINGS = 6                    # fewer than this and no filter is called better
+MIN_PER_DAY = 2                   # ... and at least this many on each of two days
+MIN_PER_ANGLE = 2                 # ... and this many from each release angle used
+WIN_SHARE = 2 / 3                 # the one named must beat the next on at least this share of swings
+#: A pause in the phone's motion longer than this many usual intervals inside the scored swing
+#: changes the scores (12 events missed near the fastest point: gyro 0.5 -> 4.0 deg), so that swing
+#: is not counted. Five intervals (84 ms) made no difference. Review 2026-12-16.
+SWING_GAP_INTERVALS = 6
+#: Swings whose delay cannot be compared (encoder_fixture_hub.NOT_COMPARABLE): not counted here either.
+NOT_COMPARABLE = {"event_time_not_page_clock", "negative_delay"}
 GRID_S = 0.01
 
 
@@ -209,6 +229,7 @@ def compare(phone: dict, encoder, name="") -> dict:
     held = (grid >= release - HOLD_S - 0.1) & (grid <= release - 0.1)
     if held.sum() < 50 or np.ptp(e[held]) > 2.0:
         raise ComparisonError("the arm was not held still for a second before the release")
+    release_deg = abs(float(e[held].mean()))             # from the Zero, where the arm hangs
     e = e - e[held].mean()
     resting = grid > grid[-1] - REST_S
     if np.ptp(e[resting]) > 2 * SETTLED_DEG:
@@ -217,26 +238,43 @@ def compare(phone: dict, encoder, name="") -> dict:
     if settled - release < MIN_SWING_S:
         raise ComparisonError(f"the swing lasted under {MIN_SWING_S:g} s")
     scored = (grid >= release) & (grid <= settled)
+    bad = NOT_COMPARABLE.intersection(d.flags)
+    if bad:
+        raise ComparisonError(f"its delay is not comparable ({', '.join(sorted(bad))}): see the run sheet")
+    inside = tp[(tp >= release) & (tp <= settled)]
+    step = float(np.median(np.diff(tp)))
+    worst = float(np.max(np.diff(inside))) if len(inside) > 1 else 0.0
+    if worst > SWING_GAP_INTERVALS * step:
+        raise ComparisonError(f"the phone's motion paused for {worst * 1000:.0f} ms during the swing "
+                              f"({worst / step:.0f} intervals): the scores would measure the pause, not the filters")
     hold = (tp >= release - HOLD_S - 0.1) & (tp <= release - 0.1)
     rest = tp > grid[-1] - REST_S
     if hold.sum() < 10 or rest.sum() < 10:
         raise ComparisonError("the phone sent too few samples in the hold or at the end")
     curves: dict = {"t": grid, "encoder": e, "scored": scored}
 
+    bound_s = d.bound_ms / 1000.0
+
     def score(which, t_out, deg, rezero):
         ok = np.isfinite(deg)
-        p = np.interp(grid, t_out[ok], deg[ok], left=np.nan, right=np.nan)
-        if rezero:
-            p = p - np.nanmean(p[held])
+
+        def curve(shift_s):
+            c = np.interp(grid, t_out[ok] + shift_s, deg[ok], left=np.nan, right=np.nan)
+            return c - np.nanmean(c[held]) if rezero else c
+        p = curve(0.0)
         have = np.isfinite(p) & scored
         if have.sum() < 0.9 * scored.sum():
             raise ComparisonError("it has no angle for part of the swing")
-        if np.sum(p[have] * e[have]) < 0:                # which way round the phone is mounted
-            p = -p
+        sign = -1.0 if np.sum(p[have] * e[have]) < 0 else 1.0     # which way round the phone is mounted
+        p = sign * p
         g = V.agreement(p[scored], e[scored])
+        # The phone's place on the encoder's clock is known only to +/- the bound: score it at both ends too.
+        moved = [V.agreement(sign * curve(s)[scored], e[scored])["rmse"] for s in (-bound_s, bound_s)]
         lag, nolag, pegged = V.best_lag(grid, p, grid[scored], e[scored])
         curves[which] = p
         return {"rmse_deg": g["rmse"], "bias_deg": g["bias"], "gain": g["gain"],
+                "rmse_lo_deg": float(np.nanmin([g["rmse"], *moved])), "rmse_hi_deg": float(np.nanmax([g["rmse"], *moved])),
+                "rmse_offset_removed_deg": float(np.sqrt(max(g["rmse"] ** 2 - g["bias"] ** 2, 0.0))),
                 "lag_ms": float("nan") if pegged else lag * 1000.0, "rmse_nolag_deg": nolag,
                 "rest_err_deg": float(np.nanmean((p - e)[resting]))}
 
@@ -257,6 +295,8 @@ def compare(phone: dict, encoder, name="") -> dict:
             row["why_not"] = str(ex)
         out.append(row)
     return {"trial": name, "sensor_delay_ms": d.delay_ms, "clock_bound_ms": d.bound_ms, "flags": d.flags,
+            "release_deg": release_deg, "phone": str(phone.get("phone_model") or "unnamed"),
+            "largest_gap_ms": worst * 1000.0,
             "samples_left_out": left_out, "swing_s": settled - release, "rows": out, "curves": curves}
 
 
@@ -272,6 +312,47 @@ def read_pair(phone_json):
         raise ComparisonError(str(ex)) from ex
 
 
+def naming(results, by, full) -> str:
+    """The sentence that names a filter, or says why none is named."""
+    names = [r["trial"] for r in results]
+    phones = sorted({r.get("phone", "unnamed") for r in results})
+    if len(phones) > 1:
+        return (f"**No filter is named:** the swings come from {len(phones)} phone models ({', '.join(phones)}). "
+                f"Run it for one phone at a time with --phone.")
+    per_day: dict = {}
+    for n in names:
+        if n[:2] == "pf" and n[2:6].isdigit():
+            per_day[n[2:6]] = per_day.get(n[2:6], 0) + 1
+    if sum(c >= MIN_PER_DAY for c in per_day.values()) < 2:
+        return (f"**No filter is named:** a winner needs at least {MIN_PER_DAY} swings on each of two days "
+                f"(swings per day: {per_day or 'none dated'}), so it is not just one day's setup.")
+    per_angle: dict = {}
+    for r in results:
+        a = 20 if r.get("release_deg", 40) < 30 else 40
+        per_angle[a] = per_angle.get(a, 0) + 1
+    thin = {a: c for a, c in per_angle.items() if c < MIN_PER_ANGLE}
+    if thin:
+        return (f"**No filter is named:** too few swings from release angle(s) "
+                f"{', '.join(f'{a} deg ({c})' for a, c in sorted(thin.items()))}; at least {MIN_PER_ANGLE} from each angle used.")
+    live = [f for f in full if f not in AFTERWARDS]
+    if len(live) < 2:
+        return "**No filter is named:** fewer than two filters that can run live scored every swing."
+    a, b = live[0], live[1]
+    a_hi = float(np.median([x["rmse_hi_deg"] for x in by[a].values()]))
+    b_lo = float(np.median([x["rmse_lo_deg"] for x in by[b].values()]))
+    wins = sum(by[a][n]["rmse_deg"] < by[b][n]["rmse_deg"] for n in by[a])
+    if a_hi >= b_lo:
+        return (f"**No filter is named:** {a} and {b} swap places when the phone's timing is moved within its "
+                f"clock uncertainty ({a} up to {a_hi:.2f} deg, {b} down to {b_lo:.2f} deg). They are not told apart "
+                f"by these swings.")
+    if wins < WIN_SHARE * len(by[a]):
+        return (f"**No filter is named:** {a} beats {b} on only {wins} of {len(by[a])} swings; with eight filters "
+                f"to pick from, the best median alone could be luck.")
+    return (f"Smallest error among filters that can run live: **{a}**, ahead of {b} even with the phone's timing "
+            f"moved within its clock uncertainty, and better on {wins} of {len(by[a])} swings. Check it on swings "
+            f"that were not used here, and on people, before changing the app.")
+
+
 def summary(results, refused) -> str:
     names = [r["trial"] for r in results]
     by = {f: {x["trial"]: x for r in results for x in r["rows"] if x["filter"] == f and "rmse_deg" in x} for f in ORDER}
@@ -282,9 +363,9 @@ def summary(results, refused) -> str:
 
     lines = ["# Filters against the encoder", "", f"{len(names)} swing(s): {', '.join(names) or 'none'}", "",
              "Middle value (median) over the swings. Best first; a smaller error is better.", "",
-             "| Filter | Error (deg) | Worst swing | Error without its delay | Delay (ms) | Gain | Error at rest (deg) | "
-             "Better than the app in | Swings |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "| Filter | Error (deg) | Error, clock moved by its uncertainty | Error with its offset removed | "
+             "Worst swing | Error without its delay | Delay (ms) | Gain | Error at rest (deg) | Better than the app in | Swings |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     # A filter that failed on some swings is not ranked against ones that did them all.
     full = [f for f in ORDER if by[f] and len(by[f]) == len(names)]
     full.sort(key=lambda f: np.median([x["rmse_deg"] for x in by[f].values()]))
@@ -292,7 +373,8 @@ def summary(results, refused) -> str:
         both = [n for n in by[f] if n in by["app"]]
         wins = sum(by[f][n]["rmse_deg"] < by["app"][n]["rmse_deg"] for n in both)
         label = f + (" (after the recording only)" if f in AFTERWARDS else "") + ("" if f in full else " (NOT on every swing)")
-        lines.append(f"| {label} | {med(f, 'rmse_deg')} | {max(x['rmse_deg'] for x in by[f].values()):.2f} | "
+        lines.append(f"| {label} | {med(f, 'rmse_deg')} | {med(f, 'rmse_lo_deg')} to {med(f, 'rmse_hi_deg')} | "
+                     f"{med(f, 'rmse_offset_removed_deg')} | {max(x['rmse_deg'] for x in by[f].values()):.2f} | "
                      f"{med(f, 'rmse_nolag_deg')} | {med(f, 'lag_ms', 0)} | {med(f, 'gain')} | {med(f, 'rest_err_deg')} | "
                      f"{'-' if f == 'app' else f'{wins} of {len(both)}'} | {len(by[f])} of {len(names)} |")
     lines.append("")
@@ -301,19 +383,19 @@ def summary(results, refused) -> str:
     elif len(names) < MIN_SWINGS:
         lines.append(f"**Too few swings to choose a filter** ({len(names)}; at least {MIN_SWINGS}, over different "
                      f"days and release angles). Read this as a check that the recordings work.")
-    elif len(days := {n[2:6] for n in names if n[:2] == "pf" and n[2:6].isdigit()}) < 2:
-        lines.append(f"**No filter is named:** all {len(names)} swings are from one day. Record more on another "
-                     f"day, from both release angles, so a winner is not just that day's setup.")
-    elif live := [f for f in full if f not in AFTERWARDS]:
-        lines.append(f"Smallest error on these swings among filters that can run live: **{live[0]}**. Check it on "
-                     f"swings that were not used here, and on people, before changing the app.")
+    else:
+        lines.append(naming(results, by, full))
     left = [f"- {n}: {why}" for n, why in refused]
     left += [f"- {x['trial']}, {x['filter']}: {x['why_not']}" for r in results for x in r["rows"] if "why_not" in x]
     lines += ["", "## Not counted", "", *(left or ["Nothing was left out."])]
+    lines += ["", "The app rows take their own zero a moment after the release begins, so their error carries an "
+              "offset the others do not; compare them on 'Error with its offset removed'."]
     lines += ["", "## Each swing", "",
-              "| Swing | Swing length (s) | Phone sensor delay (ms) | Clock uncertainty (ms) | Samples left out | Flags |",
-              "|---|---|---|---|---|---|"]
-    lines += [f"| {r['trial']} | {r['swing_s']:.1f} | {r['sensor_delay_ms']:.1f} | {r['clock_bound_ms']:.1f} | "
+              "| Swing | Phone | Released from (deg) | Swing length (s) | Phone sensor delay (ms) | Clock uncertainty (ms) | "
+              "Longest pause in the phone's motion (ms) | Samples left out | Flags |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    lines += [f"| {r['trial']} | {r.get('phone', '-')} | {r.get('release_deg', float('nan')):.0f} | {r['swing_s']:.1f} | "
+              f"{r['sensor_delay_ms']:.1f} | {r['clock_bound_ms']:.1f} | {r.get('largest_gap_ms', float('nan')):.0f} | "
               f"{r['samples_left_out']} | {', '.join(r['flags']) or 'none'} |" for r in results]
     return "\n".join(lines) + "\n"
 
@@ -339,8 +421,9 @@ def plot(result, path):
     plt.close(fig)
 
 
-FIELDS = ("trial", "filter", "rmse_deg", "rmse_nolag_deg", "bias_deg", "gain", "lag_ms", "rest_err_deg",
-          "sensor_delay_ms", "clock_bound_ms", "why_not")
+FIELDS = ("trial", "filter", "rmse_deg", "rmse_lo_deg", "rmse_hi_deg", "rmse_offset_removed_deg", "rmse_nolag_deg",
+          "bias_deg", "gain", "lag_ms", "rest_err_deg", "sensor_delay_ms", "clock_bound_ms", "phone", "release_deg",
+          "why_not")
 
 
 def main(argv=None) -> int:
@@ -348,6 +431,7 @@ def main(argv=None) -> int:
     ap.add_argument("where", nargs="+", help="the fixture_sessions folder, or pf..._phone.json files")
     ap.add_argument("--out", default="filter_report", help="folder for the report")
     ap.add_argument("--plots", action="store_true", help="also draw each swing")
+    ap.add_argument("--phone", help="only the swings recorded with this phone model (as typed on the hub page)")
     x = ap.parse_args(argv)
     files = sorted({f for w in x.where for f in (glob.glob(os.path.join(w, "*_phone.json")) if os.path.isdir(w) else [w])})
     files = [f for f in files if f.endswith("_phone.json")]
@@ -358,7 +442,10 @@ def main(argv=None) -> int:
     results, refused = [], []
     for f in files:
         try:
-            results.append(compare(*read_pair(f)))
+            r = compare(*read_pair(f))
+            if x.phone and r["phone"] != x.phone:
+                continue
+            results.append(r)
         except ComparisonError as ex:
             refused.append((os.path.basename(f)[:-len("_phone.json")], str(ex)))
     with open(os.path.join(x.out, "filter_comparison.csv"), "w", encoding="utf-8", newline="") as fh:
@@ -366,7 +453,8 @@ def main(argv=None) -> int:
         table.writeheader()
         for r in results:
             for row in r["rows"]:
-                table.writerow({**row, "sensor_delay_ms": r["sensor_delay_ms"], "clock_bound_ms": r["clock_bound_ms"]})
+                table.writerow({**row, "sensor_delay_ms": r["sensor_delay_ms"], "clock_bound_ms": r["clock_bound_ms"],
+                                "phone": r["phone"], "release_deg": round(r["release_deg"], 1)})
     text = summary(results, refused)
     with open(os.path.join(x.out, "filter_comparison.md"), "w", encoding="utf-8") as fh:
         fh.write(text)

@@ -155,7 +155,8 @@ def test_status_names_the_last_saved_recording_for_a_page_that_missed_stop(tmp_p
     assert status["last_saved"] == stopped
 
 
-def test_only_one_phone_file_is_kept_per_recording(tmp_path):
+def test_a_second_phones_part_is_kept_beside_the_first_not_dropped(tmp_path):
+    """The first to arrive is not necessarily the phone on the arm, so neither part is thrown away."""
     async def body(link, s, url):
         async with s.ws_connect(url + "/ws") as ws:
             await ws.send_json({"k": "start"})
@@ -163,12 +164,16 @@ def test_only_one_phone_file_is_kept_per_recording(tmp_path):
             await asyncio.sleep(0.3)
             await ws.send_json({"k": "stop"})
             name = (await ws.receive_json(timeout=5))["encoder_file"]
-        codes = []
-        for uid in ("a", "a", "b"):                              # first, its retry, another phone
+        got = []
+        for uid in ("a", "a", "b", "b"):                         # first, its retry, another phone, its retry
             async with s.post(url + "/upload", json={"encoder_file": name, "upload_id": uid, "motion": []}) as r:
-                codes.append(r.status)
-        return codes
-    assert asyncio.run(_session(tmp_path, body)) == [200, 200, 409]
+                got.append((r.status, (await r.json()).get("phone_file"), bool((await r.json()).get("note"))))
+        return name, got
+    name, got = asyncio.run(_session(tmp_path, body))
+    stem = name[:-4]
+    assert got == [(200, stem + "_phone.json", False), (200, stem + "_phone.json", False),
+                   (200, stem + "_phone_2.json", True), (200, stem + "_phone_2.json", True)]
+    assert sorted(p.name for p in tmp_path.glob(stem + "_phone*")) == [stem + "_phone.json", stem + "_phone_2.json"]
 
 
 def test_every_start_has_its_own_id_even_when_the_name_is_reused(tmp_path):
@@ -879,3 +884,148 @@ def test_a_board_that_stops_answering_at_stop_saves_nothing(tmp_path, monkeypatc
     stopped, again = _board_session(tmp_path, monkeypatch, body)
     assert stopped["k"] == "error" and "stopped answering" in stopped["text"]
     assert again["text"] == "nothing is recording" and not [f for f in os.listdir(tmp_path) if f.endswith(".csv")]
+
+
+# ---------------------------------------------------------------- review 2026-12-16 (items 1, 2, 3, 5)
+
+def _counting_health(link, invalid):
+    """The board's running totals: `invalid[0]` lost edges so far, changed by the test."""
+    async def health():
+        return {"missed": 0, "invalid": invalid[0]}
+    link.health = health
+
+
+def test_edges_lost_between_the_zero_and_start_refuse_the_start(tmp_path):
+    """Item 1: a lost edge while lifting the arm offsets every later angle, outside any recording."""
+    async def body(link, s, url):
+        lost = [0]
+        _counting_health(link, lost)
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "zero"})
+            assert (await ws.receive_json(timeout=5))["k"] == "zeroed"
+            lost[0] = 2                                        # two lost while the arm was lifted to 40 deg
+            await ws.send_json({"k": "start"})
+            refused = await ws.receive_json(timeout=5)
+            await ws.send_json({"k": "zero"})
+            await ws.receive_json(timeout=5)
+            await ws.send_json({"k": "start"})                 # zeroed again: fine
+            return refused, await ws.receive_json(timeout=5)
+    refused, started = asyncio.run(_session(tmp_path, body))
+    assert refused["k"] == "error" and "2 encoder transition(s) were lost since the Zero" in refused["text"]
+    assert started["k"] == "started"
+
+
+def test_zero_is_refused_while_the_arm_moves(tmp_path):
+    """Item 2."""
+    async def body(link, s, url):
+        link._release_us = link.now_us() - 500_000            # swinging
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "zero"})
+            moving = await ws.receive_json(timeout=5)
+            link._release_us = None                            # held still
+            await asyncio.sleep(0.1)                           # (the made-up board jumps there at once)
+            await ws.send_json({"k": "zero"})
+            return moving, await ws.receive_json(timeout=5)
+    moving, still = asyncio.run(_session(tmp_path, body))
+    assert moving["k"] == "error" and "the arm is moving" in moving["text"], moving
+    assert still["k"] == "zeroed", still
+
+
+def test_an_arm_that_ends_still_away_from_its_zero_is_warned_about(tmp_path):
+    """Item 1: the end of the recording shows whether counts were lost since the Zero."""
+    def hold(link):
+        link.angle_deg = lambda t_us: 3.0                      # still, 3 deg from the Zero
+    stopped, _ = _record(tmp_path, 2.5, prepare=hold)
+    assert any("ended still +3.0 deg from where it was zeroed" in w for w in stopped["warnings"])
+    def hang(link):
+        link.angle_deg = lambda t_us: 0.0 if t_us > (link._release_us or 1e18) else 40.0
+    stopped, _ = _record(tmp_path, 2.5, prepare=hang)
+    assert not any("zeroed" in w for w in stopped["warnings"])
+
+
+def test_a_recording_at_the_time_limit_is_warned_about(monkeypatch, tmp_path):
+    monkeypatch.setattr(H, "MAX_RECORD_S", 0.3)
+    stopped, _ = _record(tmp_path, 0.8)
+    assert any("limit" in w for w in stopped["warnings"])
+    with pytest.raises(Exception, match="marked truncated"):                # and the file says so
+        read_esp32_csv(tmp_path / stopped["encoder_file"])
+
+
+def _swing_upload(link, s, url, **extra):
+    async def go():
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            await ws.receive_json(timeout=5)
+            await asyncio.sleep(0.4)
+            await ws.send_json({"k": "stop"})
+            name = (await ws.receive_json(timeout=5))["encoder_file"]
+        t = [1000.0 + i * 1000 / 60 for i in range(200)]
+        phone = {"version": 3, "encoder_file": name, "upload_id": "u1", "phone_model": "pretend",
+                 "motion": [[x, 0, 9.8, 0, 0, 0, 0, 0, 0, 0] for x in t],
+                 "handler_minus_event_ms": [1.0] * len(t), "exchanges": [], "clock_step_ms": 1.0, **extra}
+        async with s.post(url + "/upload", json=phone) as r:
+            return name, r.status, await r.json()
+    return go()
+
+
+def test_a_page_that_was_hidden_is_kept_but_not_used(tmp_path):
+    """Item 3: a hidden page's motion may stop and restart on a clock that went on."""
+    async def body(link, s, url):
+        return await _swing_upload(link, s, url, times_page_hidden=1)
+    name, status, out = asyncio.run(_session(tmp_path, body))
+    stem = name[:-4]
+    assert status == 200 and "hidden 1 time(s)" in out["refused"]
+    assert (tmp_path / (stem + "_phone.json")).exists() and not (tmp_path / (stem + "_app.jsonl")).exists()
+    assert "delay" not in out
+
+
+def test_the_hidden_check_is_also_in_the_export_and_the_delay_test():
+    import encoder_delay_test as D
+    import fixture_phone_export as X
+    phone = {"times_page_hidden": 2, "motion": [[i * 16.7, 0, 9.8, 0, 0, 0, 0, 0, 0, 0] for i in range(200)],
+             "handler_minus_event_ms": [1.0] * 200}
+    with pytest.raises(X.PhoneExportError, match="hidden 2"):
+        X.motion_rows(phone)
+    with pytest.raises(D.DelayTestError, match="hidden 2"):
+        D.delay_ms(phone, None)
+
+
+def test_a_folder_that_cannot_be_written_does_not_lose_the_recording(monkeypatch, tmp_path):
+    """Item 5: an OSError at Stop used to kill the page's connection and drop the samples."""
+    import encoder_esp32_csv
+    spare = tmp_path / "spare"
+    spare.mkdir()
+    monkeypatch.setattr(H, "SPARE_DIR", str(spare))
+    real = encoder_esp32_csv.write_esp32_csv
+
+    def flaky(path, *a, **k):
+        if str(spare) not in str(path):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *a, **k)
+    monkeypatch.setattr(encoder_esp32_csv, "write_esp32_csv", flaky)
+    stopped, _ = _record(tmp_path, 0.4)
+    assert stopped["k"] == "stopped" and "could not be written" in stopped["warnings"][0]
+    assert len(read_esp32_csv(spare / stopped["encoder_file"]).t_s) > 100
+
+
+def test_an_unexpected_failure_at_stop_is_told_to_every_page(monkeypatch, tmp_path):
+    """Item 5: anything else is told to every page, and the page can record again."""
+    import encoder_esp32_csv
+    monkeypatch.setattr(H, "SPARE_DIR", str(tmp_path))
+
+    def broken(*a, **k):
+        raise ValueError("bad value")
+    monkeypatch.setattr(encoder_esp32_csv, "write_esp32_csv", broken)
+
+    async def body(link, s, url):
+        async with s.ws_connect(url + "/ws") as ws:
+            await ws.send_json({"k": "start"})
+            await ws.receive_json(timeout=5)
+            await asyncio.sleep(0.3)
+            await ws.send_json({"k": "stop"})
+            told = await ws.receive_json(timeout=5)
+            await ws.send_json({"k": "start"})
+            return told, await ws.receive_json(timeout=5)
+    told, again = asyncio.run(_session(tmp_path, body))
+    assert told["k"] == "error" and told["not_saved"] and "ValueError" in told["text"]
+    assert again["k"] == "started"

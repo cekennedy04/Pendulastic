@@ -284,12 +284,13 @@ async function finish(m, snap) {
   }
   pending.delete(m.trial); showKeep();
   const show = (text, cls) => tellAbout(snap.run, text, cls);
+  const note = r.note ? "\nSECOND PHONE: " + r.note : "";
   if (r.delay) {
     show(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
-        " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn + gap,
-        warn || gap ? "bad" : "good");
-  } else if (r.refused) { show(m.trial + " saved, but no delay figure: " + r.refused + warn + gap, "bad"); }
-  else { show(m.trial + " saved." + warn + gap, warn || gap ? "bad" : ""); }
+        " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn + gap + note,
+        warn || gap || note ? "bad" : "good");
+  } else if (r.refused) { show(m.trial + " saved, but no delay figure: " + r.refused + warn + gap + note, "bad"); }
+  else { show(m.trial + " saved." + warn + gap + note, warn || gap || note ? "bad" : ""); }
 }
 
 // Three tries, a second apart and then three, before giving up. Each try is given 60 s: the laptop

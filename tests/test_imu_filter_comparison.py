@@ -167,21 +167,21 @@ def test_report_lists_what_was_left_out_and_will_not_choose_on_one_swing(tmp_pat
     assert C.main([str(tmp_path / "rep")]) == 2
 
 
+def _res(n, spread=0.0, release_deg=40.0, phone="iPhone 15", **rm):
+    """One swing's result as compare() gives it; `spread` is how far each score moves when the
+    phone's timing is moved by its clock uncertainty."""
+    return {"trial": n, "swing_s": 9, "sensor_delay_ms": 1, "clock_bound_ms": 1, "flags": [], "samples_left_out": 0,
+            "release_deg": release_deg, "phone": phone, "largest_gap_ms": 17,
+            "rows": [{"trial": n, "filter": k, "rmse_deg": v, "rmse_lo_deg": v - spread, "rmse_hi_deg": v + spread,
+                      "rmse_offset_removed_deg": v, "rmse_nolag_deg": v, "lag_ms": 0.0, "gain": 1.0,
+                      "rest_err_deg": 0.0} for k, v in rm.items()]}
+
+
 def test_a_filter_missing_a_swing_is_not_ranked_first():
-    def res(n, **rm):
-        return {"trial": n, "swing_s": 9, "sensor_delay_ms": 1, "clock_bound_ms": 1, "flags": [], "samples_left_out": 0,
-                "rows": [{"trial": n, "filter": k, "rmse_deg": v, "rmse_nolag_deg": v, "lag_ms": 0.0, "gain": 1.0,
-                          "rest_err_deg": 0.0} for k, v in rm.items()]}
-    rs = [res(f"pf121{i % 2}_00{i}", app=3.0, gyro=2.0) for i in range(C.MIN_SWINGS - 1)]
-    rs += [res("pf1212_009", app=3.0, gyro=2.0, kalman=0.1)]
+    rs = [_res(f"pf121{i % 2}_00{i}", app=3.0, gyro=2.0) for i in range(C.MIN_SWINGS - 1)]
+    rs += [_res("pf1212_009", app=3.0, gyro=2.0, kalman=0.1)]
     text = C.summary(rs, [])
     assert "filters that can run live: **gyro**" in text and "kalman (NOT on every swing)" in text
-
-
-def _res(n, **rm):
-    return {"trial": n, "swing_s": 9, "sensor_delay_ms": 1, "clock_bound_ms": 1, "flags": [], "samples_left_out": 0,
-            "rows": [{"trial": n, "filter": k, "rmse_deg": v, "rmse_nolag_deg": v, "lag_ms": 0.0, "gain": 1.0,
-                      "rest_err_deg": 0.0} for k, v in rm.items()]}
 
 
 def test_a_filter_that_needs_the_end_of_the_recording_is_never_named():
@@ -216,3 +216,73 @@ def test_a_pause_in_the_phones_motion_is_refused_not_bridged(tmp_path):
         X.motion_rows(phone)
     with pytest.raises(C.ComparisonError, match="motion stopped"):
         C.compare(phone, read_esp32_csv(tmp_path / "pf1211_001.csv"))
+
+
+def _days(**kw):
+    """MIN_SWINGS swings spread over two days."""
+    return [_res(f"pf121{i % 2}_00{i}", **kw) for i in range(C.MIN_SWINGS)]
+
+
+def test_no_filter_is_named_when_the_clock_uncertainty_could_swap_the_first_two():
+    """Review 2026-12-16 (A): a few ms of timing error moves the scores by ~0.05 deg per ms."""
+    text = C.summary(_days(spread=0.3, app=3.0, gyro=0.5, kalman=0.9), [])
+    assert "gyro and kalman swap places" in text and "**gyro**" not in text
+    text = C.summary(_days(spread=0.1, app=3.0, gyro=0.5, kalman=0.9), [])
+    assert "can run live: **gyro**" in text
+
+
+def test_no_filter_is_named_when_it_wins_on_too_few_swings():
+    rs = [_res(f"pf121{i % 2}_00{i}", app=3.0, gyro=g, kalman=1.0)
+          for i, g in enumerate([0.1, 0.1, 0.1, 1.2, 1.2, 1.2])]          # median 0.65, but wins only 3 of 6
+    text = C.summary(rs, [])
+    assert "beats kalman on only 3 of 6" in text and "**gyro**" not in text
+
+
+def test_no_filter_is_named_across_phone_models_or_without_each_release_angle():
+    rs = _days(app=3.0, gyro=0.5, kalman=0.9)
+    rs[0]["phone"] = "Pixel 8"
+    assert "2 phone models" in C.summary(rs, [])
+    rs = _days(app=3.0, gyro=0.5, kalman=0.9)
+    rs[0]["release_deg"] = 20.0                                          # a single swing from 20 deg
+    assert "too few swings from release angle(s) 20 deg (1)" in C.summary(rs, [])
+
+
+def test_five_swings_on_one_day_and_one_on_another_name_no_filter():
+    rs = [_res(f"pf1211_00{i}", app=3.0, gyro=0.5, kalman=0.9) for i in range(C.MIN_SWINGS - 1)]
+    rs += [_res("pf1212_001", app=3.0, gyro=0.5, kalman=0.9)]
+    assert "at least 2 swings on each of two days" in C.summary(rs, [])
+
+
+def test_the_report_puts_the_app_rows_on_the_same_footing():
+    text = C.summary(_days(app=3.0, gyro=0.5, kalman=0.9), [])
+    assert "Error with its offset removed" in text and "compare them on 'Error with its offset removed'" in text
+
+
+def test_swings_flagged_not_comparable_are_not_scored(tmp_path, monkeypatch):
+    import encoder_delay_test as D
+    path = recording(tmp_path)
+    real = D.delay_ms
+
+    def flagged(*a, **k):
+        r = real(*a, **k)
+        r.flags.append("negative_delay")
+        return r
+    monkeypatch.setattr(D, "delay_ms", flagged)
+    with pytest.raises(C.ComparisonError, match="not comparable"):
+        C.compare(load(path), read_esp32_csv(tmp_path / "pf1211_001.csv"))
+
+
+def test_a_short_pause_inside_the_swing_is_not_scored(tmp_path):
+    """Review 2026-12-16 (4): 12 events missed near the fastest point moved gyro 0.5 -> 4.0 deg
+    while every stall check passed."""
+    path = recording(tmp_path)
+    phone = load(path)
+    i = int(np.argmax([abs(m[4]) for m in phone["motion"]]))           # the fastest point of the swing
+    phone["motion"] = phone["motion"][:i] + phone["motion"][i + 12:]
+    phone["handler_minus_event_ms"] = phone["handler_minus_event_ms"][:len(phone["motion"])]
+    with pytest.raises(C.ComparisonError, match="paused for"):
+        C.compare(phone, read_esp32_csv(tmp_path / "pf1211_001.csv"))
+    phone = load(path)                                                   # four missed (84 ms) is harmless
+    phone["motion"] = phone["motion"][:i] + phone["motion"][i + 4:]
+    phone["handler_minus_event_ms"] = phone["handler_minus_event_ms"][:len(phone["motion"])]
+    C.compare(phone, read_esp32_csv(tmp_path / "pf1211_001.csv"))

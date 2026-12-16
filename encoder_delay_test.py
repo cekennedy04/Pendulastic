@@ -99,6 +99,20 @@ def gap_problem(t_ms) -> str | None:
     return None
 
 
+def hidden_problem(phone: dict) -> str | None:
+    """Why a phone recording whose page says it was hidden cannot be used, or None. A hidden page's
+    motion may stop and restart on a clock that went on, which a gap in its stamps does not always show."""
+    try:
+        n = int(phone.get("times_page_hidden") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n:
+        return (f"the hub page was hidden {n} time(s) during the recording (another app, or the screen "
+                f"locked), so the phone's motion may be missing a stretch. Keep the page in front and the "
+                f"phone unlocked, and record again")
+    return None
+
+
 class DelayTestError(RuntimeError):
     pass
 
@@ -191,6 +205,9 @@ def delay_ms(phone: dict, encoder) -> DelayResult:
     m = np.asarray(phone.get("motion", []), float)
     if m.ndim != 2 or m.shape[1] < 7 or len(m) < 100:
         raise DelayTestError("the phone file has fewer than 100 motion samples")
+    hidden = hidden_problem(phone)
+    if hidden:
+        raise DelayTestError(hidden)
     flags = []
     hme = np.asarray(phone.get("handler_minus_event_ms", []), float)
     try:
