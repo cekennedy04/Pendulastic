@@ -92,7 +92,11 @@ again whenever the page asks. The hub gives the board a new number with each Zer
 confirms it; the page says "the board confirmed it". After any restart (a brown-out, the reset
 button, the hub opening the port) the board has forgotten that number, and the hub reads it
 before and after every recording. So it refuses to start a recording until Zero is pressed, and
-does not save a recording a restart fell inside. Zero is refused while a recording is running.
+does not save a recording a restart fell inside. Zero is refused while a recording is running,
+and while the arm is moving (it watches the count for half a second): let it hang still first.
+Lost edges are counted from the Zero, not only during a recording: if any were lost while the
+arm was being lifted, or between recordings, Start is refused until Zero is pressed again. At
+Stop, an arm that has come to rest away from its Zero (by more than 0.5 deg) is warned about.
 
 If the USB cable comes out, the page shows "not connected". Plug it back in, start the hub
 again, and press Zero.
@@ -155,7 +159,15 @@ A clean recording has 0 of each. If invalid transitions appear, fit two pull-up 
 
 Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone model.
 
-## App trial (tracking accuracy; the app is unchanged)
+## App trial (tracking accuracy)
+
+One recording on the hub page is enough: the hub saves the phone's raw motion as `pfMMDD_NNN_app.jsonl`,
+in the app's own export format. Leave it running until the arm hangs still.
+
+`python encoder_pendulum_validation.py trial --phone data/fixture_sessions/pfMMDD_NNN_app.jsonl --encoder data/fixture_sessions/pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots`
+
+This checks the app's calculations on the raw motion, not the app itself. To check the app itself,
+record in it as well:
 
 1. Open the hub page on the laptop, or on a second phone. Start.
 2. Capture the swing in the Pendulastic app as usual and export it.
@@ -164,9 +176,39 @@ Afterwards: `python encoder_fixture_hub.py --summarise` prints delay by phone mo
    release (it trips the app's release detector).
 5. Analyse with `encoder_pendulum_validation.py trial --encoder-format esp32_csv`.
 
+## Which filter follows the encoder best
+
+`python imu_filter_comparison.py data/fixture_sessions --plots`
+
+Runs the app's method and seven others on the same raw motion from every recording and scores each
+against the encoder (`filter_report/filter_comparison.md`). For each swing: hold still two seconds,
+release, and press Stop only once the arm hangs still. It names no filter from fewer than 6 swings or
+from one day only, and never one that needs the end of the recording. It needs at least 2 swings on
+each of two days, at least 2 from each release angle used, and one phone model (`--phone` picks one).
+It names no filter if the first two swap places when the phone's timing is moved within its clock
+uncertainty, or if the first beats the second on fewer than two thirds of the swings. Swings flagged
+`negative_delay` or `event_time_not_page_clock`, and swings with a pause in the phone's motion of
+more than six usual intervals (about 100 ms) during the swing, are not counted. Its "app" row is the
+app's method on the reference analysis settings, not exactly what the phone shows live, and takes its
+own zero a moment after the release, so compare it on the "offset removed" column.
+
+During every recording keep the hub page in front on the phone and the phone unlocked (set its
+auto-lock to Never). If the page is hidden even briefly the phone's motion stops: the hub keeps the
+phone's raw file but gives it no delay figure and no app export. Start and Stop work from any open hub page. If the phone says
+its recording could not be sent, do not reload: tap Save and copy the file into
+`data/fixture_sessions`. Then `python encoder_delay_test.py <file>_phone.json <file>.csv` gives its delay and
+`python fixture_phone_export.py <file>_phone.json` its app export. On an iPhone nothing stops a reload,
+so do not touch the page until the result shows. Use one phone per recording: if a second page with
+motion enabled sends a part too, it is kept as `<file>_phone_2.json` and the page says so; keep the
+arm phone's as `<file>_phone.json` and delete the other.
+
+What the browser gives is not what the app records: about 60 samples a second (the app: 100),
+no magnetometer, and on an iPhone Apple's processed motion rather than the raw sensors.
+
 ## Files
 
-`data/fixture_sessions/pfMMDD_NNN.csv` (encoder) and `pfMMDD_NNN_phone.json` (delay test).
+`data/fixture_sessions/pfMMDD_NNN.csv` (encoder) and `pfMMDD_NNN_phone.json` (the phone's raw
+motion, all the browser gives) and `pfMMDD_NNN_app.jsonl` (the same in the app's format).
 `data/` is not tracked and is never deleted, also not when the USB copy is rebuilt. Copy it off the
 stick after every session. No participant data is involved.
 
@@ -174,7 +216,7 @@ stick after every session. No participant data is involved.
 
 - 0.15 deg encoder steps; the plan asks for 0.05 deg or better.
 - The encoder's bearing carries the arm. No weights until the metal pivot is built.
-- One fixed arm length, 390 mm from the shaft centre to the tip (two printed pieces, dowelled and
+- One fixed arm length, 390 mm from the shaft centre to the tip (two printed pieces, keyed and
   cable-tied), not the 500 mm the plan describes. It swings at about 0.9 Hz with the phone on and
   peaks at about 220 deg/s from 40 deg (calculated with guessed weights). If the pen line across the
   arm joint breaks, the swings since it was drawn do not count.
@@ -190,5 +232,5 @@ stick after every session. No participant data is involved.
 - On an Uno, Nano or Mega, sending the header (at each Start and Stop) may hold the board up
   long enough to skip one sample. If recordings on such a board always show exactly 1 missed
   sample, that is the cause; note it and report it, the firmware can be changed.
-- The phone page has no automated tests of its own; its logic was exercised once by hand in a
-  desktop browser against the simulated board.
+- The phone page's logic is tested in Node (`tests/test_fixture_hub_page.py`) but never on a real
+  iPhone: motion permission, wake lock, the certificate and event stamps are checked only at the bench.

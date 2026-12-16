@@ -40,13 +40,14 @@
   <button id="stop" class="stop" disabled>Stop</button>
 </div>
 
-<div class="card"><div id="msg">Hold the arm still on the release peg, press Start, wait two seconds, let go. Press Stop when it has come to rest.</div></div>
+<div class="card"><button id="keep" hidden>Save the phone recording on this phone</button><div id="msg">Hold the arm still on the release peg, press Start, wait two seconds, let go. Press Stop when it has come to rest.</div></div>
 
 <script>
 const $ = id => document.getElementById(id);
-let ws, recording = false, motionOn = false, trial = null, wake = null;
-let motion = [], hme = [], exchanges = [], bestRtt = Infinity;
+let ws, recording = false, motionOn = false, trial = null, run = null, wake = null;   // run: the hub's id of this Start
+let motion = [], hme = [], orientation = [], exchanges = [], bestRtt = Infinity;
 let seen = 0, noRate = 0, noStamp = 0, lastInterval = null;
+let clockStepMs = null;    // measured once, at Enable: measuring it holds the page up for 0.3 s
 let changedAt = 0;        // when Start or Stop last took effect: /status may lag behind it for a moment
 
 // How finely this browser's clock ticks. Safari rounds to 1 ms, Chrome to 0.1 ms or less; some
@@ -75,14 +76,36 @@ function connect() {
       if (rtt < bestRtt) { bestRtt = rtt; $("rtt").textContent = rtt.toFixed(1) + " ms"; }
       if (recording) { exchanges.push([m.s, m.rx, m.tx, recv]); $("nx").textContent = exchanges.length; }
     } else if (m.k === "started") {
-      trial = m.trial; recording = true; changedAt = performance.now(); motion = []; hme = []; exchanges = []; noStamp = 0;
+      if (recording && run && run !== m.run) {
+        // The last recording ended while this page's connection was down, and a new one has begun before
+        // the page noticed: send its part now, from what was recorded up to here.
+        const prev = snapshot();
+        fetch("/status").then(r => r.json()).then(s => leftBehind(prev, s), () => leftBehind(prev, null));
+      }
+      trial = m.trial; run = m.run; recording = true; changedAt = performance.now(); motion = []; hme = []; orientation = []; exchanges = []; noStamp = 0; hidden = 0;
       $("start").disabled = true; $("stop").disabled = false;
       say("Recording " + trial + ". Wait two seconds, then release.");
     } else if (m.k === "stopped") {
+      const snap = snapshot();
       recording = false; changedAt = performance.now(); $("stop").disabled = true; $("start").disabled = false;
-      finish(m);
+      if (m.run === run) finish(m, snap);
+      else say("Saved " + m.encoder_file + ". This page missed the start of that recording (its connection " +
+               "dropped), so it has no phone part for it.", "bad");
     } else if (m.k === "zeroed") { say("Encoder zeroed (the board confirmed it)."); }
-    else if (m.k === "error") { say(m.text, "bad"); }
+    else if (m.k === "error" && m.already_recording && recording) { /* a second tap on Start: keep the instructions */ }
+    else if (m.k === "error" && m.nothing_to_stop) {
+      // A second tap on Stop, or a Stop from a page that missed the end: the result already shown stays.
+      if (!recording) { $("stop").disabled = true; $("start").disabled = false; }
+    }
+    else if (m.k === "error") {
+      if (m.not_saved && m.run === run) {
+        // Nothing was saved, and the next Start may reuse the name: forget this one entirely.
+        recording = false; run = null; trial = null; changedAt = performance.now();
+        $("stop").disabled = true; $("start").disabled = false;
+      }
+      if (!recording) $("start").disabled = false;           // Start was refused: it may be tried again
+      say(m.text, "bad");
+    }
   };
 }
 
@@ -91,14 +114,17 @@ setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: "x
 
 setInterval(async () => {
   try {
+    const asked = performance.now();
     const s = await (await fetch("/status")).json();
     $("board").textContent = s.connected ? (s.board || s.firmware) : "not connected";
     $("angle").textContent = s.angle_deg.toFixed(1) + "°";
-    if (performance.now() - changedAt < 1500) return;      // a reply sent before the change must not undo it
-    if (!s.recording && recording) {
-      // The hub ended the recording without saving it (a restart, or the board went away);
-      // its message is already on the page. Put the buttons back.
+    if (asked < changedAt || performance.now() - changedAt < 1500) return;   // a reply from before the change must not undo it
+    if (recording && (!s.recording || (s.run && s.run !== run))) {
+      // The recording this page was on ended and it did not hear it (its connection dropped at Stop),
+      // and perhaps the next one began unheard too.
+      const snap = snapshot();
       recording = false; $("stop").disabled = true; $("start").disabled = false;
+      leftBehind(snap, s);
     } else if (!s.recording && !recording && !$("stop").disabled) {
       $("stop").disabled = true; $("start").disabled = false;
     }
@@ -114,26 +140,47 @@ setInterval(async () => {
 function onMotion(e) {
   const now = performance.now();
   seen++;
-  const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+  const a = e.accelerationIncludingGravity || {}, r = e.rotationRate || {}, u = e.acceleration || {};
   if (r.beta == null || r.gamma == null || r.alpha == null) noRate++;
   if (!recording) return;
   // The event's own stamp when the browser gives one; otherwise the time it reached the page.
   const stamped = typeof e.timeStamp === "number" && e.timeStamp > 0;
   const ts = stamped ? e.timeStamp : now;
   if (!stamped) noStamp++;
-  motion.push([ts, a.x, a.y, a.z, r.beta, r.gamma, r.alpha]);
+  // Everything as the browser gives it, unfiltered. Columns: MOTION_COLUMNS below.
+  motion.push([ts, a.x, a.y, a.z, r.beta, r.gamma, r.alpha, u.x, u.y, u.z]);
   hme.push(now - ts);
   if (typeof e.interval === "number") lastInterval = e.interval;
   if (motion.length % 30 === 0) $("nm").textContent = motion.length;
 }
 
+const MOTION_COLUMNS = ["t_ms", "ax", "ay", "az", "rate_beta", "rate_gamma", "rate_alpha", "ux", "uy", "uz"];
+const ORIENTATION_COLUMNS = ["t_ms", "alpha", "beta", "gamma"];
+
+// The phone's own estimate of which way it points: not raw, but one more filter to compare.
+function onOrientation(e) {
+  if (!recording || e.alpha == null || e.beta == null || e.gamma == null) return;
+  const now = performance.now();
+  let ts = typeof e.timeStamp === "number" && e.timeStamp > 0 ? e.timeStamp : now;
+  if (now - ts > 100 || now - ts < -100) ts = now;         // stamped on some other clock: use the arrival time
+  orientation.push([ts, e.alpha, e.beta, e.gamma]);
+}
+
 $("enable").onclick = async () => {
   try {
+    // Both asked for before the first wait: an iPhone only allows asking straight from the tap.
+    const askOrientation = typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission
+      ? DeviceOrientationEvent.requestPermission().catch(() => "denied") : null;
     if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) {
       if (await DeviceMotionEvent.requestPermission() !== "granted") { say("Motion permission was refused.", "bad"); return; }
     }
     if (typeof DeviceMotionEvent === "undefined") { say("This browser has no motion sensor access.", "bad"); return; }
     window.addEventListener("devicemotion", onMotion);
+    // Refused or missing orientation does not matter: the recording goes on without it.
+    if (typeof DeviceOrientationEvent !== "undefined" && (askOrientation === null || await askOrientation === "granted")) {
+      window.addEventListener("deviceorientation", onOrientation);
+    }
+    clockStepMs = clockStep();
     motionOn = true; $("enable").disabled = true; $("enable").textContent = "Motion enabled";
     setTimeout(() => {
       if (seen === 0) {
@@ -145,41 +192,141 @@ $("enable").onclick = async () => {
             "The encoder file can still be recorded, but no delay figure can be given.", "bad");
       }
     }, 3000);
-    if (navigator.wakeLock) { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
+    await keepAwake();
   } catch (e) { say("Could not enable motion: " + e, "bad"); }
 };
+
+// The screen must stay on: a locked phone sends no motion. The browser drops the lock whenever the
+// page is hidden, so it is asked for again each time the page comes back.
+let hidden = 0;
+async function keepAwake() {
+  if (!navigator.wakeLock) return;
+  try { wake = await navigator.wakeLock.request("screen"); }
+  catch (e) { if (motionOn) say("This phone would not keep its screen on: set its auto-lock to Never while recording.", "bad"); }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") { if (motionOn) keepAwake(); }
+  else if (recording) hidden++;
+});
+window.addEventListener("beforeunload", e => { if (recording || pending.size) { e.preventDefault(); e.returnValue = ""; } });
 
 function tell(kind) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({k: kind}));
   else say("The laptop program is not reachable. Check that it is running and the phone is on the same Wi-Fi.", "bad");
 }
 $("zero").onclick = () => tell("zero");
-$("start").onclick = () => tell("start");
+$("start").onclick = () => { $("start").disabled = true; tell("start"); };   // greyed at once: no second tap
 $("stop").onclick = () => tell("stop");
 
-async function finish(m) {
-  $("nm").textContent = motion.length;
+let done = null;           // the last recording (hub's run id) finish() has dealt with: it runs once per recording
+
+// What this page recorded, taken at the moment the recording ended. A new Start replaces the arrays
+// (it does not empty them), so these stay as they were.
+function snapshot() {
+  return {run, trial, motion, hme, orientation, exchanges, noStamp, hidden};
+}
+
+// A recording ended without this page hearing it. `s`: the hub's /status, or null if it could not be read.
+function leftBehind(snap, s) {
+  if (s && s.last_saved && s.last_saved.run === snap.run) return finish(s.last_saved, snap);
+  if (!s) {
+    // Not known whether it was saved: try to send it; if the laptop has no such recording it is kept for Save.
+    return finish({trial: snap.trial, encoder_file: snap.trial + ".csv", warnings: []}, snap);
+  }
+  tellAbout(snap.run, snap.trial + " ended without being saved (see the laptop). Record it again.", "bad");
+  if (run === snap.run) { run = null; trial = null; }
+}
+
+// A recording's later messages replace what is on the page only while it is still the latest one;
+// otherwise they are added below, so the current recording's instructions stay in view.
+function tellAbout(r, text, cls) {
+  if (r === run) say(text, cls);
+  else $("msg").textContent += "\n\n" + (cls === "bad" ? "PROBLEM WITH AN EARLIER RECORDING: " : "") + text;
+}
+const pending = new Map(); // recordings not yet on the laptop, by name: the Save button keeps them all
+
+async function finish(m, snap) {
+  if (snap.run === done) return;
+  done = snap.run;
+  const {motion, hme, orientation, exchanges, noStamp, hidden} = snap;
+  if (snap.run === run) $("nm").textContent = motion.length;
   const warn = (m.warnings && m.warnings.length) ? "\nENCODER WARNING: " + m.warnings.join(" ") : "";
+  const gap = hidden ? "\nWARNING: this page was hidden during the recording, so the phone's part has a gap and " +
+                       "is refused. Keep this page in front and the phone unlocked." : "";
   if (!motionOn || motion.length < 100) {
-    say("Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." + warn,
-        warn ? "bad" : "");
+    // On a phone that is a mistake (Enable motion was not tapped, or the page was reloaded); on the laptop it is normal.
+    const phone = (navigator.maxTouchPoints || 0) > 0;
+    tellAbout(snap.run, "Saved " + m.encoder_file + " (" + m.samples + " encoder samples). No phone motion was recorded on this page." +
+              (phone && !motionOn ? "\nTap Enable motion before Start: this swing has no phone part." : "") + warn,
+              warn || (phone && !motionOn) ? "bad" : "");
     return;
   }
-  say("Saved " + m.encoder_file + ". Sending the phone recording…");
-  const body = {version: 2, phone_model: $("model").value, user_agent: navigator.userAgent, encoder_file: m.encoder_file,
-                motion: motion, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
-                clock_step_ms: clockStep(), motion_interval_reported: lastInterval};
-  try {
-    const r = await (await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},
-                                              body: JSON.stringify(body)})).json();
-    if (r.delay) {
-      say(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
-          " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn,
-          warn ? "bad" : "good");
-    } else if (r.refused) { say(m.trial + " saved, but no delay figure: " + r.refused + warn, "bad"); }
-    else { say(m.trial + " saved." + warn, warn ? "bad" : ""); }
-  } catch (e) { say("The phone recording could not be sent: " + e, "bad"); }
+  tellAbout(snap.run, "Saved " + m.encoder_file + ". Sending the phone recording…" + gap, gap ? "bad" : "");
+  const body = {version: 3, upload_id: m.trial + "-" + Math.random().toString(36).slice(2), phone_model: $("model").value,
+                user_agent: navigator.userAgent, encoder_file: m.encoder_file,
+                motion_columns: MOTION_COLUMNS, motion: motion, orientation_columns: ORIENTATION_COLUMNS,
+                orientation: orientation, handler_minus_event_ms: hme, events_without_stamp: noStamp, exchanges: exchanges,
+                clock_step_ms: clockStepMs, motion_interval_reported: lastInterval, times_page_hidden: hidden};
+  pending.set(m.trial, body); showKeep();
+  let r;
+  try { r = await send(body); }
+  catch (e) {
+    if (e.status === 409) {
+      // Another phone's part is kept for this recording. Saving this one would only overwrite it.
+      pending.delete(m.trial); showKeep();
+      tellAbout(snap.run, m.trial + ": the laptop already has another phone's part of this recording, so this " +
+                "phone's part was not kept. Use one phone per recording.", "bad");
+      return;
+    }
+    tellAbout(snap.run, "The phone recording " + m.trial + " could not be sent (" + e.text + "). Do not reload this " +
+              "page. Tap Save on the phone, then copy the file into data/fixture_sessions on the laptop." + gap, "bad");
+    return;
+  }
+  pending.delete(m.trial); showKeep();
+  const show = (text, cls) => tellAbout(snap.run, text, cls);
+  const note = r.note ? "\nSECOND PHONE: " + r.note : "";
+  if (r.delay) {
+    show(m.trial + ": delay " + r.delay.delay_ms.toFixed(1) + " ms, clock bound ±" + r.delay.bound_ms.toFixed(1) +
+        " ms\nmatch " + r.delay.corr + (r.delay.flags.length ? "\nflags: " + r.delay.flags.join(", ") : "") + warn + gap + note,
+        warn || gap || note ? "bad" : "good");
+  } else if (r.refused) { show(m.trial + " saved, but no delay figure: " + r.refused + warn + gap + note, "bad"); }
+  else { show(m.trial + " saved." + warn + gap + note, warn || gap || note ? "bad" : ""); }
 }
+
+// Three tries, a second apart and then three, before giving up. Each try is given 60 s: the laptop
+// works out the delay before it answers, and a five-minute recording on slow Wi-Fi takes a while.
+async function send(body) {
+  let last;
+  for (const wait of [0, 1000, 3000]) {
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 60000);
+    try {
+      const res = await fetch("/upload", {method: "POST", headers: {"Content-Type": "application/json"},
+                                          body: JSON.stringify(body), signal: stop.signal});
+      if (res.ok) return await res.json();
+      let text = "";
+      try { text = (await res.json()).text || ""; } catch (e) {}
+      last = {status: res.status, text: "the laptop answered " + res.status + (text ? ": " + text : "")};
+      if (res.status < 500) break;                     // it read the file and refused it: trying again will not help
+    } catch (e) { last = {status: 0, text: e.name === "AbortError" ? "no answer in 60 s" : String(e)}; }
+    finally { clearTimeout(timer); }
+  }
+  throw last;
+}
+
+function showKeep() {
+  $("keep").hidden = pending.size === 0;
+  $("keep").textContent = "Save " + (pending.size > 1 ? pending.size + " phone recordings" : "the phone recording") +
+                          " on this phone";
+}
+$("keep").onclick = () => {
+  for (const [name, body] of pending) {
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([JSON.stringify(body)], {type: "application/json"}));
+    a.href = url; a.download = name + "_phone.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+};
 
 if (!window.isSecureContext && location.hostname !== "127.0.0.1" && location.hostname !== "localhost") {
   say("This page was opened without https, so the phone will not give it motion data. Open the https address the " +

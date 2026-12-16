@@ -19,6 +19,8 @@ WHAT IS IN THIS FOLDER
                           Used by the laptop program. Keep them beside it.
   encoder_pendulum_validation.py
                           Compares the app's angle with the encoder (see APP TRACKING ACCURACY).
+  imu_filter_comparison.py, fixture_phone_export.py
+                          Compare ways of filtering the phone's motion (see WHICH FILTER).
   every other .py file and the neuromech folder
                           Used by encoder_pendulum_validation.py. Keep them beside it.
   requirements.txt        Python packages these programs need.
@@ -88,7 +90,9 @@ RUNNING A SESSION
   The page warns after a recording if the board skipped samples, saw a bad encoder signal,
   lost lines on the way to the laptop, never moved, or has a clock more than 0.1 % off the
   laptop's. A clean recording has no warning.
-  PRESS ZERO FIRST, with the arm hanging at rest, each time the laptop program is started.
+  PRESS ZERO FIRST, with the arm hanging still, each time the laptop program is started.
+  Zero is refused while the arm moves. If encoder edges are lost after the Zero (while lifting
+  the arm, or between recordings) Start is refused until Zero is pressed again.
   It will not record until the board has confirmed a Zero. If the board restarts for any
   reason it asks for Zero again, and a recording the restart fell inside is not saved.
   If the cable comes out: plug it in, start the laptop program again, press Zero.
@@ -104,15 +108,31 @@ RUNNING A SESSION
 Follow RUN_SHEET.md for the checks to do the first time a real board is connected.
 
 APP TRACKING ACCURACY (the app's angle against the encoder)
-  Record the swing in the Pendulastic app while the hub records the encoder (RUN_SHEET.md,
-  "App trial"), copy the app's raw export (.jsonl) to this computer, then:
-        python encoder_pendulum_validation.py trial --phone EXPORT.jsonl --encoder data\fixture_sessions\pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots
+  Every recording with the phone also saves pfMMDD_NNN_app.jsonl, the phone's raw motion in the
+  app's own format, to run the app's angle method on. It is the BROWSER's motion (about 60 samples
+  a second; on an iPhone Apple's processed values), not what the app records (100 a second, raw),
+  so it checks the method, not the app's own recording. To check that, record in the app as well:
+        python encoder_pendulum_validation.py trial --phone data\fixture_sessions\pfMMDD_NNN_app.jsonl --encoder data\fixture_sessions\pfMMDD_NNN.csv --encoder-format esp32_csv --encoder-fs 1000 --radius-m 0.30 --out report --plots
   Give --encoder-fs 500 for an Uno, Nano, Mega, Leonardo or Micro, and the MEASURED distance
   from the pivot to the phone, in metres, after --radius-m.
   To check the analysis works on this computer, with made-up data and no board:
         python encoder_pendulum_validation.py synth --out synth_check
   It should end with a line starting "OVERALL (iphone):". On made-up data that line reads
   FAIL (A5, A7, Z*); that is the known result, not a fault of this computer.
+
+WHICH FILTER FOLLOWS THE ENCODER BEST
+        python imu_filter_comparison.py data\fixture_sessions --plots
+  Tries the app's method and others on the same raw phone motion and writes the results in
+  filter_report. Press Stop only after the arm hangs still. Names a filter only from at least 6
+  swings (2 or more on each of two days, from each release angle, one phone model) and only if
+  it stays ahead when the timing is moved within its uncertainty.
+  While recording keep the hub page in front on the phone and the phone unlocked (auto-lock Never):
+  a hidden page stops the motion and the phone's part gets no delay figure or app export. If the phone says it could not
+  send its recording, do not reload: tap Save and copy the file into data\fixture_sessions.
+  A phone recording saved on the phone (Save button) and copied into data\fixture_sessions by hand
+  gets its delay figure and app export with:
+        python encoder_delay_test.py data\fixture_sessions\pfMMDD_NNN_phone.json data\fixture_sessions\pfMMDD_NNN.csv
+        python fixture_phone_export.py data\fixture_sessions\pfMMDD_NNN_phone.json
 
 NOTES (checked 2026-12-08 on a clean copy of this folder with Python 3.12)
   * --summarise stops with a "cannot find the path" error if no recording has been saved yet

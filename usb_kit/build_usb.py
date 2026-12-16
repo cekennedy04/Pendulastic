@@ -45,7 +45,7 @@ RECORDER_DIR = os.path.join("Pendulastic_USB", "Recorder")
 
 #: The programs someone runs from the fixture kit. Their imports decide the rest.
 FIXTURE_ROOTS = ("encoder_fixture_hub", "encoder_pendulum_validation", "encoder_delay_test",
-                 "encoder_esp32_csv", "encoder_pendulum_synth")
+                 "encoder_esp32_csv", "encoder_pendulum_synth", "imu_filter_comparison")
 #: Not Python, so no import names them.
 FIXTURE_EXTRA = (("fixture_hub_page.html", "fixture_hub_page.html"),
                  ("fixture_firmware/encoder_logger/encoder_logger.ino",
