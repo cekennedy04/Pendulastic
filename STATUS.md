@@ -33,8 +33,7 @@ starting; update it in the same PR that changes a workstream's state. Dated note
    Nothing has been printed, and no board or phone has run the fixture programs. No bench
    session with the encoder fixture is recorded in the repo yet. Owner still to supply: the
    C-clamp's opening and reach, the table's thickness, and a table with a square corner.
-   `main` holds version 12 (#173), which needs a drill. The owner has none, so the parts to
-   print are version 13 (PR #174, open): merge it before printing from the repo.
+   The parts to print are version 13 (#174), which needs no drill.
 5. **No further redeploy** without the owner's separate yes.
 6. **Pendulastic Lateral (new app, 2026-12-09, owner request): PR #168, branch
    `claude/pendulastic-lateral-179691573112290`, merged 2026-12-11; no deploy is recorded
@@ -178,15 +177,15 @@ Older, still open:
     `usb_kit/build_usb.py` (copy for another computer; `--replace` updates in place and
     keeps recordings). Run against a simulated encoder and a simulated board only.
   - **Printed parts, version 12 (#173, merged 2026-12-11; replaces version 11, #171, and
-    version 9, #166):** in `fixture_cad/`, a plain bracket (170 x 78 x 126 mm) and an arm in
+    version 9, #166; itself replaced by version 13 below):** in `fixture_cad/`, a plain bracket (170 x 78 x 126 mm) and an arm in
     two 240 mm pieces (`arm.stl` or `arm_M4.stl`, and `arm_lower.stl` with the phone block
     at its tip), joined by two pins and two cable ties: 390 mm from the shaft centre to the
     tip. The pin holes are drilled through both pieces together after tying. The bracket
     sits on a table corner, its lip against the front edge, held by one ordinary C-clamp
     over the side edge. There is no printed clamp. Version 11's one-piece 250 mm arm was
     dropped the same day (owner: the arm has to be long).
-  - **Open pull requests, not on `main` (2026-12-15):**
-    - **#174, version 13.** The two pins and the drilling are replaced by a printed V ridge
+  - **Merged 2026-12-16:**
+    - **#174, version 13 (current).** The two pins and the drilling are replaced by a printed V ridge
       on the upper arm and a matching groove in the lower piece, held by the same two cable
       ties (owner: no drill). Both arm pieces change; the bracket and the 390 mm length do
       not. Not printed: whether the groove, which prints face down, seats cleanly is unknown.
@@ -195,8 +194,13 @@ Older, still open:
       `imu_filter_comparison.py` scores the app's method and seven others against the
       encoder. This is the browser's motion (about 60 samples a second; on an iPhone Apple's
       processed values), not the app's own recording. Run against simulated data only.
-    - The owner's USB copy was built from these two branches on 2026-12-14, so it is ahead
-      of `main`.
+      An independent review on 2026-12-16 found nine ways a recording could be wrong or lost
+      without warning; all nine were fixed before the merge. Left open from that review: the
+      hub does not respond while it works out the delay after Stop; the address it prints can
+      be wrong on the laptop's own hotspot; Start stays grey with no reason if the page's
+      live connection fails; the run sheet's `--radius-m 0.30` example records a placeholder
+      as measured. The page has never run on a real phone.
+    - The owner's USB copy was rebuilt on 2026-12-16 from the reviewed #175 branch.
   - **Checked in CAD only:** `fixture_cad/fit_check.py` finds nothing overlapping and 1 mm of
     air round the swing. That 1 mm assumes a size for the metal disc on the encoder, which
     has not been measured.
@@ -438,7 +442,7 @@ Older, still open:
 - **PR #173 (merged 2026-12-11): fixture version 12**, replacing version 11 (#171, merged the
   same day). See 1a.
 - **PRs #174 (fixture version 13, no drill) and #175 (raw phone motion and filter
-  comparison): open, 2026-12-15.** See 1a.
+  comparison): merged 2026-12-16.** See 1a.
 - **PR #168 (merged 2026-12-11): Pendulastic Lateral**, a separate app in `webapp-lateral/`
   with lateral swing as an eighth PT parameter. Branch
   `claude/pendulastic-lateral-179691573112290`. No deploy is recorded here; see 2.3 and "Next" item 6.
@@ -703,7 +707,8 @@ History is in `docs/reports/` and the PRs. One line each.
 - **#137** corpus replay clock (merged 2026-11-27). **#136, #134, #133, #135** smoothing
   cost and benefit, encoder analysis, live-result fix, control PT distribution (merged
   2026-11-30).
-- **#157 to #160, #162** encoder fixture programs and the USB copy. **#166, #171, #173** printed
-  fixture parts, versions 9, 11 and 12 (12 is current, merged 2026-12-11).
+- **#157 to #160, #162** encoder fixture programs and the USB copy. **#166, #171, #173, #174** printed
+  fixture parts, versions 9, 11, 12 and 13 (13 is current, merged 2026-12-16). **#175** raw
+  phone motion and the filter comparison.
 - **#165, #167** reports, drafts and per-trial files taken out of the repo (2026-12-09).
 - Rejected: the onset release detector port (fixes 12 corpus trials, breaks 2).
