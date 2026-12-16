@@ -1,9 +1,10 @@
-ENCODER PENDULUM PILOT - PRINT GUIDE (version 12, 2026-12-11)
+ENCODER PENDULUM PILOT - PRINT GUIDE (version 13, 2026-12-14)
 
-A plain bracket and a 390 long arm in two 240 pieces (so they fit a 250 bed with a brim), joined by two pins
-and two cable ties; the phone sits at the tip. No printed clamp, no row of holes in the arm.
-Version 12 = the version 11 bracket, and an arm like version 10's but 10 shorter in each piece and
-without the row of holes. Do not mix in arm pieces from any earlier version: they do not line up.
+A plain bracket and a 390 long arm in two 240 pieces (so they fit a 250 bed with a brim), held
+together by two cable ties. No pins and nothing to drill: a V-shaped ridge printed on the upper arm
+sits in a matching groove in the lower piece and lines them up. The phone sits at the tip.
+Version 13 = version 12 with the ridge and groove in place of the two pins. Print both arm pieces
+again: version 12 arm pieces do not fit version 13 ones. The bracket is the same as in 11 and 12.
 
 Draft: nothing here has been printed or test-fitted. The CAD check (fit_check.py) found nothing
 overlapping and at least 1 of air all the way round the swing. That 1 is an ASSUMPTION about the
@@ -16,11 +17,9 @@ made by pilot_parts.py (in "editable" here, in fixture_cad in the repository).
 ----------------------------------------------------------------------------
 File            Copies  Size on the bed (L x W x H)   What it is
 bracket.stl          1     170 x 78 x 126          Holds the encoder, sits on the table
-arm.stl              1     240 x 40 x 10           Upper arm, slots for M3 disc screws  } print ONE
-arm_M4.stl          (1)    240 x 40 x 10           The same, for M4 disc screws         } of these
+arm.stl              1     240 x 40 x 13.5         Upper arm, slots for M3 disc screws  } print ONE
+arm_M4.stl          (1)    240 x 40 x 13.5         The same, for M4 disc screws         } of these
 arm_lower.stl        1     240 x 93 x 38           Lower arm with the armband block on its end
-joint_pin_thick.stl  2     6 across, 19.6 long     Pin for the upper hole (1 + 1 spare)
-joint_pin.stl        2     4.5 across, 19.6 long   Pin for the lower hole (1 + 1 spare)
 
 Which arm: try a screw in one of the four holes of the metal disc on the encoder.
 If an M3 screw fits, print arm.stl. If it takes an M4, print arm_M4.stl.
@@ -35,18 +34,19 @@ Material             PETG if you have it, otherwise PLA
 Nozzle / layers      0.4 / 0.2
 Walls                4 (bracket: 6)
 Top / bottom layers  5
-Infill               30 % (bracket 40 %, arm_lower 20 %, pins 100 %)
-Brim                 On the two arm pieces (5 at most, so they stay inside 250) and every pin
+Infill               30 % (bracket 40 %, arm_lower 20 %)
+Brim                 On the two arm pieces (5 at most, so they stay inside 250)
 Supports             None
 
 How they lie on the bed (the files open this way up)
-  arm, arm_M4   Flat on the wide face, grooves up, along the bed's long side. Needs a bed of 250.
-  arm_lower     Flat back down, grooves and lip pointing up, the same way. It does NOT fit corner to
-                corner on a smaller bed (the block is 93 wide).
-                On both arm pieces scrape the bed side's edges and any brim ridge flat: that is
-                the face where the pieces meet.
+  arm, arm_M4   Flat on its back (the hub's flat face, where the disc goes), the ridge pointing UP,
+                along the bed's long side. Needs a bed of 250. If a disc screw catches in a slot,
+                scrape the slot's bottom edge: the first layer often comes out a little narrow.
+  arm_lower     Flat back down, the groove on the bed, the lip pointing up, the same way. It does
+                NOT fit corner to corner on a smaller bed (the block is 93 wide).
+                The groove prints face down, so scrape any brim or squashed first layer out of its
+                edges: the ridge must drop all the way in. Its sloped sides print without support.
   bracket       Standing on its flat front plate, the foot pointing up.
-  pins          Standing on end.
 
 Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not a slicer).
 
@@ -88,15 +88,17 @@ Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not
   3. Turn the metal disc by hand: it must turn with the shaft. If it does not, stop: the arm
      cannot go on it. If it slides along the shaft, set it as close to the encoder as it will go
      while leaving about 1 of air to the front plate.
-  3b. Join the two arm pieces on the table first. Lay the lower piece on the FRONT of the upper
-     arm, its grooved face outwards and the marked end at the top. Thick pin in the upper hole, thin
-     pin in the lower one: they only line up this one way. Printed holes come out small, so the pins
-     will probably not go in yet: do not force them. Line the two pieces up against a straight edge
-     with the holes over each other, and put a cable tie round both in each groove, buckle on the
-     SIDE edge, pulled hard with pliers. Then drill straight through BOTH pieces at once, by hand or
-     slowly: 6.0 bit through the upper (bigger) hole, 4.5 bit through the lower one. Push the pins
-     in: a firm push. If one is loose, use the spare or one turn of tape on it. Cut the tie tails flush. Draw a pen line across the joint: if it breaks, those swings do not
-     count. Re-tighten or replace the ties every week.
+  3b. Join the two arm pieces on the table first. No tools other than pliers. Lay the lower piece
+     on the FRONT of the upper arm (the side with the ridge), the marked end at the top, and press
+     the ridge into the groove: the lower piece then sits square and does not slide. It only goes
+     one way; turned round, it rocks on the ridge. Put a cable tie round both pieces in each of the
+     two grooves across them, buckle on the SIDE edge. Pull FIRMLY by hand or with pliers, but not
+     to breaking: a snug tie already holds the joint about 20 times harder than a swing pulls on it.
+     The ties pull the ridge into the groove; their grip is what stops the pieces moving. Leave
+     about 10 of tail on each so it can be pulled tighter later.
+     If the ridge will not drop all the way in, scrape the groove's edges, not the ridge.
+     Draw a pen line across the joint: if it ever breaks, those swings do not count. Check the ties
+     every week: pull the tails tighter, or cut the tie off and fit a new one.
   4. Screw the upper arm to the disc through the four slots, the phone side facing you, holding the
      arm's weight while you do. Measure the gap from the front plate to the back of the arm and
      write it on the bracket: 6 or less, release from 20 or 40 degrees. More than 6: 20 only.
@@ -107,9 +109,12 @@ Roughly 450 to 550 g of filament and 18 to 26 hours (estimated from volumes, not
      the encoder. Tie the armband to the arm with the long tie or cord.
   6. Turn the arm slowly through the whole swing by hand, both ways. Nothing may touch: watch the
      strap, the disc's screws, the joint's tie buckles and the cable.
-     Joint test: with the arm hanging still, record 10 seconds; hold the hub, twist the block firmly
-     both ways, let go and record 10 more. The resting angle must agree within 0.2 degree; if not,
-     the pins are loose.
+     Joint test. The encoder sees only the upper arm, so it cannot see the joint slip by itself:
+     compare the PHONE with the encoder. With the phone in place and the arm hanging still, record
+     10 seconds. Hold the hub, twist the block firmly both ways, let go, and record 10 seconds more.
+     Work out (phone's resting angle minus encoder's resting angle) for each recording. The two must
+     agree within 0.2 degree. If not, pull the ties tighter or fit new ones and test again. The pen
+     line across the joint must still be unbroken.
 
 
 5. SWINGING
@@ -144,8 +149,9 @@ Bracket   Foot 170 along the edge x 120 back x 12 thick. Front plate 6 thick. Li
           32 across, 66 either side of the middle and 60 back from the table's edge.
 Arm       390 from the shaft centre to the tip. Each piece 240 long, bar 24 x 10; they overlap by
           70. Hub 40 across; its slots fit a disc with opposite holes 13 to 29 apart.
-Joint     pins at 162.5 (6 across) and 212.5 (4.5 across, 2 off the centre line) from the shaft;
-          cable-tie grooves at 175 and 200. The lower piece's top end sits 150 below the shaft.
+Joint     V ridge 3.5 high and 7 wide, from 160 to 210 from the shaft, 45 degree ends, on the upper
+          arm; matching groove 0.2 smaller each way in the lower piece, so the ridge seats on its
+          sloped sides with the flat faces 0.2 apart. Cable-tie grooves at 175 and 200. The lower piece's top end sits 150 below the shaft.
 Block     170 x 93 x 22, on the lower piece, 220 to 390 from the shaft. Lip 70 wide, 16 high. Block plus phone is
           about 25 cm round (sized from armbands sold online, not from yours).
 Encoder   Orange 3806-OPTI-600-AB-OC: 38 body, 6 shaft, 0.15 degree steps. Limit 2 kgf sideways.
