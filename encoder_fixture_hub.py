@@ -6,6 +6,7 @@ page to the phone, and for every recording writes
 
     <out>/pfMMDD_NNN.csv          encoder, in the logger format `encoder_esp32_csv` reads
     <out>/pfMMDD_NNN_phone.json   phone motion and clock exchanges, for `encoder_delay_test`
+    <out>/pfMMDD_NNN_app.jsonl    the same phone motion in the app's raw export format
 
 The phone never changes the Pendulastic app. Two uses:
 
@@ -64,6 +65,7 @@ import ipaddress
 import json
 import math
 import os
+import uuid
 import random
 import socket
 import ssl
@@ -76,6 +78,14 @@ from aiohttp import WSMsgType, web
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "fixture_hub_page.html")
 MAX_RECORD_S = 300
+#: Zero is refused if the count moved more than this in ZERO_STILL_S: the arm must hang still.
+ZERO_STILL_COUNTS = 1
+ZERO_STILL_S = 0.5
+#: At Stop, an arm that is still but further than this from its Zero is reported: if it was
+#: hanging at rest, counts were lost (or Zero was pressed while it was not hanging still).
+REST_TOL_DEG = 0.5
+#: Where a recording goes if the sessions folder cannot be written (None: the home folder).
+SPARE_DIR = None
 PING_TIMEOUT_S = 0.25
 BAUD = 500000
 FIRMWARE_DIR = "encoder_logger"
@@ -699,8 +709,16 @@ def board_clock_ppm(board_us, host_s):
     return float(((b[j] - b[i]) - host_span) / host_span * 1e6) if host_span > 0 else None
 
 
-def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None, moved=True):
+def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None, moved=True, truncated=False,
+                    rest_off_deg=None):
     warn = []
+    if truncated:
+        warn.append(f"The recording reached the {MAX_RECORD_S // 60}-minute limit and everything after it was "
+                    f"dropped: press Stop sooner.")
+    if rest_off_deg is not None and abs(rest_off_deg) > REST_TOL_DEG:
+        warn.append(f"The arm ended still {rest_off_deg:+.1f} deg from where it was zeroed. If it was hanging at rest "
+                    f"at Stop, encoder counts were lost or Zero was pressed while it was not hanging still: every "
+                    f"angle in this file may be off by that much. Let it hang still and press Zero again.")
     if bad_lines:
         warn.append(f"{bad_lines} line(s) from the board arrived damaged and were dropped: the serial link is "
                     f"losing data (cable, or a USB-to-serial chip that cannot keep up).")
@@ -725,8 +743,18 @@ def health_warnings(missed, invalid, counts_per_rev, bad_lines=0, clock_ppm=None
 def make_app(link: Link, out_dir: str) -> web.Application:
     os.makedirs(out_dir, exist_ok=True)
     app = web.Application(client_max_size=64 * 1024 * 1024)
-    state = {"trial": None, "health0": None, "bad0": 0, "pinging": False}
+    # `run` is new at every Start, unlike the trial's name, which a Start after a failed Stop reuses.
+    state = {"trial": None, "run": None, "health0": None, "bad0": 0, "pinging": False, "last": None,
+             "zero_health": None}                 # the board's counters when it was last zeroed
     busy = asyncio.Lock()                         # Start, Stop and Zero one at a time, from any page
+    pages: set = set()                            # every open page hears Start and Stop, whoever pressed it
+
+    async def tell_all(msg):
+        for p in list(pages):
+            try:
+                await p.send_json(msg)
+            except (ConnectionError, RuntimeError):
+                pages.discard(p)
 
     async def page(_):
         return web.FileResponse(PAGE, headers={"Cache-Control": "no-store"})
@@ -745,26 +773,57 @@ def make_app(link: Link, out_dir: str) -> web.Application:
         if not link.counts_per_rev:
             raise HubError("the board has not said how many counts per turn it has")
         missed, invalid = recording_health(health0, health1)
+        _, since_zero = recording_health(state["zero_health"], health1)
         ppm = board_clock_ppm([r[0] for r in rec], link.rec_host)
         moved = max(r[1] for r in rec) != min(r[1] for r in rec)
+        truncated = len(rec) >= MAX_RECORD_S * 1000
+        # Still for the last second: then its count says how far from the Zero it came to rest.
+        tail = [r[1] for r in rec[-int(link.sample_rate_hz):]]
+        still = len(rec) >= 2 * link.sample_rate_hz and max(tail) - min(tail) <= ZERO_STILL_COUNTS
+        rest_off = rec[-1][1] * 360.0 / link.counts_per_rev if still else None
+        args = dict(counts_per_rev=link.counts_per_rev, zero_count=0, rest_count_end=rec[-1][1], truncated=truncated,
+                    firmware=link.firmware, sample_rate_hz=link.sample_rate_hz,
+                    extra={"missed_samples": "unknown" if missed is None else missed,
+                           "invalid_transitions": "unknown" if invalid is None else invalid,
+                           "invalid_transitions_since_zero": "unknown" if since_zero is None else since_zero,
+                           "damaged_lines": bad,
+                           "board_clock_ppm": "unknown" if ppm is None else round(ppm)})
+        warn = health_warnings(missed, invalid, link.counts_per_rev, bad, ppm, moved, truncated, rest_off)
         path = os.path.join(out_dir, name + ".csv")
-        write_esp32_csv(path, [r[0] for r in rec], [r[1] for r in rec], counts_per_rev=link.counts_per_rev,
-                        zero_count=0, rest_count_end=rec[-1][1], truncated=len(rec) >= MAX_RECORD_S * 1000,
-                        firmware=link.firmware, sample_rate_hz=link.sample_rate_hz,
-                        extra={"missed_samples": "unknown" if missed is None else missed,
-                               "invalid_transitions": "unknown" if invalid is None else invalid,
-                               "damaged_lines": bad,
-                               "board_clock_ppm": "unknown" if ppm is None else round(ppm)})
-        return name, len(rec), health_warnings(missed, invalid, link.counts_per_rev, bad, ppm, moved)
+        try:
+            write_esp32_csv(path, [r[0] for r in rec], [r[1] for r in rec], **args)
+        except OSError as ex:
+            # The folder cannot be written (stick removed, disk full, file open elsewhere). The samples
+            # are still in memory: put them where a file can be written, and say where.
+            spare = os.path.join(SPARE_DIR or os.path.expanduser("~"), name + ".csv")
+            try:
+                write_esp32_csv(spare, [r[0] for r in rec], [r[1] for r in rec], **args)
+            except OSError as ex2:
+                raise HubError(f"the recording could not be saved ({ex}; also {ex2}): nothing was kept") from ex2
+            warn.insert(0, f"{path} could not be written ({ex}). The encoder recording was saved as {spare} "
+                           f"instead: copy it into {out_dir} before analysing it. The phone's part was not "
+                           f"paired with it: use Save on the phone.")
+        return name, len(rec), warn
 
     async def ws(request):
         sock = web.WebSocketResponse(heartbeat=20)
         await sock.prepare(request)
+        pages.add(sock)
+        try:
+            await serve(sock)
+        finally:
+            pages.discard(sock)
+        return sock
+
+    async def serve(sock):
         async for msg in sock:
             if msg.type != WSMsgType.TEXT:
                 continue
-            m = json.loads(msg.data)
-            kind = m.get("k")
+            try:
+                m = json.loads(msg.data)
+                kind = m.get("k")
+            except (ValueError, AttributeError):
+                continue                              # garbled: ignore it, keep the connection
             try:
                 if kind == "x":                       # clock exchange: stamped by the board itself
                     if not link.connected:
@@ -777,7 +836,10 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                 elif kind == "start":
                     async with busy:
                         if state["trial"]:
-                            raise HubError(f"{state['trial']} is still recording; stop it first")
+                            # Usually a second tap on Start: the page keeps its instructions on screen.
+                            await sock.send_json({"k": "error", "already_recording": True,
+                                                  "text": f"{state['trial']} is still recording; stop it first"})
+                            continue
                         if not link.connected:
                             raise HubError("the board is no longer connected: check the cable and start the hub again")
                         health0 = await link.health() or await link.health()     # also shows a restart
@@ -786,45 +848,79 @@ def make_app(link: Link, out_dir: str) -> web.Application:
                                            "started: let the arm hang at rest, press Zero, then Start")
                         if health0 is None:
                             raise HubError("the board did not answer when asked for its counters; try Start again")
+                        _, lost = recording_health(state["zero_health"], health0)
+                        if lost:
+                            raise HubError(f"{lost} encoder transition(s) were lost since the Zero (while the arm "
+                                           f"was lifted, or between recordings), so the angle may be off by up to "
+                                           f"{lost * 720.0 / (link.counts_per_rev or 2400):.1f} deg. Let the arm "
+                                           f"hang still, press Zero, then Start")
                         state["health0"], state["bad0"] = health0, link.bad_lines
-                        state["trial"] = next_trial_name(out_dir)
+                        state["trial"], state["run"] = next_trial_name(out_dir), uuid.uuid4().hex[:12]
                         link.start_recording()
-                    await sock.send_json({"k": "started", "trial": state["trial"]})
+                    await tell_all({"k": "started", "trial": state["trial"], "run": state["run"]})
                 elif kind == "stop":
-                    async with busy:
-                        if not state["trial"]:
-                            raise HubError("nothing is recording")
-                        link.pause_recording()                      # nothing after Stop is kept
-                        try:
-                            health1 = await link.health() or await link.health()
-                            if health1 is None:       # no header: a restart since the Zero cannot be ruled out
-                                raise HubError("the board stopped answering, so the recording cannot be checked: "
-                                               "nothing was saved. Check the board, press Zero, and record again")
-                        except HubError:
-                            link.discard_recording()
-                            state["trial"] = None
-                            raise
-                        name, n, warn = stop_and_write(health1)
-                    await sock.send_json({"k": "stopped", "trial": name, "encoder_file": name + ".csv",
-                                          "samples": n, "warnings": warn})
+                    if not state["trial"]:
+                        # Usually a second tap on Stop, after the first saved it: the page ignores it.
+                        await sock.send_json({"k": "error", "text": "nothing is recording", "nothing_to_stop": True})
+                        continue
+                    run = state["run"]
+                    try:
+                        await stop()
+                    except Exception as ex:                   # noqa: BLE001 - every failure must be told
+                        # Every page was recording this one: every page must hear it was not saved.
+                        if not isinstance(ex, (HubError, asyncio.TimeoutError)):
+                            import traceback
+                            traceback.print_exc()             # for whoever looks at the laptop
+                            ex = HubError(f"the recording could not be saved ({type(ex).__name__}: {ex})")
+                        await tell_all({"k": "error", "text": str(ex) or "the board did not answer",
+                                        "not_saved": True, "run": run})
                 elif kind == "zero":
                     async with busy:
                         if state["trial"]:
                             raise HubError("a recording is running: Zero would put a step in it. Stop first")
+                        seen = []
+                        for _ in range(int(ZERO_STILL_S / 0.02) + 1):
+                            seen.append(link.last[1])
+                            await asyncio.sleep(0.02)
+                        if max(seen) - min(seen) > ZERO_STILL_COUNTS:
+                            moved = (max(seen) - min(seen)) * 360.0 / (link.counts_per_rev or 2400)
+                            raise HubError(f"the arm is moving ({moved:.1f} deg in half a second): let it hang "
+                                           f"still, then press Zero")
                         await link.zero()
+                        state["zero_health"] = await link.health()
                     await sock.send_json({"k": "zeroed"})
             except asyncio.TimeoutError:
                 await sock.send_json({"k": "error", "text": "the board did not answer a clock ping"})
             except HubError as ex:
                 await sock.send_json({"k": "error", "text": str(ex)})
-        return sock
+
+    async def stop():
+        async with busy:
+            if not state["trial"]:
+                return                                  # another page's Stop got there first and saved it
+            link.pause_recording()                      # nothing after Stop is kept
+            try:
+                health1 = await link.health() or await link.health()
+                if health1 is None:       # no header: a restart since the Zero cannot be ruled out
+                    raise HubError("the board stopped answering, so the recording cannot be checked: "
+                                   "nothing was saved. Check the board, press Zero, and record again")
+            except HubError:
+                link.discard_recording()
+                state["trial"] = None
+                raise
+            run = state["run"]
+            name, n, warn = stop_and_write(health1)
+            state["last"] = {"k": "stopped", "trial": name, "run": run, "encoder_file": name + ".csv",
+                             "samples": n, "warnings": warn}
+        await tell_all(state["last"])
 
     async def status(_):
         t_us, count = link.last
         cpr = link.counts_per_rev or 1
         return web.json_response({"connected": link.connected, "firmware": link.firmware, "board": link.describe(),
                                   "counts_per_rev": link.counts_per_rev, "count": count,
-                                  "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"]})
+                                  "angle_deg": round(count * 360.0 / cpr, 2), "recording": state["trial"],
+                                  "run": state["run"] if state["trial"] else None, "last_saved": state["last"]})
 
     async def upload(request):
         phone = await request.json()
@@ -832,10 +928,46 @@ def make_app(link: Link, out_dir: str) -> web.Application:
         csv_path = os.path.join(out_dir, name + ".csv")
         if not name.startswith("pf") or not os.path.exists(csv_path):
             return web.json_response({"ok": False, "text": "no encoder file of that name"}, status=400)
-        with open(os.path.join(out_dir, name + "_phone.json"), "w", encoding="utf-8") as f:
+        # The first phone's part is pfX_phone.json. Another page's is kept beside it as pfX_phone_2.json
+        # (and so on), never dropped: the first to arrive is not necessarily the one on the arm.
+        # The same page sending again (a retry whose answer was lost) replaces its own file.
+        dest, n = None, 1
+        while True:
+            cand = os.path.join(out_dir, name + ("_phone.json" if n == 1 else f"_phone_{n}.json"))
+            if not os.path.exists(cand):
+                dest = dest or cand
+                break
+            try:
+                with open(cand, encoding="utf-8") as f:
+                    if phone.get("upload_id") and json.load(f).get("upload_id") == phone.get("upload_id"):
+                        dest = cand
+                        break
+            except (OSError, ValueError):
+                pass
+            n += 1
+        first = dest.endswith("_phone.json")
+        tmp = dest + ".part"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(phone, f)
-        out = {"ok": True, "trial": name, "motion_samples": len(phone.get("motion", [])),
-               "exchanges": len(phone.get("exchanges", []))}
+        os.replace(tmp, dest)                         # never a half-written file under the real name
+        out = {"ok": True, "trial": name, "phone_file": os.path.basename(dest),
+               "motion_samples": len(phone.get("motion", [])), "exchanges": len(phone.get("exchanges", []))}
+        if not first:
+            out["note"] = (f"another page had already sent a phone part for {name}, so this one was kept as "
+                           f"{os.path.basename(dest)}. Keep the one from the phone on the arm as {name}_phone.json "
+                           f"and delete the other; use one phone per recording.")
+        from encoder_delay_test import hidden_problem
+        hidden = hidden_problem(phone)
+        if hidden:
+            out["refused"] = hidden                    # its raw file is kept; nothing is worked out from it
+            return web.json_response(out)
+        from fixture_phone_export import PhoneExportError, write_app_export
+        if first:
+            try:                                      # the same recording in the app's own format
+                write_app_export(phone, os.path.join(out_dir, name + "_app.jsonl"))
+                out["app_export"] = name + "_app.jsonl"
+            except PhoneExportError as ex:
+                out["app_export_refused"] = str(ex)
         if len(phone.get("motion", [])) >= 100:
             from encoder_delay_test import DelayTestError, delay_ms
             from encoder_esp32_csv import read_esp32_csv
